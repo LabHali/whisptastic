@@ -9,6 +9,12 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-11-22
+
+### Added
+- Social preview image for the GitHub repository (`docs/assets/social-preview.png`, 1280×640, rendered from
+  `social-preview.svg`).
+
 ## [1.9.0] - 2026-11-22
 
 ### Fixed

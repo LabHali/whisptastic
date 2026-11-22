@@ -210,3 +210,10 @@ window.voice-window.csd:backdrop { border-color: var(--line); }
   box-shadow: none;
   outline: none;
 }
+/* Breeze colours row.activatable:hover/:active/:selected solid blue. A drop-down button shows its current
+   value in such a row, so hovering any field filled the text blue. The value row stays transparent. */
+.voice-window dropdown > button row, .voice-window dropdown > button row:hover,
+.voice-window dropdown > button row:active, .voice-window dropdown > button row:selected,
+.voice-window dropdown > button row:selected:hover {
+  background: transparent; box-shadow: none; outline: none; color: inherit;
+}

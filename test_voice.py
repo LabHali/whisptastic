@@ -947,6 +947,14 @@ def load_claude_editor():
     return module
 
 
+class StyleTests(unittest.TestCase):
+    def test_dropdown_value_row_never_turns_blue(self):
+        """Breeze paints row.activatable:hover solid blue; the value row of every drop-down must override it."""
+        css = Path(voice.__file__).with_name('voice.css').read_text()
+        for state in ('', ':hover', ':active', ':selected'):
+            self.assertIn(f'.voice-window dropdown > button row{state}', css)
+
+
 class LanguageTests(unittest.TestCase):
     def tearDown(self):
         i18n.set_language('de')

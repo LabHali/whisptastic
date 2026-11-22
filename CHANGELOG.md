@@ -9,6 +9,13 @@ Versionsnummern nach [Semantic Versioning](https://semver.org/lang/de/): MAJOR.M
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-11-22
+
+### Fixed
+- Einstellungen: Beim Überfahren mit der Maus färbte sich der Text in jedem Auswahlfeld blau. Ursache war die
+  Breeze-Regel `row.activatable:hover`, die auch die Wertzeile im Auswahlfeld trifft. Gemessen: bis zu 6.000 blaue
+  Pixel je Feld vorher, 0 nachher (hell und dunkel, alle Zustände).
+
 ## [1.0.0] - 2026-11-22
 
 Erste Version.

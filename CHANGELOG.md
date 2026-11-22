@@ -9,6 +9,16 @@ Versionsnummern nach [Semantic Versioning](https://semver.org/lang/de/): MAJOR.M
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-22
+
+### Added
+- Mikrofon direkt im Hauptfenster wählen: Klick auf den Mikrofon-Chip öffnet ein Menü mit „Automatisch“ und
+  allen verbundenen Mikrofonen (Haken am gewählten), unten „Pegeltest und Einstellungen …“. Während einer
+  Aufnahme ist der Chip gesperrt; ein laufender Abschnitt behält sein Gerät.
+
+### Changed
+- Die Mikrofonliste baut Hauptfenster und Einstellungen aus derselben Funktion (`microphone_choices`).
+
 ## [1.1.1] - 2026-11-22
 
 ### Fixed

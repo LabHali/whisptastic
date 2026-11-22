@@ -1145,6 +1145,52 @@ class StyleTests(unittest.TestCase):
             self.assertIn(f'.voice-window dropdown > button row{state}', css)
 
 
+class MicrophoneMenuTests(unittest.TestCase):
+    """Clicking the microphone chip opens a device menu instead of the settings window."""
+
+    def setUp(self):
+        with patch('voice.load_settings', return_value={}):
+            self.w = voice.VoiceWindow(SimpleNamespace(host='Pi', language='de'))
+        self.inventory = backend.AudioInventory(
+            [backend.Microphone('usb-mic', 'Generic USB Microphone', 'usb', 1000), backend.Microphone('int-mic', 'Intern', 'internal', 500)],
+            'usb-mic', [])
+
+    def tearDown(self):
+        self.w.window.destroy()
+
+    def rows(self):
+        return [self.w.mic_list.get_row_at_index(i) for i in range(len(self.w.mic_choices))]
+
+    def test_menu_lists_auto_and_devices_with_check_on_saved(self):
+        with patch('voice.audio_inventory', return_value=self.inventory), \
+                patch('voice.load_settings', return_value={'microphone': 'int-mic'}):
+            self.w.fill_mic_menu()
+        self.assertEqual(self.w.mic_choices, ['auto', 'usb-mic', 'int-mic'])
+        marks = [row.get_child().get_first_child().get_opacity() for row in self.rows()]
+        self.assertEqual(marks, [0.0, 0.0, 1.0])
+        self.assertIsInstance(self.w.mic_chip, voice.Gtk.MenuButton)  # a menu, not the settings window
+
+    def test_picking_saves_the_device(self):
+        self.w.state = 'pause'
+        with patch('voice.audio_inventory', return_value=self.inventory), \
+                patch('voice.load_settings', return_value={}):
+            self.w.fill_mic_menu()
+        with patch('voice.audio_inventory', return_value=self.inventory), \
+                patch('voice.save_settings') as save, patch.object(self.w, 'microphone') as refresh:
+            self.w.mic_picked(self.w.mic_list, self.rows()[2])
+        save.assert_called_once_with(microphone='int-mic', microphone_title=self.inventory.find('int-mic').title)
+        refresh.assert_called_once()
+
+    def test_no_switch_while_recording(self):
+        with patch('voice.audio_inventory', return_value=self.inventory), \
+                patch('voice.load_settings', return_value={}):
+            self.w.fill_mic_menu()
+        self.w.state = 'record'
+        with patch('voice.save_settings') as save:
+            self.w.mic_picked(self.w.mic_list, self.rows()[1])
+        save.assert_not_called()
+
+
 class LanguageTests(unittest.TestCase):
     def tearDown(self):
         i18n.set_language('de')

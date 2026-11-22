@@ -103,7 +103,8 @@ Weicht eine Prüfsumme ab, bricht es ab und benutzt die Datei nicht.
 | **Rücktaste** | verwirft die Aufnahme, auch während der Transkription; ab 30 s Aufnahme zweimal drücken (innerhalb von 2,5 s) |
 | **M** | Leertastenmodus wechseln |
 | **P** / Pfeil oben rechts | Studio ↔ Pille |
-| **S** / Zahnrad / Mikrofon-Chip | Einstellungen (nur bei ausgeschaltetem Mikrofon; die Ebene tritt solange zur Seite) |
+| **S** / Zahnrad | Einstellungen (nur bei ausgeschaltetem Mikrofon; die Ebene tritt solange zur Seite) |
+| Mikrofon-Chip | Menü mit allen Mikrofonen, Haken am gewählten; unten „Pegeltest und Einstellungen …“. Wechsel nur zwischen Aufnahmen |
 | **Esc** / × | schließen und verwerfen |
 
 **Leertastenmodi** (oben im Fenster, gespeichert; benannt nach dem, was Space tut):

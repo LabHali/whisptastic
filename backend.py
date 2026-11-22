@@ -254,6 +254,24 @@ def audio_inventory():
         return AudioInventory()
 
 
+def microphone_choices(settings, inventory):
+    """(choices, titles) for every microphone picker: 'auto' first, then the connected devices. A saved
+    fixed device that is not connected stays listed instead of silently vanishing."""
+    current = settings.get('microphone', 'auto')
+    choices = ['auto'] + [m.name for m in inventory.microphones]
+    try:
+        auto, _note = resolve_microphone('auto', inventory)
+        auto_title = t('mic.auto', title=auto.title)
+    except VoiceError:
+        auto_title = t('mic.auto_plain')
+    titles = [auto_title] + [m.title for m in inventory.microphones]
+    if current not in choices:
+        saved = display_text(settings.get('microphone_title'))
+        choices.append(current)
+        titles.append(t('mic.disconnected', title=saved or t('mic.saved')))
+    return choices, titles
+
+
 def resolve_microphone(choice, inventory):
     """Pick the capture source. Returns (Microphone, note or None).
 

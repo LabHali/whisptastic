@@ -59,9 +59,12 @@ window.voice-window .voice-no-titlebar { min-height: 0; background: none; box-sh
 .voice-window .voice-icon image { -gtk-icon-size: 15px; }
 .voice-window .voice-close image { -gtk-icon-size: 13px; }
 .voice-window .voice-close:hover { background: rgba(255, 77, 109, 0.14); color: var(--rec); border-color: transparent; }
-.voice-window .voice-chip {
+.voice-window .voice-chip, .voice-window menubutton.voice-chip > button {
   min-height: 26px; padding: 0 10px; border-radius: 999px; background: transparent;
   font-size: 12px; font-weight: 400;
+}
+.voice-window menubutton.voice-chip > button:hover, .voice-window menubutton.voice-chip > button:checked {
+  background: var(--soft); color: var(--text);
 }
 .voice-window .voice-chip image { -gtk-icon-size: 13px; }
 
@@ -223,3 +226,21 @@ window.voice-window.csd:backdrop { border-color: var(--line); }
 .voice-window .voice-info-key { font-size: 12px; color: var(--sub); }
 .voice-window .voice-info-value { font-size: 12px; color: var(--text); }
 .voice-window .voice-info-foot { font-size: 11.5px; color: var(--sub); padding-top: 8px; border-top: 1px solid var(--line); }
+/* Microphone menu (click on the microphone chip in the main window) */
+.voice-window .voice-chip-arrow { -gtk-icon-size: 10px; opacity: 0.7; }
+.voice-window popover.voice-mic-popover > contents { padding: 6px; border-radius: 12px; }
+.voice-window .voice-mic-menu { min-width: 260px; }
+.voice-window .voice-menu-title { font-size: 11.5px; font-weight: 700; color: var(--sub); margin: 4px 8px 2px; }
+.voice-window list.voice-mic-list { background: transparent; }
+.voice-window list.voice-mic-list > row {
+  padding: 7px 10px; border-radius: 7px; background: transparent; color: var(--text); font-size: 13px;
+  box-shadow: none; outline: none;
+}
+.voice-window list.voice-mic-list > row:hover, .voice-window list.voice-mic-list > row:active,
+.voice-window list.voice-mic-list > row:selected { background: var(--soft); color: var(--text); }
+.voice-window .voice-check { -gtk-icon-size: 13px; color: var(--accent); }
+.voice-window button.voice-menu-more {
+  margin-top: 2px; border: none; border-top: 1px solid var(--line); border-radius: 0 0 7px 7px;
+  background: transparent; color: var(--sub); font-size: 12.5px; font-weight: 400; min-height: 32px;
+}
+.voice-window button.voice-menu-more:hover { background: var(--soft); color: var(--text); border-color: var(--line); }

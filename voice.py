@@ -15,7 +15,7 @@ import time
 from i18n import t
 import i18n
 from backend import (Audio, HOLD_SECONDS, RATE, VoiceError, audio_inventory, engine_options, harden_process,
-                     lock_runtime, resolve_microphone, runtime_dir)
+                     lock_runtime, microphone_choices, resolve_microphone, runtime_dir)
 
 os.environ['GDK_BACKEND'] = 'wayland'
 os.environ['GTK_IM_MODULE'] = 'simple'
@@ -570,8 +570,19 @@ class VoiceWindow:
         self.mic_label.set_ellipsize(Pango.EllipsizeMode.END)
         self.mic_label.set_max_width_chars(20)
         chip.append(self.mic_label)
-        self.mic_chip = Gtk.Button(child=chip, focusable=False, valign=Gtk.Align.CENTER, css_classes=['voice-chip'])
-        self.mic_chip.connect('clicked', lambda *_: self.open_settings())
+        chip.append(Gtk.Image(icon_name='pan-down-symbolic', css_classes=['voice-chip-arrow']))
+        self.mic_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=['voice-mic-list'])
+        self.mic_list.connect('row-activated', self.mic_picked)
+        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, css_classes=['voice-mic-menu'])
+        menu.append(label(t('menu.microphone'), 'voice-menu-title'))
+        menu.append(self.mic_list)
+        more = Gtk.Button(label=t('menu.mic_settings'), focusable=False, css_classes=['voice-menu-more'])
+        more.connect('clicked', self.mic_settings_clicked)
+        menu.append(more)
+        self.mic_popover = Gtk.Popover(child=menu, has_arrow=False, css_classes=['voice-mic-popover'])
+        self.mic_popover.connect('show', lambda *_: self.fill_mic_menu())
+        self.mic_chip = Gtk.MenuButton(child=chip, popover=self.mic_popover, focusable=False,
+                                       valign=Gtk.Align.CENTER, css_classes=['voice-chip'])
         header.append(self.mic_chip)
         self.compact_button = icon_button('pan-down-symbolic', t('tip.compact'), self.toggle_view)
         header.append(self.compact_button)
@@ -888,6 +899,7 @@ class VoiceWindow:
         idle = self.state == 'pause' and self.pending_action is None
         self.mode_selector.set_sensitive(idle)
         self.settings_button.set_sensitive(self.state == 'pause')
+        self.mic_chip.set_sensitive(self.state == 'pause')  # the device is fixed while a segment records
         can_finish = self.state == 'record' or (self.state == 'pause' and has_audio)
         for button in (self.done_button, self.pill_done):
             button.set_sensitive(can_finish)
@@ -1164,9 +1176,46 @@ class VoiceWindow:
         mic, note = resolve_microphone(load_settings().get('microphone', 'auto'), audio_inventory())
         self.mic_label.set_text(mic.title)
         self.mic_chip.set_tooltip_text('\n'.join([t('tip.microphone', title=mic.title), *([note] if note else []),
-                                                  t('tip.microphone_open')]))
+                                                  t('tip.microphone_pick')]))
         self.microphone_note = f'{note}: {mic.title}' if note else None
         return mic.name
+
+    def fill_mic_menu(self):
+        """Fresh device list each time the menu opens; the saved choice carries a check mark."""
+        settings = load_settings()
+        choices, titles = microphone_choices(settings, audio_inventory())
+        current = settings.get('microphone', 'auto')
+        self.mic_list.remove_all()
+        self.mic_choices = choices
+        for choice, title in zip(choices, titles):
+            line = Gtk.Box(spacing=10)
+            mark = Gtk.Image(icon_name='object-select-symbolic', css_classes=['voice-check'])
+            mark.set_opacity(1.0 if choice == current else 0.0)  # keeps every title on the same edge
+            line.append(mark)
+            text = label(title)
+            text.set_ellipsize(Pango.EllipsizeMode.END)
+            text.set_max_width_chars(40)
+            line.append(text)
+            self.mic_list.append(Gtk.ListBoxRow(child=line, focusable=False))
+
+    def mic_picked(self, _list, row):
+        """Switch the microphone from the main window. Only between recordings: a running segment keeps
+        the device it started with."""
+        self.mic_popover.popdown()
+        if self.state != 'pause':
+            return
+        choice = self.mic_choices[row.get_index()]
+        inventory = audio_inventory()
+        mic = inventory.find(choice)
+        save_settings(microphone=choice, **({'microphone_title': mic.title} if mic else {}))
+        try:
+            self.microphone()
+        except VoiceError as exc:
+            self.detail.set_text(str(exc))
+
+    def mic_settings_clicked(self, *_):
+        self.mic_popover.popdown()
+        self.open_settings()
 
     def open_settings(self):
         if self.state != 'pause' or self.pending_action is not None or self.runtime is None:

@@ -12,7 +12,7 @@ from gi.repository import GLib, Gtk, Pango
 from i18n import t
 import i18n
 from backend import (Audio, CATALOG_BY_FILE, gpu_available, VoiceError, engine_options, installed_models,
-                     audio_inventory, display_text, resolve_microphone)
+                     audio_inventory, microphone_choices, resolve_microphone)
 import voice
 
 TEST_SECONDS = 30
@@ -301,18 +301,7 @@ class SettingsWindow:
     def fill_microphones(self):
         """(Re)build the device list from PipeWire, keeping the saved choice selected."""
         current = self.settings.get('microphone', 'auto')
-        choices = ['auto'] + [m.name for m in self.inventory.microphones]
-        try:
-            auto, _note = resolve_microphone('auto', self.inventory)
-            auto_title = t('mic.auto', title=auto.title)
-        except VoiceError:
-            auto_title = t('mic.auto_plain')
-        titles = [auto_title] + [m.title for m in self.inventory.microphones]
-        if current not in choices:
-            # A fixed device that is not connected right now stays visible instead of silently vanishing.
-            saved = display_text(self.settings.get('microphone_title'))
-            choices.append(current)
-            titles.append(t('mic.disconnected', title=saved or t('mic.saved')))
+        choices, titles = microphone_choices(self.settings, self.inventory)
         self.updating_mics = True
         try:
             self.mic_choices = choices

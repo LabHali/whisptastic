@@ -1,9 +1,10 @@
 #!/usr/bin/bash
-# Whisptastic installer: sets up or verifies the local dictation tool on this machine (Fedora, KDE Wayland).
+# Whisptastic installer: sets up or verifies the local dictation tool on this machine.
+# Package hints for Fedora (dnf), Debian/Ubuntu (apt) and Arch (pacman), all checks look at files, not packages.
 #
 #   ./install.sh --check   only report what is missing or different, change nothing
 #   ./install.sh           install / repair (idempotent: safe to run again)
-#   ./install.sh --herdr   additionally bind Strg+Alt+V in Herdr, so Claude stays visible while dictating
+#   ./install.sh --herdr   additionally bind Ctrl+Alt+V in Herdr, so Claude stays visible while dictating
 #   ./install.sh --list-models          show the model catalog (models.json) and what is installed
 #   ./install.sh --model <id> [...]     additionally download these catalog models (SHA256-checked)
 #
@@ -11,8 +12,7 @@
 # downloads the Parakeet model and verifies its SHA256 before first use, installs launchers, icon,
 # start menu entry and the Pi/OMP extensions with this machine's paths, moves settings of the old name
 # herdr-voice over, then runs the tests.
-# It never overwrites ~/.claude/keybindings.json, the WezTerm config or WirePlumber settings; it
-# prints what to merge by hand. No audio is recorded.
+# It never edits ~/.claude/keybindings.json, terminal configs or WirePlumber settings. No audio is recorded.
 set -euo pipefail
 umask 077
 
@@ -22,7 +22,7 @@ OLD_TARGET="$HOME/.local/share/herdr-voice"  # install folder before 1.7.0
 WHISPER="$HOME/.local/src/whisper.cpp"
 WHISPER_TAG=v1.9.5
 CHECK=0
-HERDR_BIND=0  # --herdr: add the Strg+Alt+V binding to ~/.config/herdr/config.toml (backup first)
+HERDR_BIND=0  # --herdr: add the Ctrl+Alt+V binding to ~/.config/herdr/config.toml (backup first)
 LIST_MODELS=0
 WANTED=()     # --model <id>: extra catalog models to download
 expect_model=0
@@ -33,10 +33,10 @@ for arg in "$@"; do
     --herdr) HERDR_BIND=1 ;;
     --list-models) LIST_MODELS=1 ;;
     --model) expect_model=1 ;;
-    *) printf 'Unbekannte Option: %s (erlaubt: --check, --herdr, --list-models, --model <id>)\n' "$arg" >&2; exit 2 ;;
+    *) printf 'Unknown option: %s (allowed: --check, --herdr, --list-models, --model <id>)\n' "$arg" >&2; exit 2 ;;
   esac
 done
-((expect_model)) && { printf -- '--model braucht eine ID, siehe --list-models\n' >&2; exit 2; }
+((expect_model)) && { printf -- '--model needs an id, see --list-models\n' >&2; exit 2; }
 
 # Model catalog: models.json is the single source (file, id, URL, SHA256 from Hugging Face LFS, size).
 # One line per model: id file sha256 bytes default url. Only catalog files are ever installed.
@@ -56,28 +56,29 @@ except ValueError as exc:
     sys.exit(str(exc))
 for m in entries:
     print(m["id"], m["file"], m["sha256"], m["bytes"], int(m.get("default", False)), m["url"])
-' "$HERE") || { printf 'models.json ist ungültig, Abbruch.\n' >&2; exit 1; }
+' "$HERE") || { printf 'models.json is invalid, stopping.\n' >&2; exit 1; }
 while read -r id file sha bytes default url; do
   MODEL_IDS+=("$id"); MODEL_FILE[$id]=$file; MODEL_URL[$id]=$url; MODEL_SHA[$id]=$sha; MODEL_BYTES[$id]=$bytes
   [[ $default == 1 ]] && REQUIRED_MODEL=$id
 done <<< "$catalog"
-[[ -n $REQUIRED_MODEL ]] || { printf 'models.json: kein Standardmodell\n' >&2; exit 1; }
+[[ -n $REQUIRED_MODEL ]] || { printf 'models.json: no default model\n' >&2; exit 1; }
 for id in "${WANTED[@]}"; do
-  [[ -n $id && -n ${MODEL_FILE[$id]:-} ]] || { printf 'Unbekanntes Modell: %s (siehe --list-models)\n' "$id" >&2; exit 2; }
+  [[ -n $id && -n ${MODEL_FILE[$id]:-} ]] || { printf 'Unknown model: %s (see --list-models)\n' "$id" >&2; exit 2; }
 done
 if ((LIST_MODELS)); then
   for id in "${MODEL_IDS[@]}"; do
-    state="nicht installiert"; [[ -f "$WHISPER/models/${MODEL_FILE[$id]}" ]] && state=installiert
-    [[ $id == "$REQUIRED_MODEL" ]] && state="$state, Standard"
+    state="not installed"; [[ -f "$WHISPER/models/${MODEL_FILE[$id]}" ]] && state=installed
+    [[ $id == "$REQUIRED_MODEL" ]] && state="$state, default"
     printf '  %-18s %5d MB  %s\n' "$id" $((MODEL_BYTES[$id] / 1000000)) "$state"
   done
-  printf '\nInstallieren: ./install.sh --model <id>\n'
+  printf '\nInstall: ./install.sh --model <id>\n'
   exit 0
 fi
 
 ok()   { printf '  ok    %s\n' "$*"; }
 todo() { printf '  TODO  %s\n' "$*"; TODOS=$((TODOS + 1)); }
-fail() { printf '  FEHLER %s\n' "$*" >&2; exit 1; }
+fail() { printf '  ERROR %s\n' "$*" >&2; exit 1; }
+info() { printf '  info  %s\n' "$*"; }
 step() { printf '\n== %s\n' "$*"; }
 TODOS=0
 
@@ -90,39 +91,71 @@ put() {  # put <mode> <path>  (content on stdin)
     ok "$path"
     rm -f -- "$tmp"
   elif ((CHECK)); then
-    todo "$path fehlt oder weicht ab"
+    todo "$path missing or different"
     rm -f -- "$tmp"
   else
     mkdir -p -- "$(dirname -- "$path")"
     install -m "$mode" -- "$tmp" "$path"
     rm -f -- "$tmp"
-    ok "$path geschrieben"
+    ok "$path written"
   fi
 }
 
-step "1. Systempakete"
+# Package names differ per distribution, the checks below do not: they look for commands and files.
+. /etc/os-release 2>/dev/null || true
+case " ${ID:-} ${ID_LIKE:-} " in
+  *" fedora "*|*" rhel "*)
+    PKG="sudo dnf install"
+    BASE_PKGS="python3-gobject gtk4 bubblewrap pipewire-utils util-linux curl git cmake make gcc-c++"
+    LAYER_PKGS="gtk4-layer-shell"
+    GPU_PKGS="vulkan-headers vulkan-loader-devel glslc spirv-headers-devel mesa-vulkan-drivers" ;;
+  *" debian "*|*" ubuntu "*)
+    PKG="sudo apt install"
+    BASE_PKGS="python3-gi gir1.2-gtk-4.0 bubblewrap pipewire-bin util-linux curl git cmake make g++"
+    LAYER_PKGS="libgtk4-layer-shell0 gir1.2-gtk4layershell-1.0 (Debian 13 and newer, not packaged in Ubuntu 24.04)"
+    GPU_PKGS="libvulkan-dev glslc spirv-headers mesa-vulkan-drivers" ;;
+  *" arch "*)
+    PKG="sudo pacman -S --needed"
+    BASE_PKGS="python-gobject gtk4 bubblewrap pipewire pipewire-audio util-linux curl git cmake make gcc"
+    LAYER_PKGS="gtk4-layer-shell"
+    GPU_PKGS="vulkan-headers vulkan-icd-loader shaderc spirv-headers vulkan-radeon" ;;
+  *)
+    PKG="install with your package manager:"
+    BASE_PKGS="PyGObject, GTK 4, bubblewrap, PipeWire tools (pw-record, pw-dump), util-linux, curl, git, cmake, make, a C++ compiler"
+    LAYER_PKGS="gtk4-layer-shell with its GObject introspection data"
+    GPU_PKGS="Vulkan headers and loader, glslc, SPIR-V headers, Mesa RADV" ;;
+esac
+LIB_DIR=$(dirname -- "$(readlink -f /lib64/ld-linux-x86-64.so.2)")
+
+step "1. System packages"
 missing=()
-for cmd in python3 bwrap pw-record pw-dump prlimit flock findmnt sha256sum curl git cmake g++; do
+for cmd in python3 bwrap pw-record pw-dump prlimit flock findmnt sha256sum curl git cmake make c++; do
   command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
 done
 /usr/bin/python3 -c 'import gi; gi.require_version("Gtk", "4.0"); from gi.repository import Gtk' 2>/dev/null \
-  || missing+=("python3-gobject/gtk4")
+  || missing+=("PyGObject/GTK 4")
 if ((${#missing[@]})); then
-  fail "Fehlt: ${missing[*]}
-        Installieren: sudo dnf install python3-gobject gtk4 bubblewrap pipewire-utils util-linux curl git cmake gcc-c++"
+  fail "Missing: ${missing[*]}
+        $PKG $BASE_PKGS"
 fi
-ok "Python/GTK 4, bubblewrap, PipeWire-Werkzeuge, Build-Werkzeuge"
-if [[ -f /usr/lib64/libgtk4-layer-shell.so.0 ]]; then ok "gtk4-layer-shell (schwebende Ebene über dem Chat)"
-else todo "Für die schwebende Ebene: sudo dnf install gtk4-layer-shell (ohne: normales Fenster)"; fi
+ok "Python/GTK 4, bubblewrap, PipeWire tools, build tools"
+if [[ -f $LIB_DIR/libgtk4-layer-shell.so.0 ]] \
+   && /usr/bin/python3 -c 'import gi; gi.require_version("Gtk4LayerShell", "1.0")' 2>/dev/null; then
+  ok "gtk4-layer-shell (floating layer above the chat)"
+else
+  info "Optional, for the floating layer: $PKG $LAYER_PKGS. Without it Whisptastic opens a normal window"
+fi
 VULKAN_DEPS=1
-for pkg in vulkan-headers vulkan-loader-devel glslc spirv-headers-devel mesa-vulkan-drivers; do
-  rpm -q "$pkg" >/dev/null 2>&1 || VULKAN_DEPS=0
+command -v glslc >/dev/null 2>&1 || VULKAN_DEPS=0
+for f in /usr/include/vulkan/vulkan.h /usr/include/spirv/unified1/spirv.hpp "$LIB_DIR/libvulkan.so" \
+         /usr/share/vulkan/icd.d/radeon_icd.x86_64.json; do
+  [[ -e $f ]] || VULKAN_DEPS=0
 done
-if ((VULKAN_DEPS)); then ok "Vulkan-Build-Pakete"; else
-  todo "Für Grafikkarte (optional): sudo dnf install vulkan-headers vulkan-loader-devel glslc spirv-headers-devel mesa-vulkan-drivers"
+if ((VULKAN_DEPS)); then ok "Vulkan build dependencies"; else
+  info "Optional, for AMD GPUs: $PKG $GPU_PKGS"
 fi
 
-step "2. Programmdateien in $TARGET"
+step "2. Program files in $TARGET"
 if [[ "$HERE" != "$TARGET" ]]; then
   for f in backend.py bridge.py i18n.py voice.py settings_window.py voice.css harness.mjs claude-editor codex-editor whisptastic.svg whisptastic-mark.svg icons/whisptastic-mini-symbolic.svg icons/whisptastic-expand-symbolic.svg test_voice.py LICENSE THIRD_PARTY.md SECURITY.md install.sh models.json VERSION CHANGELOG.md; do
     mode=600; [[ $f == *-editor || $f == install.sh ]] && mode=700
@@ -130,36 +163,37 @@ if [[ "$HERE" != "$TARGET" ]]; then
   done
   for f in whisptastic claude-voice codex-voice; do put 700 "$TARGET/bin/$f" < "$HERE/bin/$f"; done
 else
-  ok "läuft bereits aus $TARGET"
+  ok "already running from $TARGET"
 fi
 [[ -d "$TARGET" ]] && ! ((CHECK)) && chmod 700 "$TARGET"
 
 step "3. whisper.cpp $WHISPER_TAG"
 if [[ ! -d "$WHISPER/.git" ]]; then
-  if ((CHECK)); then todo "whisper.cpp fehlt in $WHISPER"; else
+  if ((CHECK)); then todo "whisper.cpp missing in $WHISPER"; else
     git clone --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp.git "$WHISPER"
   fi
 fi
 if [[ -d "$WHISPER/.git" ]]; then
-  tag=$(git -C "$WHISPER" describe --tags 2>/dev/null || echo unbekannt)
-  [[ $tag == "$WHISPER_TAG" ]] && ok "Quelltext $tag" || todo "whisper.cpp steht auf $tag statt $WHISPER_TAG"
-  if [[ -x "$WHISPER/build/bin/parakeet-cli" && -x "$WHISPER/build/bin/whisper-cli" ]]; then ok "CPU-Build"
-  elif ((CHECK)); then todo "CPU-Build fehlt"
+  tag=$(git -C "$WHISPER" describe --tags 2>/dev/null || echo unknown)
+  [[ $tag == "$WHISPER_TAG" ]] && ok "source $tag" || todo "whisper.cpp is at $tag instead of $WHISPER_TAG"
+  if [[ -x "$WHISPER/build/bin/parakeet-cli" && -x "$WHISPER/build/bin/whisper-cli" ]]; then ok "CPU build"
+  elif ((CHECK)); then todo "CPU build missing"
   else
     cmake -S "$WHISPER" -B "$WHISPER/build" -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF >/dev/null
     cmake --build "$WHISPER/build" --target whisper-cli parakeet-cli -j "$(nproc)" >/dev/null
-    ok "CPU-Build erstellt"
+    ok "CPU build done"
   fi
-  if [[ -f "$WHISPER/build-vulkan/bin/libggml-vulkan.so.0" ]]; then ok "Vulkan-Build (Grafikkarte)"
-  elif ((CHECK || ! VULKAN_DEPS)); then todo "Vulkan-Build fehlt (ohne ihn rechnet Whisptastic auf dem Prozessor)"
+  if [[ -f "$WHISPER/build-vulkan/bin/libggml-vulkan.so.0" ]]; then ok "Vulkan build (GPU)"
+  elif ((! VULKAN_DEPS)); then info "No Vulkan build, Whisptastic runs on the CPU"
+  elif ((CHECK)); then todo "Vulkan build missing (dependencies are there)"
   else
     cmake -S "$WHISPER" -B "$WHISPER/build-vulkan" -DGGML_VULKAN=ON -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF >/dev/null
     cmake --build "$WHISPER/build-vulkan" --target whisper-cli parakeet-cli -j "$(nproc)" >/dev/null
-    ok "Vulkan-Build erstellt"
+    ok "Vulkan build done"
   fi
 fi
 
-step "4. Modelle (Download nur mit Prüfsumme)"
+step "4. Models (download only with checksum)"
 for id in "${MODEL_IDS[@]}"; do
   model=${MODEL_FILE[$id]}
   path="$WHISPER/models/$model"
@@ -167,11 +201,11 @@ for id in "${MODEL_IDS[@]}"; do
   [[ $id == "$REQUIRED_MODEL" ]] && wanted=1
   for w in "${WANTED[@]}"; do [[ $w == "$id" ]] && wanted=1; done
   if [[ -f "$path" ]]; then
-    if [[ $(sha256sum -- "$path" | cut -d' ' -f1) == "${MODEL_SHA[$id]}" ]]; then ok "$id (SHA256 geprüft)"
-    else fail "$id: Prüfsumme falsch. Datei nicht verwenden, löschen und neu laden: rm -f '$path'"; fi
+    if [[ $(sha256sum -- "$path" | cut -d' ' -f1) == "${MODEL_SHA[$id]}" ]]; then ok "$id (SHA256 verified)"
+    else fail "$id: checksum wrong. Do not use the file, delete it and download again: rm -f '$path'"; fi
   elif ((!wanted)); then
-    ok "$id optional, nicht installiert (./install.sh --model $id)"
-  elif ((CHECK)); then todo "$id fehlt"
+    ok "$id optional, not installed (./install.sh --model $id)"
+  elif ((CHECK)); then todo "$id missing"
   else
     # Untrusted download: own empty directory on the same file system (so the final mv is atomic), size and
     # SHA256 verified before the file appears under its real name.
@@ -179,18 +213,18 @@ for id in "${MODEL_IDS[@]}"; do
     dir=$(mktemp -d "$WHISPER/models/.download.XXXXXX")
     if ! curl -sSL --fail --proto '=https' --proto-redir '=https' --max-filesize "${MODEL_BYTES[$id]}" \
          -o "$dir/$model" "${MODEL_URL[$id]}"; then
-      rm -rf -- "$dir"; fail "$id: Download fehlgeschlagen."
+      rm -rf -- "$dir"; fail "$id: download failed."
     fi
     if [[ $(stat -c %s -- "$dir/$model") != "${MODEL_BYTES[$id]}" ]] \
        || [[ $(sha256sum -- "$dir/$model" | cut -d' ' -f1) != "${MODEL_SHA[$id]}" ]]; then
-      rm -rf -- "$dir"; fail "$id: Größe oder Prüfsumme stimmt nicht, Download verworfen."
+      rm -rf -- "$dir"; fail "$id: size or checksum wrong, download discarded."
     fi
     chmod 444 -- "$dir/$model"; mv -- "$dir/$model" "$path"; rmdir -- "$dir"
-    ok "$id geladen und geprüft"
+    ok "$id downloaded and verified"
   fi
 done
 
-step "5. Starter, Icon, Startmenü"
+step "5. Launchers, icon, menu entry"
 put 755 "$HOME/.local/bin/whisptastic" < "$HERE/bin/whisptastic"
 put 755 "$HOME/.local/bin/claude-voice" < "$HERE/bin/claude-voice"
 put 755 "$HOME/.local/bin/codex-voice" < "$HERE/bin/codex-voice"
@@ -199,8 +233,10 @@ put 644 "$HOME/.local/share/applications/whisptastic.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Whisptastic
-GenericName=Lokales Diktat
-Comment=Lokales Diktat mit Parakeet, Audio bleibt auf dem Rechner
+GenericName=Local dictation
+GenericName[de]=Lokales Diktat
+Comment=Local voice dictation, audio stays on this computer
+Comment[de]=Lokales Diktat, Audio bleibt auf dem Rechner
 Exec=$HOME/.local/bin/whisptastic
 Icon=whisptastic
 Terminal=false
@@ -210,44 +246,44 @@ EOF
 # Icons of 1.4.0 that moved to icons/ under new names.
 for old in "$TARGET/whisptastic-pill-symbolic.svg" "$TARGET/whisptastic-studio-symbolic.svg"; do
   [[ -f $old && ! -L $old ]] || continue
-  if ((CHECK)); then todo "Altes Symbol $old (wird beim Installieren entfernt)"; else rm -f -- "$old"; ok "$old entfernt"; fi
+  if ((CHECK)); then todo "Old icon $old (removed on install)"; else rm -f -- "$old"; ok "$old removed"; fi
 done
 # Entries of the earlier name VOX: removed only if they are exactly ours.
 for old in "$HOME/.local/share/applications/herdr-voice.desktop" "$HOME/.local/share/icons/hicolor/scalable/apps/vox.svg"; do
   [[ -f $old && ! -L $old ]] || continue
   if [[ $old == *.desktop ]] && ! grep -qx "Exec=$HOME/.local/bin/herdr-voice" "$old"; then continue; fi
-  if ((CHECK)); then todo "Alter VOX-Eintrag $old (wird beim Installieren entfernt)"; else rm -f -- "$old"; ok "$old entfernt"; fi
+  if ((CHECK)); then todo "Old VOX entry $old (removed on install)"; else rm -f -- "$old"; ok "$old removed"; fi
 done
 # Before 1.7.0 Whisptastic lived under the name herdr-voice. Settings move over once; old files are removed
 # only if they are exactly ours (content check), the old folder only file by file and never if it is a git
 # checkout, so nothing foreign is ever deleted.
 retire() {  # retire <path> <reason>
-  if ((CHECK)); then todo "$1 ($2, wird beim Installieren entfernt)"; else rm -f -- "$1"; ok "$1 entfernt ($2)"; fi
+  if ((CHECK)); then todo "$1 ($2, removed on install)"; else rm -f -- "$1"; ok "$1 removed ($2)"; fi
 }
 OLD_CONFIG="$HOME/.config/herdr-voice"
 NEW_CONFIG="$HOME/.config/whisptastic"
 if [[ -d $OLD_CONFIG && ! -L $OLD_CONFIG ]]; then
-  if [[ -e $NEW_CONFIG || -L $NEW_CONFIG ]]; then todo "Alte Einstellungen $OLD_CONFIG neben $NEW_CONFIG: alten Ordner prüfen und löschen"
-  elif ((CHECK)); then todo "Einstellungen $OLD_CONFIG werden nach $NEW_CONFIG verschoben"
-  else mv -- "$OLD_CONFIG" "$NEW_CONFIG"; ok "Einstellungen nach $NEW_CONFIG übernommen"; fi
+  if [[ -e $NEW_CONFIG || -L $NEW_CONFIG ]]; then todo "Old settings $OLD_CONFIG next to $NEW_CONFIG: check the old folder and delete it"
+  elif ((CHECK)); then todo "Settings $OLD_CONFIG will move to $NEW_CONFIG"
+  else mv -- "$OLD_CONFIG" "$NEW_CONFIG"; ok "Settings moved to $NEW_CONFIG"; fi
 fi
 old="$HOME/.local/bin/herdr-voice"
-[[ -f $old && ! -L $old ]] && grep -qs '.local/share/herdr-voice/voice.py' "$old" && retire "$old" "alter Starter"
+[[ -f $old && ! -L $old ]] && grep -qs '.local/share/herdr-voice/voice.py' "$old" && retire "$old" "old launcher"
 for old in "$HOME/.pi/agent/extensions/herdr-voice.ts" "$HOME/.omp/agent/extensions/herdr-voice.ts"; do
   [[ -f $old && ! -L $old ]] && grep -qs 'registerVoice' "$old" && grep -qs "$OLD_TARGET/harness.mjs" "$old" \
-    && retire "$old" "alte Erweiterung, sonst gäbe es /voice doppelt"
+    && retire "$old" "old extension, /voice would exist twice"
 done
 if [[ -d $OLD_TARGET && ! -L $OLD_TARGET && $(realpath -- "$OLD_TARGET") != "$HERE" && ! -e $OLD_TARGET/.git ]]; then
   for f in backend.py i18n.py voice.py settings_window.py voice.css harness.mjs claude-editor whisptastic.svg \
            whisptastic-mark.svg icons/whisptastic-mini-symbolic.svg icons/whisptastic-expand-symbolic.svg test_voice.py \
            README.md README.de.md MODELLE.md MODELS.md LICENSE THIRD_PARTY.md SECURITY.md install.sh models.json \
            VERSION CHANGELOG.md bin/herdr-voice bin/claude-voice; do
-    [[ -f $OLD_TARGET/$f && ! -L $OLD_TARGET/$f ]] && retire "$OLD_TARGET/$f" "alter Programmordner"
+    [[ -f $OLD_TARGET/$f && ! -L $OLD_TARGET/$f ]] && retire "$OLD_TARGET/$f" "old program folder"
   done
   if ! ((CHECK)); then
     rm -rf -- "$OLD_TARGET/__pycache__"
     rmdir -- "$OLD_TARGET/icons" "$OLD_TARGET/bin" "$OLD_TARGET" 2>/dev/null || true
-    [[ -d $OLD_TARGET ]] && todo "$OLD_TARGET enthält noch fremde Dateien, bitte selbst prüfen"
+    [[ -d $OLD_TARGET ]] && todo "$OLD_TARGET still holds other files, please check it yourself"
   fi
 fi
 if ! ((CHECK)); then
@@ -255,7 +291,7 @@ if ! ((CHECK)); then
   command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
 fi
 
-step "6. Harness-Anbindungen"
+step "6. Agent integrations"
 if [[ -d "$HOME/.pi/agent" ]]; then
   put 644 "$HOME/.pi/agent/extensions/whisptastic.ts" <<EOF
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -266,7 +302,7 @@ export default function (pi: ExtensionAPI) {
   registerVoice(pi, "Pi", matchesKey, truncateToWidth);
 }
 EOF
-else ok "Pi nicht installiert, übersprungen"; fi
+else ok "Pi not installed, skipped"; fi
 if [[ -d "$HOME/.omp/agent" ]]; then
   put 644 "$HOME/.omp/agent/extensions/whisptastic.ts" <<EOF
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
@@ -277,16 +313,16 @@ export default function (omp: ExtensionAPI) {
   registerVoice(omp, "OMP", matchesKey, truncateToWidth, "voice-local");
 }
 EOF
-else ok "OMP nicht installiert, übersprungen"; fi
+else ok "OMP not installed, skipped"; fi
 HERDR_CONFIG="$HOME/.config/herdr/config.toml"
 HERDR_BIN=$(command -v herdr 2>/dev/null || true)
 [[ -z $HERDR_BIN && -x "$HOME/.local/bin/herdr" ]] && HERDR_BIN="$HOME/.local/bin/herdr"
 if [[ -z $HERDR_BIN ]]; then
-  ok "Herdr nicht installiert: Claude nutzt den klassischen Weg (Strg+G bzw. Strg+Alt+V über Claude)"
+  ok "Herdr not installed, skipped (optional)"
 elif grep -qsxF "command = \"$TARGET/claude-editor --overlay\"" "$HERDR_CONFIG"; then
-  ok "Herdr-Taste Strg+Alt+V (Claude bleibt sichtbar)"
+  ok "Herdr key Ctrl+Alt+V (Claude stays visible)"
 elif grep -qsxF "command = \"$OLD_TARGET/claude-editor --overlay\"" "$HERDR_CONFIG"; then
-  if ((CHECK)); then todo "Herdr-Taste zeigt noch auf $OLD_TARGET (wird beim Installieren umgestellt)"; else
+  if ((CHECK)); then todo "Herdr key still points to $OLD_TARGET (switched on install)"; else
     backup="$HERDR_CONFIG.vor-whisptastic.$(date +%Y%m%d%H%M%S)"
     cp -p -- "$HERDR_CONFIG" "$backup"
     # Literal whole-line replacement (no sed: paths may contain characters sed would interpret).
@@ -300,10 +336,10 @@ with open(path, "w", encoding="utf-8") as f:
 ' "$HERDR_CONFIG" "command = \"$OLD_TARGET/claude-editor --overlay\"" "command = \"$TARGET/claude-editor --overlay\""
     if grep -qsxF "command = \"$TARGET/claude-editor --overlay\"" "$HERDR_CONFIG" && "$HERDR_BIN" config check >/dev/null 2>&1; then
       "$HERDR_BIN" server reload-config >/dev/null 2>&1 || true
-      ok "Herdr-Taste auf $TARGET umgestellt (Sicherung: $backup)"
+      ok "Herdr key switched to $TARGET (backup: $backup)"
     else
       cp -p -- "$backup" "$HERDR_CONFIG"
-      todo "Herdr lehnt die umgestellte Konfiguration ab, alter Stand wiederhergestellt. Prüfen: $HERDR_BIN config check"
+      todo "Herdr rejects the updated config, previous state restored. Check: $HERDR_BIN config check"
     fi
   fi
 elif ((HERDR_BIND && ! CHECK)); then
@@ -315,7 +351,7 @@ elif ((HERDR_BIND && ! CHECK)); then
   fi
   cat >> "$HERDR_CONFIG" <<EOF
 
-# Whisptastic: Strg+Alt+V opens dictation while Claude stays visible; other panes get the key unchanged.
+# Whisptastic: Ctrl+Alt+V opens dictation while Claude stays visible; other panes get the key unchanged.
 [[keys.command]]
 key = "ctrl+alt+v"
 type = "shell"
@@ -324,28 +360,27 @@ description = "Whisptastic"
 EOF
   if "$HERDR_BIN" config check >/dev/null 2>&1; then
     "$HERDR_BIN" server reload-config >/dev/null 2>&1 || true
-    ok "Herdr-Taste eingetragen und Konfiguration neu geladen (Sicherung: ${backup:-keine, Datei war neu})"
+    ok "Herdr key added and config reloaded (backup: ${backup:-none, file was new})"
   else
     # Never leave a config behind that Herdr refuses to load: restore the previous state.
     if [[ -n $backup ]]; then cp -p -- "$backup" "$HERDR_CONFIG"; else rm -f -- "$HERDR_CONFIG"; fi
-    todo "Herdr lehnt die Konfiguration mit der Whisptastic-Taste ab, alter Stand wiederhergestellt. Prüfen: $HERDR_BIN config check"
+    todo "Herdr rejects the config with the Whisptastic key, previous state restored. Check: $HERDR_BIN config check"
   fi
 else
-  todo "Herdr: ./install.sh --herdr ausführen, damit Claude beim Diktat sichtbar bleibt (trägt Strg+Alt+V ein, mit Sicherung)"
+  info "Herdr found. Optional: ./install.sh --herdr keeps Claude visible while dictating (adds Ctrl+Alt+V, with backup)"
 fi
-if grep -qs '"ctrl+alt+v": "chat:externalEditor"' "$HOME/.claude/keybindings.json"; then ok "Claude-Tastenbelegung"
-else todo "Claude: in ~/.claude/keybindings.json im Kontext \"Chat\" ergänzen: \"ctrl+alt+v\": \"chat:externalEditor\" (README, Abschnitt Installation)"; fi
-if grep -qs "118;7u" "$HOME/.config/wezterm/wezterm.lua" "$HOME/.wezterm.lua"; then ok "WezTerm-Tastenkombination"
-else todo "WezTerm: Zeile aus README (Abschnitt Installation) in die keys-Liste übernehmen"; fi
-if command -v codex >/dev/null 2>&1; then ok "Codex gefunden: mit codex-voice starten, Diktat mit Strg+G"
-else ok "Codex nicht installiert, übersprungen"; fi
+if command -v claude >/dev/null 2>&1 || [[ -x $HOME/.local/bin/claude ]]; then
+  ok "Claude Code found: start it with claude-voice, dictate with Ctrl+G"
+else ok "Claude Code not installed, skipped"; fi
+if command -v codex >/dev/null 2>&1; then ok "Codex found: start it with codex-voice, dictate with Ctrl+G"
+else ok "Codex not installed, skipped"; fi
 
-step "7. Selbsttest"
+step "7. Self test"
 if [[ -f "$TARGET/test_voice.py" ]]; then
-  if (cd "$TARGET" && /usr/bin/python3 -B -m unittest 2>&1 | tail -1 | grep -q '^OK'); then ok "Unit-Tests grün"
-  else todo "Unit-Tests rot: cd $TARGET && /usr/bin/python3 -B -m unittest -v"; fi
+  if (cd "$TARGET" && /usr/bin/python3 -B -m unittest 2>&1 | tail -1 | grep -q '^OK'); then ok "unit tests pass"
+  else todo "unit tests fail: cd $TARGET && /usr/bin/python3 -B -m unittest -v"; fi
 fi
 
 printf '\n'
-if ((TODOS)); then printf '%d offene Punkte (siehe TODO oben).\n' "$TODOS"; else printf 'Whisptastic ist vollständig eingerichtet.\n'; fi
-if ! ((CHECK)); then printf 'Danach: Pi einmal /reload, OMP neu starten, Claude mit claude-voice und Codex mit codex-voice starten.\n'; fi
+if ((TODOS)); then printf '%d open items (see TODO above).\n' "$TODOS"; else printf 'Whisptastic is fully set up.\n'; fi
+if ! ((CHECK)); then printf 'Next: /reload in Pi, restart OMP, start Claude with claude-voice and Codex with codex-voice.\n'; fi

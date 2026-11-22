@@ -36,10 +36,27 @@ BUILD = WHISPER / 'build/bin'
 GPU_BUILD = WHISPER / 'build-vulkan/bin'
 RADV_ICD = Path('/usr/share/vulkan/icd.d/radeon_icd.x86_64.json')
 BWRAP = '/usr/bin/bwrap'
+# x86_64 programs always ask for this loader (ELF interpreter). Where the system libraries really live differs:
+# /usr/lib64 (Fedora, openSUSE), /usr/lib/x86_64-linux-gnu (Debian, Ubuntu), /usr/lib (Arch). The loader's real
+# location tells which one it is; the default search path of that loader covers it, so no ld.so.cache is needed.
+LOADER = '/lib64/ld-linux-x86-64.so.2'
+
+
+def system_lib_dir(loader=LOADER):
+    try:
+        return Path(os.path.realpath(loader)).parent
+    except OSError:
+        return Path('/usr/lib64')
+
+
+LIB_DIR = system_lib_dir()
 SYSTEM_LIBS = (
     'ld-linux-x86-64.so.2', 'libstdc++.so.6', 'libm.so.6', 'libgcc_s.so.1',
-    'libc.so.6', 'libgomp.so.1', 'libtinfo.so.6',
+    'libc.so.6', 'libgomp.so.1',
 )
+# What bash needs differs per distribution (Fedora, Debian: libtinfo; Arch: readline and ncursesw).
+# Mounted when present; bash only runs in the Whisper sandbox to copy the result out.
+SHELL_LIBS = ('libtinfo.so.6', 'libreadline.so.8', 'libncursesw.so.6')
 WHISPER_LIBS = ('libwhisper.so.1', 'libggml.so.0', 'libggml-cpu.so.0', 'libggml-base.so.0')
 MODELS = WHISPER / 'models'
 # Model catalog (models.json): the only files that can be selected. install.sh installs them only after the
@@ -274,7 +291,7 @@ def parse_inventory(objects):
     for device_id, (props, params) in devices.items():
         if device_id in with_source or _kind(props) != 'bluetooth':
             continue
-        name = display_text(props.get('device.description')) or 'Bluetooth-Gerät'
+        name = display_text(props.get('device.description')) or t('bus.bluetooth_device')
         profiles = [p for p in params.get('EnumProfile') or [] if isinstance(p, dict)]
         if any(p.get('name') in HEADSET_PROFILES and p.get('available') != 'no' for p in profiles):
             idle.append(t('note.headset_profile', name=name))
@@ -493,6 +510,20 @@ def gpu_available():
     return gpu_device() is not None
 
 
+def system_libs():
+    """Read-only system library folder at its real path plus the loader at the path every program asks for."""
+    return readonly(LIB_DIR, LIB_DIR) + readonly(os.path.realpath(LOADER), LOADER)
+
+
+def library_path():
+    return f'/whisper:/lib64:{LIB_DIR}'
+
+
+def tool(name):
+    """System program by name: /usr/bin first, /bin on systems without the merged /usr."""
+    return next((p for p in (Path('/usr/bin') / name, Path('/bin') / name) if p.is_file()), Path('/usr/bin') / name)
+
+
 def engine_base(libs, gpu=None):
     """gpu: None for CPU, or the (render node, sysfs dir) pair from gpu_device()."""
     args = box()
@@ -500,7 +531,7 @@ def engine_base(libs, gpu=None):
         # Vulkan needs Mesa's RADV driver and its system libraries. Only the render node is passed
         # in: no display node (card*), no other devices, still no network, home or sockets.
         node, sysfs = gpu
-        args += readonly('/usr/lib64', '/usr/lib64') + ['--symlink', 'usr/lib64', '/lib64']
+        args += system_libs()
         args += readonly(RADV_ICD, '/vulkan/radeon_icd.json')
         args += ['--dev-bind', str(node), str(node)]
         args += readonly(Path('/sys/dev/char'), '/sys/dev/char') + readonly(sysfs, sysfs)
@@ -510,7 +541,13 @@ def engine_base(libs, gpu=None):
                  '--setenv', 'MESA_SHADER_CACHE_DISABLE', 'true', '--setenv', 'HOME', '/cache']
     else:
         for lib in SYSTEM_LIBS:
-            args += readonly('/lib64/' + lib, '/lib64/' + lib)
+            args += readonly(LIB_DIR / lib, '/lib64/' + lib)
+        for lib in SHELL_LIBS:
+            if (LIB_DIR / lib).is_file():
+                args += readonly(LIB_DIR / lib, '/lib64/' + lib)
+        # Programs started without the loader's --library-path (bash, cat) look here too. /lib64 is not in the
+        # default search path of every distribution's loader (Debian, Ubuntu: /lib/x86_64-linux-gnu).
+        args += ['--setenv', 'LD_LIBRARY_PATH', '/lib64']
     build = GPU_BUILD if gpu else BUILD
     for lib in libs + (('libggml-vulkan.so.0',) if gpu else ()):
         args += readonly(build / lib, '/whisper/' + lib)
@@ -526,7 +563,7 @@ def parakeet_command(threads=4, model=None, gpu=None):
     args, build = engine_base(WHISPER_LIBS + ('libparakeet.so.1',), gpu)
     args += readonly(build / 'parakeet-cli', '/whisper/parakeet-cli')
     args += readonly(model, '/whisper/model.bin')
-    args += ['--remount-ro', '/', '--', '/lib64/ld-linux-x86-64.so.2', '--library-path', '/whisper:/lib64',
+    args += ['--remount-ro', '/', '--', LOADER, '--library-path', library_path(),
              '/whisper/parakeet-cli', '-m', '/whisper/model.bin', '-f', '-', *device_flags(gpu),
              '-t', threads_for(threads)]
     return args
@@ -546,12 +583,12 @@ def whisper_command(language, threads=4, model=None, gpu=None):
     args, build = engine_base(WHISPER_LIBS, gpu)
     args += readonly(build / 'whisper-cli', '/whisper/whisper-cli')
     args += readonly(model, '/whisper/model.bin')
-    args += readonly('/usr/bin/bash', '/bin/bash') + readonly('/usr/bin/cat', '/bin/cat')
+    args += readonly(tool('bash'), '/bin/bash') + readonly(tool('cat'), '/bin/cat')
     # whisper-cli 1.9.5 disables -pp for -of -. Keep the result in sandbox tmpfs,
     # discard its realtime stdout and copy out only the validated process result.
     args += ['--size', str(256 * 1024), '--tmpfs', '/result', '--remount-ro', '/', '--',
              '/bin/bash', '-c', '"$@" >/dev/null && exec /bin/cat /result/text.txt', 'voice-whisper',
-             '/lib64/ld-linux-x86-64.so.2', '--library-path', '/whisper:/lib64', '/whisper/whisper-cli',
+             LOADER, '--library-path', library_path(), '/whisper/whisper-cli',
              '-m', '/whisper/model.bin', '-f', '-', '-l', language, *device_flags(gpu),
              '-t', threads_for(threads), '-np', '-sns', '-pp', '-otxt', '-of', '/result/text']
     return args
@@ -565,7 +602,9 @@ def whisper_command(language, threads=4, model=None, gpu=None):
 # on the pipe: plain 4096 bytes every 128-130 ms; unbuffered 1310-1366 bytes every ~43 ms; through Audio.frames()
 # in this sandbox a median of 41 ms between new frames. --latency=20ms is only a request; the graph quantum wins.
 # Without the library: 128 ms blocks.
-STDBUF_LIB = Path('/usr/libexec/coreutils/libstdbuf.so')
+STDBUF_LIB = next((path for path in (Path('/usr/libexec/coreutils/libstdbuf.so'), LIB_DIR / 'coreutils/libstdbuf.so',
+                                      Path('/usr/lib/coreutils/libstdbuf.so')) if path.is_file()),
+                  Path('/usr/libexec/coreutils/libstdbuf.so'))
 RECORD_CONTROL = r'''
 limit=$1; unbuffered=$2; shift 2
 if [[ -n $unbuffered ]]; then
@@ -588,11 +627,11 @@ wait "$rec"
 def recorder_command(path, target):
     # A broader read-only system library mount here keeps PipeWire plugin loading stable.
     # No home, DBus, display, system /etc, physical devices or other Runtime sockets.
-    return box() + [*readonly('/usr/lib64', '/usr/lib64'), '--symlink', 'usr/lib64', '/lib64',
+    return box() + [*system_libs(),
                     *readonly('/usr/share/pipewire', '/usr/share/pipewire'),
                     *readonly('/usr/bin/pw-record', '/usr/bin/pw-record'),
                     *(readonly(STDBUF_LIB, STDBUF_LIB) if STDBUF_LIB.is_file() else []),
-                    *readonly('/usr/bin/bash', '/usr/bin/bash'),
+                    *readonly(tool('bash'), '/usr/bin/bash'),
                     *readonly(path / 'pipewire-0', '/run/voice/pipewire-0'),
                     '--setenv', 'XDG_RUNTIME_DIR', '/run/voice',
                     '--setenv', 'PIPEWIRE_RUNTIME_DIR', '/run/voice',

@@ -120,6 +120,7 @@ STRINGS = {
                              'de': '{name} verbunden · Mikrofon erst im Profil „Headset“ (Systemeinstellungen › Sound)'},
     'note.headset_blocked': {'en': '{name} connected · microphone disabled in the system (music profile A2DP only)',
                              'de': '{name} verbunden · Mikrofon im System deaktiviert (nur Musikprofil A2DP freigegeben)'},
+    'bus.bluetooth_device': {'en': 'Bluetooth device', 'de': 'Bluetooth-Gerät'},
     'bus.internal': {'en': 'Built-in', 'de': 'Intern'},
     'bus.external': {'en': 'External', 'de': 'Extern'},
     'prefix.dictation': {'en': 'Dictation: ', 'de': 'Diktat: '},

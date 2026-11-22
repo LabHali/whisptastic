@@ -1,6 +1,8 @@
 #!/usr/bin/bash
 # Whisptastic launcher. gtk4-layer-shell must be loaded before libwayland so Whisptastic can float above the
 # chat as an overlay layer; voice.py drops LD_PRELOAD again at once, so no child process inherits it.
-layer=/usr/lib64/libgtk4-layer-shell.so.0
-if [[ -f $layer ]]; then export LD_PRELOAD=$layer; else unset LD_PRELOAD; fi
+unset LD_PRELOAD
+for dir in /usr/lib64 /usr/lib/x86_64-linux-gnu /usr/lib; do  # Fedora, Debian/Ubuntu, Arch
+  if [[ -f $dir/libgtk4-layer-shell.so.0 ]]; then export LD_PRELOAD=$dir/libgtk4-layer-shell.so.0; break; fi
+done
 exec /usr/bin/python3 -EsB "$HOME/.local/share/whisptastic/voice.py" "$@"

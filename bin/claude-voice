@@ -2,9 +2,9 @@
 # Opt-in Claude launcher: uses Claude's own draft editor, not PTY key injection.
 set -eu
 umask 077
-runtime=${XDG_RUNTIME_DIR:?Lokales KDE-Runtime-Verzeichnis fehlt}
+runtime=${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is not set}
 if [[ ! -d "$runtime" || -L "$runtime" || ! -O "$runtime" || $(stat -c %a -- "$runtime") != 700 || $(findmnt -n -o FSTYPE --target "$runtime") != tmpfs ]]; then
-  printf 'Kein privates tmpfs-Runtime-Verzeichnis verfügbar.\n' >&2
+  printf 'No private tmpfs runtime directory (XDG_RUNTIME_DIR) available.\n' >&2
   exit 1
 fi
 # Remove draft folders left behind by a crashed session. Each folder holds a lock that Claude and all

@@ -17,8 +17,8 @@ Sprechen geht schneller als Tippen. Die meisten Diktat-Tools schicken deine Stim
 Whisptastic nimmt deine Stimme auf, macht daraus **auf deinem eigenen Rechner** Text und legt ihn als bearbeitbaren
 Entwurf in deinen Coding-Agenten. Du liest, korrigierst und drückst selbst Enter. Vorher wird nichts gesendet.
 
-Läuft mit **Claude Code**, **Codex**, **Pi** und **OMP** in einer ganz normalen Terminal-Sitzung, und ohne Agent als
-Diktatfenster mit Kopieren-Knopf. Kein Terminal-Multiplexer nötig.
+Läuft mit **Claude Code**, **Codex**, **Pi** und **OMP** in jedem Terminal, und ohne Agent als Diktatfenster mit
+Kopieren-Knopf. Weitere Agenten sind geplant, siehe [Roadmap](#roadmap).
 
 ## Features
 
@@ -30,8 +30,8 @@ Diktatfenster mit Kopieren-Knopf. Kein Terminal-Multiplexer nötig.
 - **Schnell auf dem Laptop.** Standardmodell ist NVIDIA Parakeet TDT 0.6B v3 über
   [whisper.cpp](https://github.com/ggml-org/whisper.cpp), auf einer AMD-Grafikkarte (Vulkan) oder auf dem Prozessor.
 - **Deutsch und Englisch**, auch gemischt im selben Satz. Die Oberfläche kann beides.
-- **Schwebt über dem Chat.** Eine kleine Overlay-Ebene (KDE Plasma) mit großem Timer, Live-Welle und kompakter
-  Mini-Ansicht. Das Gespräch dahinter bleibt sichtbar.
+- **Schwebt über dem Chat.** Eine kleine Overlay-Ebene mit großem Timer, Live-Welle und kompakter Mini-Ansicht. Das
+  Gespräch dahinter bleibt sichtbar. Ohne Layer-Shell-Unterstützung (zum Beispiel unter GNOME) ein normales Fenster.
 - **Geprüfte Modell-Downloads.** Modelle kommen aus einem festen Katalog und werden erst installiert, wenn Größe und
   SHA256 stimmen.
 
@@ -61,35 +61,32 @@ Fachwörtern kommen andere Zahlen raus. Messen und Modelle ergänzen: [docs/de/m
 
 ### Voraussetzungen
 
-- Linux mit Wayland und PipeWire. Entwickelt und getestet auf **Fedora 44 mit KDE Plasma 6**. Andere Systeme sind
-  ungetestet. Ohne `gtk4-layer-shell` öffnet Whisptastic ein normales Fenster.
+- Linux (x86_64) mit Wayland-Sitzung und PipeWire. Beliebiges Terminal.
+- Getestet: **Fedora 44 mit KDE Plasma 6**: alles, mit echtem Mikro und AMD-Grafikkarte. **Debian 13, Ubuntu 24.04,
+  Arch Linux**: Installer, Unit-Tests und Spracherkennung (Prozessor) im Container, noch nicht auf echtem Desktop.
 - Grafikkarte optional. Genutzt werden nur **AMD**-Karten (Mesa RADV, Vulkan). Alles andere rechnet auf dem Prozessor.
 - Mindestens eins davon: Claude Code, Codex, Pi, OMP. Oder keins, dann nutzt du das eigenständige Fenster.
 
 ### Installieren
 
 ```sh
-sudo dnf install python3-gobject gtk4 gtk4-layer-shell bubblewrap pipewire-utils util-linux curl git cmake gcc-c++
-sudo dnf install vulkan-headers vulkan-loader-devel glslc spirv-headers-devel mesa-vulkan-drivers  # optional, AMD-Grafik
-
 git clone https://github.com/LabHali/whisptastic.git
 cd whisptastic
-./install.sh --check   # zeigt, was fehlt, ändert nichts
+./install.sh --check   # zeigt, was fehlt, mit dem Paketbefehl für deine Distribution
 ./install.sh           # baut whisper.cpp, lädt und prüft das Modell, richtet alles ein
 ```
 
-`install.sh` darf beliebig oft laufen. Deine Claude- und WezTerm-Konfiguration ändert es nie, die von Herdr nur mit
-`--herdr` oder wenn es eine vorhandene Whisptastic-Taste auf den neuen Pfad umstellt (mit Sicherung). Was es nicht für
-dich erledigen kann, zeigt es als `TODO`. Details je Agent: [docs/de/einrichtung.md](docs/de/einrichtung.md).
+Paketlisten für Fedora, Debian/Ubuntu und Arch: [docs/de/einrichtung.md](docs/de/einrichtung.md#pakete). `install.sh`
+darf beliebig oft laufen und ändert nie die Konfiguration deines Agenten oder Terminals.
 
 ### Benutzen
 
 | Agent | Starten | Diktieren |
 | --- | --- | --- |
-| Claude Code | `claude-voice` (statt `claude`, alle Argumente gehen durch) | **Strg+G** oder **Strg+Alt+V** |
+| Claude Code | `claude-voice` (statt `claude`, alle Argumente gehen durch) | **Strg+G** |
 | Codex | `codex-voice` (statt `codex`) | **Strg+G** |
-| Pi | wie immer, nach `/reload` | **Strg+Alt+V** oder `/voice` |
-| OMP | wie immer, nach einem Neustart | **Strg+Alt+V** oder `/voice-local` |
+| Pi | wie immer, nach `/reload` | `/voice` oder **Strg+Alt+V** |
+| OMP | wie immer, nach einem Neustart | `/voice-local` oder **Strg+Alt+V** |
 | keiner | Anwendungsmenü › **Whisptastic** | Text kommt über den Kopieren-Knopf in die Zwischenablage |
 
 Im Whisptastic-Fenster:
@@ -128,6 +125,16 @@ Alle Tasten, Ansichten und Einstellungen: [docs/de/bedienung.md](docs/de/bedienu
 Jeder Agent bekommt den Text über seinen eigenen, offiziellen Entwurfsweg. Whisptastic tippt nie Text in dein Terminal
 und drückt nie Enter.
 
+## Roadmap
+
+Geplant, noch nicht unterstützt. Jeder Punkt bekommt einen Adapter und gilt erst nach einem echten Test als unterstützt:
+
+- Weitere Agenten: OpenCode, Gemini CLI, Cursor Agent CLI, Aider
+- Grafikkarten außer AMD (Vulkan auf Intel und NVIDIA)
+- Weitere Distributionen mit echtem Desktop getestet, nicht nur im Container
+
+Ideen und Wünsche gern als Issue.
+
 ## Doku
 
 - [docs/de/einrichtung.md](docs/de/einrichtung.md): Installation, Einrichtung je Agent, Herdr-Option, Update, Deinstallation
@@ -145,6 +152,8 @@ Issues und Pull Requests sind willkommen. Bitte vorher die Tests laufen lassen, 
 
 ## Lizenz
 
-PolyForm Shield 1.0.0, © 2026 LabHali. Siehe [LICENSE](LICENSE). whisper.cpp und die Modellgewichte sind nicht enthalten. `install.sh`
+[PolyForm Shield 1.0.0](LICENSE), © 2026 LabHali. Whisptastic ist ein unabhängiges Projekt und nicht mit Anthropic, OpenAI oder den Machern von Pi,
+OMP oder Herdr verbunden oder von ihnen unterstützt. Ihre Namen stehen hier nur, um zu sagen, womit Whisptastic
+zusammenarbeitet. Siehe [LICENSE](LICENSE). whisper.cpp und die Modellgewichte sind nicht enthalten. `install.sh`
 lädt sie aus der Originalquelle. Ihre Lizenzen und die Namensnennung für NVIDIA Parakeet (CC BY 4.0) stehen in
 [THIRD_PARTY.md](THIRD_PARTY.md).

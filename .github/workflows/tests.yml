@@ -1,4 +1,4 @@
-# Unit tests on Fedora (the target system) with a headless Wayland compositor.
+# Unit tests on Fedora, Debian, Ubuntu and Arch with a headless Wayland compositor.
 # Whisptastic forces GDK_BACKEND=wayland, so the GTK tests need weston instead of Xvfb.
 # No microphone, no model download, no network access from the tests themselves.
 name: Tests
@@ -16,12 +16,29 @@ concurrency:
 
 jobs:
   unit:
+    name: unit (${{ matrix.name }})
     runs-on: ubuntu-latest
-    container: registry.fedoraproject.org/fedora:44
+    container: ${{ matrix.image }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: fedora-44
+            image: registry.fedoraproject.org/fedora:44
+            install: dnf -y -q install python3-gobject python3-cairo gtk4 weston util-linux git
+          - name: debian-13
+            image: debian:trixie
+            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-gi python3-cairo gir1.2-gtk-4.0 weston util-linux git
+          - name: ubuntu-24.04
+            image: ubuntu:24.04
+            install: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-gi python3-cairo gir1.2-gtk-4.0 weston util-linux git
+          - name: arch
+            image: archlinux:latest
+            install: pacman -Syu --noconfirm --needed python-gobject python-cairo gtk4 weston util-linux git
     steps:
       - name: Install dependencies
-        run: dnf -y -q install python3-gobject python3-cairo gtk4 weston util-linux git
+        run: ${{ matrix.install }}
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

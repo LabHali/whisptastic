@@ -11,9 +11,9 @@ for dir in "${dirs[@]}"; do
   codex=$candidate
   break
 done
-[[ -n $codex ]] || { printf 'codex nicht gefunden (PATH).\n' >&2; exit 127; }
+[[ -n $codex ]] || { printf 'codex not found in PATH.\n' >&2; exit 127; }
 # A second copy of this script earlier in PATH (hard link, copy) would call itself forever: stop at once.
-[[ -z ${WHISPTASTIC_CODEX_VOICE:-} ]] || { printf 'codex-voice ruft sich selbst auf, PATH prüfen.\n' >&2; exit 1; }
+[[ -z ${WHISPTASTIC_CODEX_VOICE:-} ]] || { printf 'codex-voice would call itself, check PATH.\n' >&2; exit 1; }
 export WHISPTASTIC_CODEX_VOICE=1
 # Codex creates its draft folder with the caller's umask (measured: 0755 under umask 022), codex-editor only
 # accepts a private one. Create it private up front, the files inside are 0600 by Codex itself.

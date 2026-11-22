@@ -381,7 +381,7 @@ class ModelCatalogTests(unittest.TestCase):
             empty = subprocess.run(['bash', str(here / 'install.sh'), '--model', ''],
                                    capture_output=True, text=True, timeout=30)
             self.assertEqual(empty.returncode, 2)
-            self.assertIn('Unbekanntes Modell', empty.stderr)
+            self.assertIn('Unknown model', empty.stderr)
         finally:
             shutil.rmtree(folder)
 
@@ -1251,6 +1251,7 @@ class UiTests(unittest.TestCase):
         finally:
             i18n.set_language('de')
 
+    @unittest.skipUnless(hasattr(voice.Gtk, 'InterfaceColorScheme'), 'GTK older than 4.20 has no colour scheme setting')
     def test_css_follows_the_system_colour_scheme(self):
         provider = voice.STYLE[0]
         settings = voice.Gtk.Settings.get_default()

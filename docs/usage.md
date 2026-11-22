@@ -4,8 +4,9 @@
 
 ## Views
 
-Whisptastic floats as an overlay layer above the chat (KDE Plasma via `gtk4-layer-shell`), without a taskbar entry.
-Without layer shell it opens as a normal window with the same interface.
+Whisptastic floats as an overlay layer above the chat (`gtk4-layer-shell`, on desktops that support it such as KDE
+Plasma, Sway or Hyprland), without a taskbar entry. Elsewhere, for example on GNOME, it opens as a normal window with
+the same interface.
 
 - **Standard**: big timer, live dot, waveform, key hints, record/pause and done buttons.
 - **Mini**: one compact bar with timer, waveform, record/pause and done.
@@ -18,7 +19,7 @@ Without layer shell it opens as a normal window with the same interface.
 </p>
 
 On an error or warning (silent mic, fallback mic, time almost up, confirmation) Whisptastic switches to the standard
-view by itself. Light and dark follow the system, also while the window is open.
+view by itself. Light and dark follow the system, also while the window is open (GTK 4.20 or newer).
 
 **Moving it:** grab any free area and drag. The spot is saved and kept between the panels.
 
@@ -71,7 +72,7 @@ Invalid values are ignored, the default applies.
 
 | Field | Values | Default |
 | --- | --- | --- |
-| `microphone` | `"auto"` or a PipeWire node name | `"auto"`, the system default from the KDE sound settings |
+| `microphone` | `"auto"` or a PipeWire node name | `"auto"`, the system default microphone |
 | `model` | file name from the catalog, see [models.md](models.md) | `ggml-parakeet-tdt-0.6b-v3-q4_k.bin` |
 | `gpu` | `true`, `false` | `true`, falls back to the CPU without a suitable card |
 | `threads` | 1 to 64, capped at the usable CPU threads | `4`, only used without GPU |
@@ -90,7 +91,7 @@ The **i** next to the model list explains each model.
 
 - The device list comes fresh from PipeWire on every start, in the settings every 2 s. Only metadata is read
   (`pw-dump`), no sound.
-- Names are shown like in the KDE sound settings, with the connection type, for example
+- Names are shown like in the system sound settings, with the connection type, for example
   `USB Microphone Analog Stereo · USB`.
 - **Automatic** follows the system default (`default.audio.source`). Without one, the device with the highest priority wins.
 - If a fixed device is missing, Whisptastic uses the system default and says so next to the timer.

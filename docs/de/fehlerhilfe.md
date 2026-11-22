@@ -12,7 +12,7 @@ Erster Schritt bei fast allem: `./install.sh --check`. Zeigt, was fehlt, und än
 | „Kein Erkennungsmodell installiert“ | `./install.sh` ausführen, lädt und prüft Parakeet |
 | Langsam, Prozessor bei 100 % | Grafikkarte in den Einstellungen aus oder Vulkan-Build fehlt, siehe `./install.sh --check` |
 | Fenster bekommt keinen Fokus | einmal hineinklicken (KWin-Schutz gegen Fokus-Diebstahl) |
-| Strg+Alt+V tut nichts in Claude | Claude-Tastenbelegung oder WezTerm-Zeile fehlt, siehe [einrichtung.md](einrichtung.md#claude-code). Strg+G geht immer |
+| Strg+Alt+V tut nichts | die Claude-Tastenbelegung fehlt oder dein Terminal gibt die Taste nicht weiter, siehe [einrichtung.md](einrichtung.md#claude-code). Strg+G, `/voice` und `/voice-local` gehen immer |
 | Strg+G öffnet in Claude oder Codex einen normalen Editor oder nichts | der Agent wurde mit `claude` oder `codex` gestartet, nicht mit `claude-voice` oder `codex-voice` |
 | Claudes Terminal bleibt beim Diktat leer | Claude läuft im Vollbildmodus, siehe [einrichtung.md](einrichtung.md#claude-code) |
 | Pi will, dass der bestehende Entwurf erst gespeichert wird | alte Erweiterung noch geladen, `/reload` in Pi |

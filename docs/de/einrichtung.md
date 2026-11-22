@@ -4,16 +4,37 @@
 
 ## Pakete
 
+`./install.sh --check` zeigt den passenden Befehl für deine Distribution. Dieselben Listen hier:
+
+**Fedora**
+
 ```sh
-sudo dnf install python3-gobject gtk4 gtk4-layer-shell bubblewrap pipewire-utils util-linux curl git cmake gcc-c++
-# Grafikkarte (nur AMD):
-sudo dnf install vulkan-headers vulkan-loader-devel glslc spirv-headers-devel mesa-vulkan-drivers
-# nur für die Integrationstests:
-sudo dnf install espeak-ng ffmpeg
+sudo dnf install python3-gobject gtk4 gtk4-layer-shell bubblewrap pipewire-utils util-linux curl git cmake make gcc-c++
+sudo dnf install vulkan-headers vulkan-loader-devel glslc spirv-headers-devel mesa-vulkan-drivers  # AMD-Grafik, optional
 ```
 
-Die Paketnamen sind die von Fedora. Andere Distributionen haben dieselben Bibliotheken unter anderen Namen. Das ist
-ungetestet.
+**Debian, Ubuntu**
+
+```sh
+sudo apt install python3-gi gir1.2-gtk-4.0 bubblewrap pipewire-bin util-linux curl git cmake make g++
+sudo apt install libgtk4-layer-shell0 gir1.2-gtk4layershell-1.0  # schwebende Ebene, ab Debian 13, nicht in Ubuntu 24.04
+sudo apt install libvulkan-dev glslc spirv-headers mesa-vulkan-drivers  # AMD-Grafik, optional
+```
+
+**Arch Linux**
+
+```sh
+sudo pacman -S --needed python-gobject gtk4 gtk4-layer-shell bubblewrap pipewire pipewire-audio util-linux curl git cmake make gcc
+sudo pacman -S --needed vulkan-headers vulkan-icd-loader shaderc spirv-headers vulkan-radeon  # AMD-Grafik, optional
+```
+
+Nur für die Integrationstests: `espeak-ng` und `ffmpeg`.
+
+Andere Distributionen: dieselben Bibliotheken unter ihren Namen. `install.sh` prüft Befehle und Dateien, keine
+Paketnamen.
+
+**Desktop:** Whisptastic braucht eine Wayland-Sitzung. Auf Desktops mit Layer-Shell-Unterstützung (KDE Plasma, Sway,
+Hyprland und andere) schwebt es über dem Chat. Sonst, zum Beispiel unter GNOME, öffnet es ein normales Fenster.
 
 ## install.sh
 
@@ -39,7 +60,7 @@ Was es macht:
 6. Schreibt die Pi- und OMP-Erweiterung, wenn Pi oder OMP installiert sind.
 7. Lässt die Unit-Tests laufen.
 
-`~/.claude/keybindings.json` und deine WezTerm-Konfiguration ändert es nie. Was dort fehlt, zeigt es als `TODO`.
+Die Konfiguration deines Agenten oder Terminals ändert es nie. Optionale Extras zeigt es als `info`.
 
 Modelle nicht von einem anderen Rechner kopieren. `install.sh` lädt und prüft sie selbst.
 
@@ -50,8 +71,8 @@ Modelle nicht von einem anderen Rechner kopieren. `install.sh` lädt und prüft 
 Claude mit `claude-voice` statt `claude` starten. Alle Argumente gehen durch (`claude-voice --resume`). `claude-voice`
 setzt Claudes externen Editor (`$VISUAL`) auf Whisptastic. Dann:
 
-- **Strg+G** geht sofort. Das ist Claudes Standardtaste für den externen Editor.
-- **Strg+Alt+V** braucht zwei Einträge. Die Belegung in `~/.claude/keybindings.json`:
+- **Strg+G** geht sofort, in jedem Terminal. Das ist Claudes Standardtaste für den externen Editor.
+- **Strg+Alt+V** ist optional. Eintragen in `~/.claude/keybindings.json`:
 
   ```json
   {
@@ -64,14 +85,9 @@ setzt Claudes externen Editor (`$VISUAL`) auf Whisptastic. Dann:
   }
   ```
 
-  WezTerm gibt Strg+Alt+V von sich aus nicht ans Terminal weiter. Diese Zeile in die `keys`-Liste in
-  `~/.config/wezterm/wezterm.lua`. Sie schickt nur die Tastenfolge, kein Enter:
-
-  ```lua
-  { key = 'v', mods = 'CTRL|ALT', action = act.SendString '\x1b[118;7u' },
-  ```
-
-  Andere Terminals: ungetestet. Strg+G geht überall.
+  Dein Terminal muss Strg+Alt+V an das Programm weitergeben. Manche Terminals behalten die Taste für sich oder
+  schicken sie in einer Form, die der Agent nicht erkennt. Passiert nichts, prüf die Tasteneinstellungen deines
+  Terminals oder bleib bei Strg+G.
 
 **Bleibt das Gespräch sichtbar?** Gemessen mit Claude Code 2.1.328:
 
@@ -94,8 +110,8 @@ mit codex-cli 0.165.0. Codex legt seine Entwurfsdatei in `~/.codex/editor/` auf 
 `install.sh` schreibt `~/.pi/agent/extensions/whisptastic.ts` und `~/.omp/agent/extensions/whisptastic.ts`. Danach in Pi
 `/reload` tippen oder OMP neu starten.
 
-- Pi: **Strg+Alt+V** in einem freien Chat, oder `/voice`.
-- OMP: **Strg+Alt+V** in einem freien Chat, oder `/voice-local`.
+- Pi: `/voice` in einem freien Chat, oder **Strg+Alt+V**, wenn dein Terminal die Taste weitergibt.
+- OMP: `/voice-local` in einem freien Chat, oder **Strg+Alt+V**, wenn dein Terminal die Taste weitergibt.
 
 Beide Befehle nehmen optional eine Sprache für Whisper-Modelle: `/voice de`, `/voice en` oder `/voice auto`. Parakeet
 erkennt die Sprache selbst.
@@ -142,8 +158,8 @@ entfernt. Der Ordner bleibt, wenn sonst noch etwas darin liegt, und wird nie ang
    `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`,
    `~/.pi/agent/extensions/whisptastic.ts`, `~/.omp/agent/extensions/whisptastic.ts` löschen.
 4. Optional: `~/.local/src/whisper.cpp/` löschen (enthält auch die Modelle).
-5. Den `ctrl+alt+v`-Eintrag aus `~/.claude/keybindings.json`, die WezTerm-Zeile und, falls gesetzt, den
-   Whisptastic-Block in `~/.config/herdr/config.toml` entfernen.
+5. Falls eingetragen: den `ctrl+alt+v`-Eintrag in `~/.claude/keybindings.json` und den Whisptastic-Block
+   in `~/.config/herdr/config.toml` entfernen.
 6. In Pi `/reload`, OMP, Claude und Codex neu starten.
 
 Schon gesendete Nachrichten bleiben im normalen Verlauf der Agenten.

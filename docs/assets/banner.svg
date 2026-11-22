@@ -23,7 +23,6 @@
           transform="translate(-20 -58)" fill="none" stroke="url(#band)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
     <circle cx="195" cy="16" r="10" fill="#00d1c1"/>
   </g>
-  <text x="560" y="205" font-family="Cantarell" font-weight="700" font-size="112" fill="#e6e9ef" letter-spacing="1">whisptastic</text>
-  <text x="564" y="262" font-family="Cantarell" font-weight="400" font-size="34" fill="#9aa3b2">Local voice dictation for coding agents</text>
-  <text x="564" y="318" font-family="JetBrains Mono" font-weight="500" font-size="22" fill="#6f8dff">Claude Code · Codex · Pi · OMP</text>
+  <text x="560" y="222" font-family="Cantarell" font-weight="700" font-size="112" fill="#e6e9ef" letter-spacing="1">whisptastic</text>
+  <text x="564" y="282" font-family="Cantarell" font-weight="400" font-size="34" fill="#9aa3b2">Local voice dictation for coding agents</text>
 </svg>

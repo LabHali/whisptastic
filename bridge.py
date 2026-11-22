@@ -55,11 +55,11 @@ def dictate(parent, host):
                         return None
                     reply = json.loads(chunks.decode('utf-8'))
                     if reply.get('version') != 1 or not isinstance(reply.get('text'), str):
-                        raise VoiceError('Ungültige Antwort des Diktathelfers.')
+                        raise VoiceError('Invalid reply from the dictation window.')
                     return clean_text(reply['text'].encode('utf-8')).encode('utf-8')
                 chunks.extend(block)
                 if len(chunks) > 128 * 1024:
-                    raise VoiceError('Diktat zu lang.')
+                    raise VoiceError('Dictation too long.')
             return None
         finally:
             child.stdin.close()
@@ -83,13 +83,13 @@ def open_in_private_folder(folder, name):
     try:
         info = os.fstat(a)
         if info.st_uid != os.getuid() or info.st_mode & 0o077:
-            raise VoiceError('Unsicherer Ordner für den Entwurf.')
+            raise VoiceError('Unsafe draft folder.')
         fd = os.open(name, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=a)
         info = os.fstat(fd)
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
                 or info.st_mode & 0o077):
             os.close(fd)
-            raise VoiceError('Unsichere Entwurfsdatei.')
+            raise VoiceError('Unsafe draft file.')
         return os.fdopen(fd, 'r+b', buffering=0)
     finally:
         os.close(a)
@@ -101,7 +101,7 @@ def fill_draft(draft, produce):
     changed under us. Keys typed into the terminal meanwhile are discarded, so nothing gets sent."""
     initial = draft.read(LIMIT + 1)
     if len(initial) > LIMIT:
-        raise VoiceError('Entwurf zu groß, unverändert gelassen.')
+        raise VoiceError('Draft too large, left unchanged.')
     parent = os.pidfd_open(os.getppid())
     try:
         text = produce(parent)
@@ -109,7 +109,7 @@ def fill_draft(draft, produce):
             return
         draft.seek(0)
         if draft.read(LIMIT + 1) != initial:
-            raise VoiceError('Entwurf hat sich geändert.')
+            raise VoiceError('Draft changed meanwhile.')
         extra = (b'\n\n' if initial and initial.strip() else b'') + text
         try:
             if draft.write(extra) != len(extra):

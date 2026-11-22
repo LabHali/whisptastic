@@ -4,8 +4,9 @@
 
 ## Ansichten
 
-Whisptastic schwebt als Overlay-Ebene über dem Chat (KDE Plasma über `gtk4-layer-shell`), ohne Eintrag in der
-Taskleiste. Ohne Layer-Shell öffnet sich ein normales Fenster mit derselben Oberfläche.
+Whisptastic schwebt als Overlay-Ebene über dem Chat (`gtk4-layer-shell`, auf Desktops, die das unterstützen, etwa KDE
+Plasma, Sway oder Hyprland), ohne Eintrag in der Taskleiste. Sonst, zum Beispiel unter GNOME, öffnet sich ein normales
+Fenster mit derselben Oberfläche.
 
 - **Standard**: großer Timer, Live-Punkt, Welle, Tastenhinweise, Aufnahme/Pause- und Fertig-Knopf.
 - **Mini**: eine kompakte Leiste mit Timer, Welle, Aufnahme/Pause und Fertig.
@@ -18,7 +19,7 @@ Taskleiste. Ohne Layer-Shell öffnet sich ein normales Fenster mit derselben Obe
 </p>
 
 Bei einem Fehler oder einer Warnung (stummes Mikro, Ersatz-Mikro, Zeit fast um, Rückfrage) wechselt Whisptastic von
-selbst in die Standard-Ansicht. Hell und dunkel folgen dem System, auch während das Fenster offen ist.
+selbst in die Standard-Ansicht. Hell und dunkel folgen dem System, auch während das Fenster offen ist (GTK 4.20 oder neuer).
 
 **Verschieben:** irgendeine freie Stelle greifen und ziehen. Die Position wird gespeichert und bleibt zwischen den
 Leisten.
@@ -72,7 +73,7 @@ Oben im Fenster, werden gespeichert.
 
 | Feld | Werte | Standard |
 | --- | --- | --- |
-| `microphone` | `"auto"` oder ein PipeWire-Knotenname | `"auto"`, der Systemstandard aus den KDE-Audioeinstellungen |
+| `microphone` | `"auto"` oder ein PipeWire-Knotenname | `"auto"`, das Standard-Mikrofon des Systems |
 | `model` | Dateiname aus dem Katalog, siehe [modelle.md](modelle.md) | `ggml-parakeet-tdt-0.6b-v3-q4_k.bin` |
 | `gpu` | `true`, `false` | `true`, ohne passende Karte Rückfall auf den Prozessor |
 | `threads` | 1 bis 64, begrenzt auf die nutzbaren Prozessor-Threads | `4`, nur ohne Grafikkarte genutzt |
@@ -91,7 +92,7 @@ gespeichert. Das **i** neben der Modellliste erklärt jedes Modell.
 
 - Die Geräteliste kommt bei jedem Start frisch von PipeWire, in den Einstellungen alle 2 s. Gelesen werden nur
   Metadaten (`pw-dump`), kein Ton.
-- Namen erscheinen wie in den KDE-Audioeinstellungen, mit Anschlussart, zum Beispiel `USB Microphone Analoges Stereo · USB`.
+- Namen erscheinen wie in den Audioeinstellungen des Systems, mit Anschlussart, zum Beispiel `USB Microphone Analoges Stereo · USB`.
 - **Automatisch** folgt dem Systemstandard (`default.audio.source`). Gibt es keinen, gewinnt das Gerät mit der höchsten
   Priorität.
 - Fehlt ein fest gewähltes Gerät, nimmt Whisptastic den Systemstandard und sagt das neben dem Timer.

@@ -1,221 +1,220 @@
 # Changelog
 
-Alle nennenswerten Änderungen an Whisptastic. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
-Versionsnummern nach [Semantic Versioning](https://semver.org/lang/de/): MAJOR.MINOR.PATCH.
+All notable changes to Whisptastic. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
-- PATCH (1.0.x): Fehlerbehebung ohne neues Verhalten.
-- MINOR (1.x.0): neue Funktion, alte Einstellungen bleiben gültig.
-- MAJOR (x.0.0): Bruch, z. B. geändertes Format von settings.json oder der Übergabe-Pipe.
+- PATCH (1.0.x): bug fixes without new behaviour.
+- MINOR (1.x.0): new features, existing settings stay valid.
+- MAJOR (x.0.0): breaking changes, for example a new format of settings.json or of the hand-over pipe.
 
 ## [Unreleased]
 
-## [1.7.0] - 2026-11-22
+## [1.8.0] - 2026-11-22
 
-Neu: Anschluss für Codex. Programm, Einstellungen und Starter heißen einheitlich `whisptastic`.
+Runs on more Linux distributions, not only Fedora.
 
 ### Added
-- Codex-Anschluss: `codex-voice` startet Codex mit Whisptastic als externem Editor, Diktat mit Strg+G. Gemessen mit
-  codex-cli 0.165.0: Codex zeigt das Gespräch während des Diktats weiter an, der Text wird an den Entwurf angehängt,
-  nichts wird gesendet. Neue Datei `codex-editor`, Host `Codex`.
-- `bridge.py`: gemeinsamer Teil der Editor-Adapter (Whisptastic starten, Entwurf sicher öffnen, anhängen, Tippen
-  währenddessen verwerfen). `claude-editor` nutzt ihn ebenfalls.
-- Tests für den Codex-Adapter und den gemeinsamen Entwurfsweg (155 Unit-Tests).
+- Debian, Ubuntu and Arch Linux: the sandboxes find the system libraries where the distribution keeps them
+  (`/usr/lib64`, `/usr/lib/x86_64-linux-gnu` or `/usr/lib`), the launcher finds `gtk4-layer-shell` the same way.
+- `install.sh` detects dnf, apt and pacman and prints the matching package names. All checks look at commands and
+  files instead of package names.
 
 ### Changed
-- Interne Namen von `herdr-voice` auf `whisptastic`: Programmordner `~/.local/share/whisptastic/`, Einstellungen
-  `~/.config/whisptastic/`, Starter `~/.local/bin/whisptastic`, Erweiterungen `whisptastic.ts`, Umgebungsvariable
-  `WHISPTASTIC_CLAUDE_TMP`. `install.sh` übernimmt alte Einstellungen, entfernt alte Starter und Erweiterungen (nur wenn
-  ihr Inhalt von Whisptastic stammt) und stellt die Herdr-Taste mit Sicherung um.
-- Claude-Sitzungen, die vor 1.7.0 mit `claude-voice` gestartet wurden, diktieren weiter, auch über die Herdr-Taste.
-  Neu gestartete Sitzungen nutzen die neuen Namen.
-- Fehlermeldung der Editor-Adapter vereinheitlicht (`editor.failed`).
-- `install.sh`: Herdr-Zeile wird wörtlich ersetzt und danach geprüft, Pfade werden aufgelöst verglichen (`pwd -P`),
-  `--check` schreibt auch keinen Python-Cache mehr.
-- `codex-voice` legt den Entwurfsordner von Codex privat an (Codex selbst nutzt die umask, gemessen 0755 bei umask
-  022) und bricht ab, wenn es sich über eine zweite Kopie im PATH selbst aufrufen würde.
-- Hinweis „Kein Erkennungsmodell“ verweist auf `./install.sh` statt auf die README.
+- Ctrl+G is the default dictation key for Claude Code and Codex, it works in any terminal. Ctrl+Alt+V stays optional.
+- `install.sh` no longer lists terminal or Claude key bindings as open items, they are optional.
+- `install.sh`, launchers and internal error messages are in English.
+
+## [1.7.0] - 2026-11-22
+
+Codex support. Program, settings and launchers are consistently named `whisptastic`.
+
+### Added
+- Codex: `codex-voice` starts Codex with Whisptastic as its external editor, dictate with Ctrl+G. Measured with
+  codex-cli 0.165.0: Codex keeps the conversation on screen during dictation, the text is appended to the draft,
+  nothing is sent. New file `codex-editor`, host name `Codex`.
+- `bridge.py`: shared part of the editor adapters (start Whisptastic, open the draft safely, append, drop keys typed
+  meanwhile). `claude-editor` uses it as well.
+- Tests for the Codex adapter and the shared draft hand-over.
+
+### Changed
+- Internal names moved from `herdr-voice` to `whisptastic`: program folder `~/.local/share/whisptastic/`, settings
+  `~/.config/whisptastic/`, launcher `~/.local/bin/whisptastic`, extensions `whisptastic.ts`, environment variable
+  `WHISPTASTIC_CLAUDE_TMP`. `install.sh` moves old settings, removes old launchers and extensions (only if their content
+  is Whisptastic's) and switches the Herdr key binding, with a backup.
+- Claude sessions started with `claude-voice` before 1.7.0 keep dictating, also through the Herdr key. Sessions
+  started afterwards use the new names.
+- One error message for both editor adapters (`editor.failed`).
+- `install.sh`: the Herdr line is replaced literally and checked afterwards, paths are compared resolved
+  (`pwd -P`), `--check` no longer writes a Python cache.
+- `codex-voice` creates Codex' draft folder private (Codex itself follows the umask, measured 0755 under umask 022)
+  and stops if it would call itself through a second copy in PATH.
+- The "no recognition model" hint points to `./install.sh`.
 
 ### Fixed
-- Grafikkarten-Name: `pci.ids` schreibt bei manchen Karten „Graphics“ hinter das letzte Modell
-  (z. B. „Radeon 740M / 760M / 780M Graphics“). Die Zuordnung über den Prozessornamen klappt jetzt auch dann.
-- Hardware-Test las die `pci.ids` des Testrechners statt der Testdatei (Standardwert zur Ladezeit gebunden).
+- GPU name: `pci.ids` writes "Graphics" after the last model for some cards (for example
+  "Radeon 740M / 760M / 780M Graphics"). Matching the GPU through the CPU name now works there too.
+- A hardware test read the host's `pci.ids` instead of its test file.
 
 ## [1.6.2] - 2026-11-22
 
 ### Added
-- `LICENSE` (PolyForm Shield 1.0.0), `THIRD_PARTY.md` (fremde Bestandteile, Lizenzen, Namensnennung für NVIDIA
-  Parakeet), `SECURITY.md` (Sicherheitslücken privat melden).
-- Englische README (`README.md`) und englische Modell-Doku (`MODELS.md`). Die deutschen Fassungen heißen
-  `README.de.md` und `MODELLE.md`, oben jeweils ein Sprachumschalter.
-- Screenshots in `docs/screenshots/` (Standard, Mini, Einstellungen, Deutsch/Englisch, hell/dunkel passend zum
-  GitHub-Design).
-- Automatische Tests auf GitHub (`.github/workflows/tests.yml`): Fedora 44 im Container, GTK auf weston ohne
-  Bildschirm, Prüfung der Shell-Skripte und des Modellkatalogs. Nur Leserechte, Action per Commit-Hash fest.
+- `LICENSE` (PolyForm Shield 1.0.0), `THIRD_PARTY.md` (third-party components, licenses, attribution for NVIDIA
+  Parakeet), `SECURITY.md` (private vulnerability reports).
+- English documentation next to the German one, with a language switch at the top.
+- Screenshots in `docs/screenshots/` (standard, mini, settings, English/German, light/dark matching GitHub's theme).
+- Continuous integration on GitHub (`.github/workflows/tests.yml`): Fedora 44 in a container, GTK on a headless
+  weston, checks of the shell scripts and the model catalog. Read-only permissions, action pinned by commit hash.
 
 ### Fixed
-- Zwei Tests setzten stillschweigend ein installiertes Modell voraus und scheiterten auf einem frischen System.
+- Two tests silently needed an installed model and failed on a fresh system.
 
 ## [1.6.1] - 2026-11-22
 
 ### Fixed
-- Mit mehreren Bildschirmen öffnete Whisptastic unten links statt an der eingestellten Position. KWin meldet den
-  Bildschirm erst, wenn eine Fläche etwas zeigt. Whisptastic war bis zur Platzierung ganz unsichtbar (Deckkraft 0)
-  und wartete auf genau diese Meldung. Jetzt 1 % Deckkraft bis zur Platzierung (nicht sichtbar), und bei jeder
-  Bildschirm-Meldung wird neu platziert. Live geprüft auf mehreren Bildschirmen: alle vier Positionen in Standard und
-  Mini sowie der Wechsel über die Einstellungen.
-
-- Brach der Ton ab, während der Anzeigepuffer halb voll war, fror die
-  Pegelanzeige ein und die Stumm-Warnung kam nie. Jetzt fällt sie nach 0,3 s auf Stille. Mindestpuffer 75 ms statt
-  50 ms, damit ein verspäteter Timer-Takt die Anzeige nicht stocken lässt. Die Glätt-Animation endet sicher beim
-  Schließen der Einstellungen. Messgrundlage der 43 ms im Code dokumentiert.
+- With several monitors Whisptastic opened bottom left instead of at the chosen position. KWin reports the monitor
+  only once a surface shows something, and Whisptastic stayed fully transparent until it was placed, waiting for exactly
+  that report. It now uses 1 % opacity until placed (not visible) and places itself again on every monitor report.
+  Checked live on several monitors: all four positions in standard and mini view, and switching through the settings.
+- When the sound stopped while the display buffer was half full, the level display froze and the mute warning never
+  came. It now falls to silence after 0.3 s. Minimum buffer 75 ms instead of 50 ms, so a late timer tick does not make
+  the display stutter. The smoothing animation ends safely when the settings close.
 
 ### Changed
-- Pegeltest: 36 schmale Segmente statt 10 breiter, Anzeige so breit wie die Felder. Die Kante gleitet mit jedem
-  Bildschirmbild (Teil-Segment leuchtet anteilig) statt in 25-ms-Schritten zu springen. Ohne Bewegung wird nichts
-  gezeichnet.
+- Level test: 36 narrow segments instead of 10 wide ones, as wide as the fields. The edge glides with every frame
+  (a partial segment lights up proportionally) instead of jumping in 25 ms steps. Nothing is drawn without movement.
 
 ### Added
-- `MODELLE.md`: wie Modelle eingebunden werden, alle Katalogfelder, Schritt-für-Schritt-Anleitung, Messmethode und
-  Marktüberblick mit Quellen. Sagt offen, dass die App beim Start nur die Größe prüft und die SHA256 beim Laden durch
-  `install.sh` geprüft wird.
+- Model documentation: how models are added, all catalog fields, step-by-step guide and measuring method. It states
+  that the app checks only the size at start and that `install.sh` checks the SHA256 on download.
 
 ## [1.6.0] - 2026-11-22
 
 ### Added
-- Position **Bildschirmmitte** (`placement: "center"`), mittig in der Höhe zwischen den Leisten.
+- Position **screen centre** (`placement: "center"`), vertically centred between the panels.
 
 ### Changed
-- Pegelanzeige reagiert etwa doppelt so schnell. `pw-record` schrieb über den stdio-Puffer nur alle 128 ms
-  (4096 Byte). Mit `libstdbuf` aus coreutils (wie `stdbuf -o0`, nur lesend in die Sandbox eingebunden)
-  kommt der Ton alle ~43 ms, gemessen durch die Sandbox. Fehlt die Bibliothek, bleibt es bei 128 ms.
-- Der Anzeigepuffer richtet sich nach der gemessenen Paketgröße: 75 ms statt fest 150 ms.
-- Pegeltest: Balken steigt in ~50 ms (vorher ~75 ms) und fällt in ~200 ms (vorher ~300 ms).
+- The level display reacts about twice as fast. `pw-record` wrote through its stdio buffer only every 128 ms
+  (4096 bytes). With coreutils' `libstdbuf` (like `stdbuf -o0`, mounted read-only into the sandbox) sound arrives
+  about every 43 ms, measured through the sandbox. Without the library it stays at 128 ms.
+- The display buffer follows the measured packet size: 75 ms instead of a fixed 150 ms.
+- Level test: the bar rises in about 50 ms (before about 75 ms) and falls in about 200 ms (before about 300 ms).
 
 ## [1.5.0] - 2026-11-22
 
 ### Added
-- Einstellung **Position** (Bedienung): Oben Mitte, Unten Mitte oder Letzte Position. Gespeichert als
-  `placement`. Fehlt der Wert oder ist er ungültig, gilt Letzte Position (das bisherige Verhalten).
-  Zieht man das Fenster bei Oben oder Unten weg, springt die Einstellung auf Letzte Position.
-  Vorbild: Handy („Overlay Position“) und die Idee „Custom position“ aus dessen Issue #2390.
+- Setting **Position** (Controls): top centre, bottom centre or last position. Saved as `placement`. If the value is
+  missing or invalid, last position applies (the previous behaviour). Dragging the window away from top or bottom
+  switches the setting to last position.
 
 ### Changed
-- Die kleine Ansicht heißt „Mini“ statt „Pille“, wie „Mini Recorder“ bei VoiceInk und „Mini Player“ bei
-  Spotube und Cider.
-- Umschalt-Knopf: Bild-im-Bild-Symbol ohne Text (wie Spotube/Cider), zurück mit Pfeilen nach außen.
-  Symbole liegen jetzt in `icons/` (`whisptastic-mini-symbolic.svg`, `whisptastic-expand-symbolic.svg`). Nur dieser
-  Ordner ist Suchpfad für Symbole. `install.sh` entfernt die beiden Dateien aus 1.4.0.
+- The small view is called "Mini" instead of "Pill".
+- Toggle button: picture-in-picture icon without text, back with outward arrows. Icons now live in `icons/`
+  (`whisptastic-mini-symbolic.svg`, `whisptastic-expand-symbolic.svg`), the only icon search path. `install.sh` removes
+  the two files from 1.4.0.
 
 ### Fixed
-- Ein Klick mit leichtem Verwackeln (bis 4 px) verschiebt nichts mehr und schaltet Oben/Unten nicht auf
-  Letzte Position.
-- Oben wartet auf die gemessene freie Höhe (ohne Leisten). Bis dahin steht das Fenster unten statt halb über
-  der oberen Leiste.
-- Die Zeile Position erscheint nur, wenn Whisptastic sich selbst platziert (gtk4-layer-shell), sonst hätte sie
-  keine Wirkung.
+- A click with a slight wobble (up to 4 px) no longer moves the window or switches top/bottom to last position.
+- Top waits for the measured free height (without panels). Until then the window sits at the bottom instead of half
+  over the top panel.
+- The Position row only shows when Whisptastic places itself (gtk4-layer-shell), otherwise it would have no effect.
 
 ## [1.4.0] - 2026-11-22
 
 ### Added
-- Einstellung **Ansicht beim Öffnen** (Bedienung): Standard oder Pille. Gespeichert als `start_view` in
-  settings.json. Fehlt der Wert oder ist er ungültig, öffnet Whisptastic wie bisher in der Standardansicht.
-  Vorbild: „Recorder Style“ in VoiceInk und „Overlay Style“ in Handy.
+- Setting **View on open** (Controls): standard or pill. Saved as `start_view` in settings.json. If the value is
+  missing or invalid, Whisptastic opens in the standard view as before.
 
 ### Changed
-- Der Knopf zur Pille war ein Pfeil nach unten direkt neben dem Pfeil des Mikrofon-Menüs und las sich wie ein
-  zweites Ausklappmenü. Jetzt ein beschrifteter Knopf „Pille“ mit Kapsel-Symbol. In der Pille führt ein
-  Fenster-Symbol zurück. Eigene Symbole `whisptastic-pill-symbolic.svg` und `whisptastic-studio-symbolic.svg`.
-- Aufnahmeknopf zeigt einen roten Punkt wie in üblichen Aufnahme-Apps. Der Pause-Knopf bleibt neutral.
-- Sichtbarer Name „Studio“ heißt jetzt „Standard“ (Code-Name `studio` bleibt).
+- The button to the pill view was a down arrow right next to the arrow of the microphone menu and read like a second
+  drop-down. It is now a labelled "Pill" button with a capsule icon, and a window icon leads back. Own icons
+  `whisptastic-pill-symbolic.svg` and `whisptastic-studio-symbolic.svg`.
+- The record button shows a red dot like common recording apps. The pause button stays neutral.
+- The visible name "Studio" is now "Standard" (the code name `studio` stays).
 
 ## [1.3.1] - 2026-11-22
 
-Sicherheits- und Stabilitätskorrekturen.
+Security and stability fixes.
 
 ### Fixed
-- Esc bei offenem Mikrofon-Menü schloss die ganze App samt Aufnahme, Space/Enter starteten oder beendeten
-  dahinter ein Diktat. Tasten gehören jetzt dem offenen Menü, Esc schließt nur das Menü.
-- Menü per Tastatur bedienbar, Tastaturfokus zeigt einen dezenten grauen Ring (nie blau) statt gar nichts.
-- `install.sh` lief bei kaputtem `models.json` mit halbem Katalog weiter. Jetzt dieselbe strenge Prüfung wie in
-  der App (alle Felder mit Typ, genau ein Standardmodell, keine Doppelten), sonst Abbruch.
-- Ein fehlerhafter Katalogeintrag (z. B. Wortfehler als Text) konnte den Start der App verhindern. Er wird jetzt
-  übersprungen. `"model": []` in settings.json führte zu einem Absturz beim Transkribieren.
-- App nutzt ein Modell nur, wenn seine Größe exakt zum Katalog passt.
-- Downloads: Ordner im Modellverzeichnis (atomares Verschieben), Größenlimit, nur HTTPS auch bei Weiterleitung.
-- `--herdr`: lehnt Herdr die geänderte Konfiguration ab, wird der alte Stand wiederhergestellt.
-- `--model ""` meldet „Unbekanntes Modell“.
-- Hardware: unlesbare sysfs-Daten stürzen nicht mehr ab, „Intel Arc Graphics“ statt „Intel Intel …“, bei
-  Intel plus AMD wird die AMD-Karte genannt. Erkennung läuft bei jedem Öffnen der Einstellungen. Der
-  wirkungslose zusätzliche Aufruf beim Start ist entfernt.
-- Pegel: Hochpass startet auf dem Signal (kein Sprung bei Gleichspannungsanteil), Raumrauschen steigt nur
-  2 dB/s (Dauersprechen leert den Balken nicht), Taktfehler im FramePacer (0,025/0,025 ergab 0).
-- Mikrofon-Menü: eine PipeWire-Abfrage statt drei, Hinweis statt stiller Ablehnung während einer Aufnahme.
-- `claude-editor`: gelöschter Arbeitsordner bricht das Diktat nicht mehr ab. Bei SIGTERM/SIGHUP wird Claudes
-  Bildschirm trotzdem wiederhergestellt.
+- Esc with the microphone menu open closed the whole app including the recording, Space/Enter started or finished a
+  dictation behind the menu. Keys now belong to the open menu, Esc only closes the menu.
+- The menu works with the keyboard, keyboard focus shows a subtle grey ring (never blue) instead of nothing.
+- `install.sh` went on with half a catalog when `models.json` was broken. It now runs the same strict check as the app
+  (all fields with type, exactly one default model, no duplicates) and stops otherwise.
+- A broken catalog entry (for example a word error rate given as text) could keep the app from starting. It is now
+  skipped. `"model": []` in settings.json crashed the transcription.
+- The app only uses a model whose size matches the catalog exactly.
+- Downloads: folder inside the model directory (atomic move), size limit, HTTPS only, also for redirects.
+- `--herdr`: if Herdr rejects the changed config, the previous state is restored.
+- `--model ""` reports "unknown model".
+- Hardware: unreadable sysfs data no longer crashes, "Intel Arc Graphics" instead of "Intel Intel …", with Intel plus
+  AMD the AMD card is named. Detection runs every time the settings open, the useless extra call at start is gone.
+- Level: the high-pass starts on the signal (no jump with a DC offset), room noise rises only 2 dB/s (continuous speech
+  does not empty the bar), timing error in the FramePacer (0.025/0.025 gave 0).
+- Microphone menu: one PipeWire query instead of three, a hint instead of a silent refusal during a recording.
+- `claude-editor`: a deleted working folder no longer breaks the dictation. On SIGTERM/SIGHUP Claude's screen is
+  restored anyway.
 
 ### Changed
-- Hinweis zu 1.1.0: Whisper Turbo und Klein sind seitdem in der Auswahl sichtbar, wenn installiert (vorher nur
-  per settings.json). Die Info-Karte nennt ihre schlechteren Messwerte.
+- Note on 1.1.0: Whisper Turbo and Small show up in the list when installed (before only through settings.json). The
+  info card names their weaker measurements.
 
 ## [1.3.0] - 2026-11-22
 
 ### Added
-- Hardware-Erkennung automatisch bei jedem Öffnen der Einstellungen: Prozessor mit Kernen und Threads,
-  Grafikkarte mit Namen aus `pci.ids` des Systems. Nur `/proc` und `/sys`, kein Fremdprogramm, gemessen 1,3 bis 1,5 ms.
-- Einstellungen zeigen zum Beispiel „AMD Radeon 780M · Vulkan“ statt fest „AMD · Vulkan“, und bei anderen Karten den
-  Grund, warum sie nicht genutzt wird (nicht unterstützt, Vulkan-Build fehlt, keine Karte).
-- Neue Zeile „Prozessor“ mit Modell, Kernen und Threads. Die Thread-Zahl ist einstellbar, wenn die Grafikkarte
-  aus ist.
+- Hardware detection every time the settings open: CPU with cores and threads, GPU with its name from the system's
+  `pci.ids`. Only `/proc` and `/sys`, no external program, measured 1.3 to 1.5 ms.
+- The settings show, for example, "AMD Radeon 780M · Vulkan" instead of a fixed "AMD · Vulkan", and for other cards
+  why they are not used (not supported, Vulkan build missing, no card).
+- New row "Processor" with model, cores and threads. The thread count can be set when the GPU is off.
 
 ## [1.2.0] - 2026-11-22
 
 ### Added
-- Mikrofon direkt im Hauptfenster wählen: Klick auf den Mikrofon-Chip öffnet ein Menü mit „Automatisch“ und
-  allen verbundenen Mikrofonen (Haken am gewählten), unten „Pegeltest und Einstellungen …“. Während einer
-  Aufnahme ist der Chip gesperrt. Ein laufender Abschnitt behält sein Gerät.
+- Pick the microphone right in the main window: the microphone chip opens a menu with "Automatic" and all connected
+  microphones (check mark on the chosen one), "Level test and settings …" at the bottom. The chip is locked during a
+  recording. A running segment keeps its device.
 
 ### Changed
-- Die Mikrofonliste baut Hauptfenster und Einstellungen aus derselben Funktion (`microphone_choices`).
+- Main window and settings build the microphone list with the same function (`microphone_choices`).
 
 ## [1.1.1] - 2026-11-22
 
 ### Fixed
-- Pegeltest in den Einstellungen sprang zwischen voll und leer. Gemessen: Der Rekorder schreibt Audio in
-  128-ms-Blöcken, die Anzeige fragte alle 50 ms und sah in 22 von 38 Abfragen nichts Neues, also „Stille“.
-  Jetzt wird jedes neue 25-ms-Stück gelesen und gleichmäßig ausgespielt (150 ms Puffer).
-- Pegelbalken passt zur echten Lautstärke: feste dB-Skala (-60 bis -9 dBFS) statt Selbst-Skalierung,
-  Sprachpegel (RMS) nach 100-Hz-Hochpass, Rauschsperre 6 dB über dem Raumrauschen, schneller Anstieg,
-  weicher Abfall, Spitzenmarke 0,8 s. Die Ampel nutzt dieselben Werte.
-- Die Wellenform im Diktatfenster nutzt denselben lückenlosen Datenstrom.
+- The level test in the settings jumped between full and empty. Measured: the recorder writes audio in 128 ms blocks,
+  the display asked every 50 ms and saw nothing new in 22 of 38 polls, which read as silence. Every new 25 ms piece is
+  now read and played out evenly (150 ms buffer).
+- The level bar follows the real loudness: fixed dB scale (−60 to −9 dBFS) instead of auto-scaling, speech level (RMS)
+  after a 100 Hz high-pass, noise gate 6 dB above the room noise, fast attack, soft release, peak mark for 0.8 s. The
+  traffic light uses the same values.
+- The waveform in the dictation window uses the same gapless data stream.
 
 ## [1.1.0] - 2026-11-22
 
 ### Added
-- Mehrere lokale Modelle: Katalog `models.json` (Parakeet Kompakt/Präzise, Whisper Turbo/Mittel/Klein/Basis) mit
-  SHA256. Jedes installierte Modell erscheint automatisch in den Einstellungen.
-- `./install.sh --list-models` und `./install.sh --model <id>`.
+- Several local models: catalog `models.json` (Parakeet Compact/Precise, Whisper Turbo/Medium/Small/Base) with SHA256.
+  Every installed model shows up in the settings automatically.
+- `./install.sh --list-models` and `./install.sh --model <id>`.
 
 ### Changed
-- Info-Knopf (i) am Modell: Karte mit Name, Empfehlung und ausgerichteten Fakten (Sprachen, Wortfehler, Tempo,
-  Größe) statt eines unformatierten Textblocks. Whisper Turbo und Klein erscheinen jetzt ebenfalls, wenn installiert.
-  Nicht gemessene Werte stehen als „noch nicht gemessen“ da.
-- Zeilenuntertitel nennt das tatsächlich gewählte Modell statt fest „Parakeet v3“.
+- Info button (i) next to the model: a card with name, recommendation and aligned facts (languages, word errors,
+  speed, size) instead of a plain text block. Values not measured yet say so.
+- The row subtitle names the model actually chosen instead of a fixed "Parakeet v3".
 
 ## [1.0.1] - 2026-11-22
 
 ### Fixed
-- Einstellungen: Beim Überfahren mit der Maus färbte sich der Text in jedem Auswahlfeld blau. Ursache war die
-  Breeze-Regel `row.activatable:hover`, die auch die Wertzeile im Auswahlfeld trifft. Gemessen: bis zu 6.000 blaue
-  Pixel je Feld vorher, 0 nachher (hell und dunkel, alle Zustände).
+- Settings: hovering turned the text in every drop-down blue. The cause was Breeze's `row.activatable:hover` rule,
+  which also hits the value row inside a drop-down. Measured: up to 6,000 blue pixels per field before, 0 after (light
+  and dark, all states).
 
 ## [1.0.0] - 2026-11-22
 
-Erste Version.
+First release.
 
 ### Added
-- Diktat-Overlay für Pi, OMP und Claude Code, lokale Erkennung mit whisper.cpp (Parakeet TDT 0.6B v3).
-- Aufnahme und Erkennung in Sandboxen ohne Netzwerk, Audio nur als namenlose Datei im Arbeitsspeicher.
-- Text landet immer als bearbeitbarer Entwurf, nie automatisch gesendet.
-- Einstellungen: Mikrofon mit Live-Test, Modell, Grafikkarte (AMD/Vulkan), Threads, Leertasten-Modus, Sprache
-  (Deutsch/Englisch).
-- `install.sh` mit `--check` und `--herdr`.
+- Dictation overlay for Pi, OMP and Claude Code, local recognition with whisper.cpp (Parakeet TDT 0.6B v3).
+- Recording and recognition in sandboxes without network, audio only as a nameless file in memory.
+- Text always lands as an editable draft, never sent automatically.
+- Settings: microphone with live test, model, GPU (AMD/Vulkan), threads, Space mode, language (English/German).
+- `install.sh` with `--check` and `--herdr`.

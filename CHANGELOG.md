@@ -9,6 +9,18 @@ Versionsnummern nach [Semantic Versioning](https://semver.org/lang/de/): MAJOR.M
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-22
+
+### Added
+- Mehrere lokale Modelle: Katalog `models.json` (Parakeet Kompakt/Präzise, Whisper Turbo/Mittel/Klein/Basis) mit
+  SHA256. Jedes installierte Modell erscheint automatisch in den Einstellungen.
+- `./install.sh --list-models` und `./install.sh --model <id>`.
+
+### Changed
+- Info-Knopf (i) am Modell: Karte mit Name, Empfehlung und ausgerichteten Fakten (Sprachen, Wortfehler, Tempo,
+  Größe) statt eines unformatierten Textblocks. Nicht gemessene Werte stehen als „noch nicht gemessen“ da.
+- Zeilenuntertitel nennt das tatsächlich gewählte Modell statt fest „Parakeet v3“.
+
 ## [1.0.1] - 2026-11-22
 
 ### Fixed

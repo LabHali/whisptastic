@@ -41,7 +41,7 @@ Das Skript macht Folgendes:
 - prüft die Pakete;
 - kopiert die Programmdateien nach `~/.local/share/herdr-voice/`;
 - lädt whisper.cpp **v1.9.5** nach `~/.local/src/whisper.cpp` und baut es für den Prozessor (`build/`) und, wenn möglich, für die Grafikkarte (`build-vulkan/`);
-- lädt das Modell Parakeet q4_k in einen leeren Ordner, vergleicht die **SHA256-Prüfsumme** und verschiebt es erst danach schreibgeschützt (`444`) an seinen Platz;
+- lädt das Standardmodell (Parakeet q4_k) und mit `--model <id>` weitere Modelle aus `models.json` in einen leeren Ordner, vergleicht die **SHA256-Prüfsumme** und verschiebt es erst danach schreibgeschützt (`444`) an seinen Platz;
 - installiert Starter, Icon und Startmenü-Eintrag mit den Pfaden dieses Geräts;
 - legt die Pi/OMP-Erweiterungen an, falls Pi bzw. OMP installiert sind;
 - startet die Tests.
@@ -163,14 +163,23 @@ Das Einstellungsfenster ist wie die Systemeinstellungen gegliedert (Eingabe, Erk
 
 ## 5. Spracherkennung und Leistung
 
-**Modelle.** Erlaubt sind nur Dateien aus der festen Liste `ENGINES` in `backend.py`. Alle liegen in `~/.local/src/whisper.cpp/models/` und sind per SHA256 geprüft:
+**Modelle.** Einzige Quelle ist der Katalog `models.json` (Datei, Download-Adresse, SHA256 aus den Hugging-Face-LFS-Daten, Größe, Messwerte). Auswählbar ist nur, was dort steht und in `~/.local/src/whisper.cpp/models/` liegt; jedes installierte Modell erscheint automatisch in den Einstellungen. Das **i** daneben zeigt Sprachen, gemessene Wortfehler (oder „noch nicht gemessen“), Tempo und Größe.
 
-| Datei | Quelle | SHA256 | in der Oberfläche |
-|---|---|---|---|
-| `ggml-parakeet-tdt-0.6b-v3-q4_k.bin` (416 MB) | huggingface.co/ggml-org/parakeet-GGUF | `8b205b8b39c6535e153de6fb11c51db46125d45c4f16ba496fe41a0fe71b885e` | „Kompakt (empfohlen)“ |
-| `ggml-parakeet-tdt-0.6b-v3-q8_0.bin` (669 MB) | huggingface.co/ggml-org/parakeet-GGUF | `4d64e9e96c2792186d072fde0034df0ad670cf680a2f53069052ead827fd600e` | „Präzise“ |
-| `ggml-large-v3-turbo-q5_0.bin` | huggingface.co/ggerganov/whisper.cpp | `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2` (SHA1 `e050f797…`) | nur per `settings.json` |
-| `ggml-small.bin` | whisper.cpp-Downloadskript | – | nur per `settings.json`, Rückfall ohne Parakeet |
+```sh
+./install.sh --list-models                 # Katalog und was installiert ist
+./install.sh --model whisper-turbo         # weiteres Modell laden, nur mit passender SHA256
+```
+
+| ID | Datei | Größe | Wortfehler (Messung unten) | in der Oberfläche |
+|---|---|---|---|---|
+| `parakeet-compact` (Standard) | `ggml-parakeet-tdt-0.6b-v3-q4_k.bin` | 416 MB | 9,6 % | „Kompakt (empfohlen)“ |
+| `parakeet-precise` | `ggml-parakeet-tdt-0.6b-v3-q8_0.bin` | 669 MB | 9,6 % | „Präzise“ |
+| `whisper-turbo` | `ggml-large-v3-turbo-q5_0.bin` | 574 MB | 11,5 % | „Whisper Turbo“ |
+| `whisper-medium` | `ggml-medium-q5_0.bin` | 539 MB | nicht gemessen | „Whisper Mittel“ |
+| `whisper-small` | `ggml-small.bin` | 488 MB | 19,2 % | „Whisper Klein“ |
+| `whisper-base` | `ggml-base.bin` | 148 MB | nicht gemessen | „Whisper Basis“ |
+
+Ein neues Modell aufnehmen: Eintrag in `models.json` mit SHA256 aus der Quelle ergänzen, Texte in `i18n.py`, dann `./install.sh --model <id>`. Unterstützt sind whisper.cpp-Modelle (`engine: whisper`) und Parakeet (`engine: parakeet`).
 
 Lizenzen: Whisper MIT. Parakeet: Originalgewichte von NVIDIA unter CC-BY-4.0, bei Weitergabe NVIDIA nennen.
 

@@ -34,23 +34,46 @@ SYSTEM_LIBS = (
 )
 WHISPER_LIBS = ('libwhisper.so.1', 'libggml.so.0', 'libggml-cpu.so.0', 'libggml-base.so.0')
 MODELS = WHISPER / 'models'
-# Only checksum-verified files may be selected (see README, "Modelle").
-ENGINES = {
-    'ggml-small.bin': 'whisper',
-    'ggml-large-v3-turbo-q5_0.bin': 'whisper',
-    'ggml-parakeet-tdt-0.6b-v3-q4_k.bin': 'parakeet',
-    'ggml-parakeet-tdt-0.6b-v3-q8_0.bin': 'parakeet',
-}
-# Best measured model first (21.11.2026: 9.6 % word errors vs 19.2 % for small); small is only
-# the fallback when no Parakeet file is installed. The GPU is used if present, otherwise the CPU.
-PREFERRED_MODELS = ('ggml-parakeet-tdt-0.6b-v3-q4_k.bin', 'ggml-small.bin')
-DEFAULT_ENGINE = {'model': 'ggml-parakeet-tdt-0.6b-v3-q4_k.bin', 'threads': 4, 'gpu': True}
+# Model catalog (models.json): the only files that can be selected. install.sh installs them only after the
+# SHA256 matches. Best measured model first; the GPU is used if present, otherwise the CPU.
+CATALOG_FILE = Path(__file__).with_name('models.json')
+
+
+def load_catalog(path=CATALOG_FILE):
+    """Validated catalog entries; a broken entry is skipped instead of breaking the app."""
+    try:
+        entries = json.loads(path.read_text(encoding='utf-8'))['models']
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    catalog = []
+    for entry in entries if isinstance(entries, list) else []:
+        if (isinstance(entry, dict) and isinstance(entry.get('file'), str)
+                and re.fullmatch(r'ggml-[A-Za-z0-9._-]{1,80}\.bin', entry['file'])
+                and entry.get('engine') in ('whisper', 'parakeet')
+                and re.fullmatch(r'[0-9a-f]{64}', str(entry.get('sha256', '')))):
+            catalog.append(entry)
+    return catalog
+
+
+CATALOG = load_catalog()
+ENGINES = {entry['file']: entry['engine'] for entry in CATALOG}
+CATALOG_BY_FILE = {entry['file']: entry for entry in CATALOG}
+PREFERRED_MODELS = tuple(e['file'] for e in CATALOG if e.get('default')) + tuple(
+    e['file'] for e in sorted(CATALOG, key=lambda e: (e.get('wer') is None, e.get('wer') or 0)) if not e.get('default'))
+
+
+def installed_models():
+    """Catalog files present on disk, in catalog order."""
+    return [entry['file'] for entry in CATALOG if (MODELS / entry['file']).is_file()]
+
+
+DEFAULT_ENGINE = {'model': PREFERRED_MODELS[0] if PREFERRED_MODELS else 'ggml-small.bin', 'threads': 4, 'gpu': True}
 
 
 def engine_options(settings):
     """Validated model/threads/gpu from user settings; unknown values fall back to defaults."""
     options = dict(DEFAULT_ENGINE)
-    options['model'] = next((m for m in PREFERRED_MODELS if (MODELS / m).is_file()), 'ggml-small.bin')
+    options['model'] = next((m for m in PREFERRED_MODELS if (MODELS / m).is_file()), DEFAULT_ENGINE['model'])
     model = settings.get('model')
     if model in ENGINES and (MODELS / model).is_file():
         options['model'] = model

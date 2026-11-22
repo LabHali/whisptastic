@@ -1,0 +1,90 @@
+{
+  "_comment": "Whisptastic model catalog. Single source for backend.py, settings_window.py and install.sh. Only files listed here can be selected, and install.sh only installs them after the SHA256 matches (values from the Hugging Face LFS metadata). wer = word error rate measured with one speaker's German/English dictation (21.11.2026); null = not measured, the UI says so. speed = i18n key.",
+  "models": [
+    {
+      "file": "ggml-parakeet-tdt-0.6b-v3-q4_k.bin",
+      "id": "parakeet-compact",
+      "engine": "parakeet",
+      "name": "Parakeet TDT 0.6B v3",
+      "variant": "model.variant.compact",
+      "languages": "model.lang.parakeet",
+      "wer": 9.6,
+      "speed": "model.speed.compact",
+      "note": "model.note.compact",
+      "bytes": 415611879,
+      "sha256": "8b205b8b39c6535e153de6fb11c51db46125d45c4f16ba496fe41a0fe71b885e",
+      "url": "https://huggingface.co/ggml-org/parakeet-GGUF/resolve/main/ggml-parakeet-tdt-0.6b-v3-q4_k.bin",
+      "default": true
+    },
+    {
+      "file": "ggml-parakeet-tdt-0.6b-v3-q8_0.bin",
+      "id": "parakeet-precise",
+      "engine": "parakeet",
+      "name": "Parakeet TDT 0.6B v3",
+      "variant": "model.variant.precise",
+      "languages": "model.lang.parakeet",
+      "wer": 9.6,
+      "speed": "model.speed.precise",
+      "note": "model.note.precise",
+      "bytes": 668757119,
+      "sha256": "4d64e9e96c2792186d072fde0034df0ad670cf680a2f53069052ead827fd600e",
+      "url": "https://huggingface.co/ggml-org/parakeet-GGUF/resolve/main/ggml-parakeet-tdt-0.6b-v3-q8_0.bin"
+    },
+    {
+      "file": "ggml-large-v3-turbo-q5_0.bin",
+      "id": "whisper-turbo",
+      "engine": "whisper",
+      "name": "Whisper large-v3-turbo",
+      "variant": "model.variant.turbo",
+      "languages": "model.lang.whisper",
+      "wer": 11.5,
+      "speed": "model.speed.turbo",
+      "note": "model.note.turbo",
+      "bytes": 574041195,
+      "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin"
+    },
+    {
+      "file": "ggml-medium-q5_0.bin",
+      "id": "whisper-medium",
+      "engine": "whisper",
+      "name": "Whisper medium",
+      "variant": "model.variant.medium",
+      "languages": "model.lang.whisper",
+      "wer": null,
+      "speed": "model.speed.medium",
+      "note": "model.note.medium",
+      "bytes": 539212467,
+      "sha256": "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium-q5_0.bin"
+    },
+    {
+      "file": "ggml-small.bin",
+      "id": "whisper-small",
+      "engine": "whisper",
+      "name": "Whisper small",
+      "variant": "model.variant.small",
+      "languages": "model.lang.whisper",
+      "wer": 19.2,
+      "speed": "model.speed.small",
+      "note": "model.note.small",
+      "bytes": 487601967,
+      "sha256": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin"
+    },
+    {
+      "file": "ggml-base.bin",
+      "id": "whisper-base",
+      "engine": "whisper",
+      "name": "Whisper base",
+      "variant": "model.variant.base",
+      "languages": "model.lang.whisper",
+      "wer": null,
+      "speed": "model.speed.base",
+      "note": "model.note.base",
+      "bytes": 147951465,
+      "sha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin"
+    }
+  ]
+}

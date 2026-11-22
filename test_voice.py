@@ -250,6 +250,48 @@ class BackendTests(unittest.TestCase):
 
 
 @unittest.skipUnless(os.environ.get('VOICE_INTEGRATION') == '1', 'optional: uses installed models and synthetic speech')
+class ModelCatalogTests(unittest.TestCase):
+    """models.json is the single source for selectable models, the info card and install.sh."""
+
+    def test_catalog_is_complete_and_translated(self):
+        self.assertTrue(backend.CATALOG)
+        self.assertEqual(sum(bool(e.get('default')) for e in backend.CATALOG), 1)
+        self.assertEqual(backend.PREFERRED_MODELS[0], next(e['file'] for e in backend.CATALOG if e.get('default')))
+        for entry in backend.CATALOG:
+            self.assertTrue(entry['url'].startswith('https://huggingface.co/'))
+            self.assertTrue(entry['url'].endswith('/' + entry['file']))
+            for key in ('variant', 'languages', 'speed', 'note'):
+                self.assertIn(entry[key], i18n.STRINGS, f"{entry['id']}: {key}")
+                self.assertEqual(set(i18n.STRINGS[entry[key]]), set(i18n.LANGUAGES))
+            self.assertTrue(entry['wer'] is None or 0 < entry['wer'] < 100)
+
+    def test_broken_entries_are_skipped(self):
+        good = dict(backend.CATALOG[0])
+        bad = [dict(good, file='../etc/passwd'), dict(good, engine='rm'), dict(good, sha256='x' * 64), 'text']
+        path = Path(self.id().replace('.', '_') + '.json')
+        try:
+            path.write_text(json.dumps({'models': [good] + bad}))
+            self.assertEqual([e['file'] for e in backend.load_catalog(path)], [good['file']])
+            path.write_text('not json')
+            self.assertEqual(backend.load_catalog(path), [])
+        finally:
+            path.unlink(missing_ok=True)
+
+    def test_unknown_model_in_settings_falls_back(self):
+        options = backend.engine_options({'model': 'ggml-evil.bin'})
+        self.assertIn(options['model'], backend.ENGINES)
+
+    def test_install_script_lists_the_catalog(self):
+        out = subprocess.run(['bash', str(Path(__file__).with_name('install.sh')), '--list-models'],
+                             capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        for entry in backend.CATALOG:
+            self.assertIn(entry['id'], out.stdout)
+        bad = subprocess.run(['bash', str(Path(__file__).with_name('install.sh')), '--model', 'nope', '--check'],
+                             capture_output=True, text=True, timeout=30)
+        self.assertEqual(bad.returncode, 2)
+
+
 class EngineIntegrationTests(unittest.TestCase):
     """The default path (Parakeet, GPU if available) through the real sandbox, prlimit and model."""
 
@@ -945,6 +987,65 @@ def load_claude_editor():
     module = module_from_spec(spec_from_loader('claude_editor', loader))
     loader.exec_module(module)
     return module
+
+
+class SettingsWindowTests(unittest.TestCase):
+    """The settings window with real GTK widgets; the microphone is never opened."""
+
+    def setUp(self):
+        with patch('voice.load_settings', return_value={}):
+            self.w = voice.VoiceWindow(SimpleNamespace(host='Pi', language='de'))
+        import settings_window
+        self.sw = settings_window
+        with patch('settings_window.audio_inventory', return_value=backend.AudioInventory()), \
+                patch('voice.load_settings', return_value={}):
+            self.s = settings_window.SettingsWindow(self.w)
+
+    def tearDown(self):
+        self.s.close(show_main=False)
+        self.w.window.destroy()
+
+    def card_texts(self):
+        texts, stack = [], [self.s.info_card]
+        while stack:
+            widget = stack.pop()
+            if isinstance(widget, voice.Gtk.Label):
+                texts.append(widget.get_text())
+            child = widget.get_first_child()
+            while child is not None:
+                stack.append(child)
+                child = child.get_next_sibling()
+        return texts
+
+    def test_info_card_for_every_installed_model_and_language(self):
+        for code in i18n.LANGUAGES:
+            i18n.set_language(code)
+            try:
+                for index, file in enumerate(self.s.models):
+                    with patch('voice.save_settings'):
+                        self.s.model.set_selected(index)
+                    self.s.show_model_info()
+                    texts = self.card_texts()
+                    entry = backend.CATALOG_BY_FILE[file]
+                    self.assertIn(f"{entry['name']} · {i18n.t(entry['variant'])}", texts)
+                    measured = [x for x in texts if '%' in x]
+                    if entry['wer'] is None:
+                        self.assertEqual(measured, [])  # never invent a number
+                    else:
+                        self.assertEqual(len(measured), 1)
+                        self.assertIn(self.sw.number(entry['wer']), measured[0])
+            finally:
+                i18n.set_language('de')
+
+    def test_number_follows_language(self):
+        i18n.set_language('de')
+        self.assertEqual(self.sw.number(9.6), '9,6')
+        self.assertEqual(self.sw.number(1234.4, 0), '1.234')
+        i18n.set_language('en')
+        try:
+            self.assertEqual(self.sw.number(9.6), '9.6')
+        finally:
+            i18n.set_language('de')
 
 
 class StyleTests(unittest.TestCase):

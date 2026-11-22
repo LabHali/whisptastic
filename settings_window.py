@@ -11,22 +11,13 @@ from gi.repository import GLib, Gtk, Pango
 
 from i18n import t
 import i18n
-from backend import (Audio, ENGINES, MODELS, gpu_available, VoiceError, engine_options,
+from backend import (Audio, CATALOG_BY_FILE, gpu_available, VoiceError, engine_options, installed_models,
                      audio_inventory, display_text, resolve_microphone)
 import voice
 
 TEST_SECONDS = 30
 DEVICE_POLL_MS = 2000  # re-read the PipeWire device list (metadata only) while settings are open
-# Only models worth choosing. Whisper small (19.2 % word errors) and large-v3-turbo (11.5 %, ten times
-# slower) lost the measurement and are not offered; settings.json can still name them.
-MODEL_LABELS = {  # i18n keys
-    'ggml-parakeet-tdt-0.6b-v3-q4_k.bin': 'model.compact',
-    'ggml-parakeet-tdt-0.6b-v3-q8_0.bin': 'model.precise',
-}
-MODEL_INFO = {
-    'ggml-parakeet-tdt-0.6b-v3-q4_k.bin': 'model.info.compact',
-    'ggml-parakeet-tdt-0.6b-v3-q8_0.bin': 'model.info.precise',
-}
+INFO_WIDTH = 320  # model info card: fixed width, so lines wrap the same for every model
 
 
 DROPDOWN_WIDTH = 250  # every field in the right column has the same width
@@ -41,6 +32,22 @@ def ellipsized_factory(chars):
         Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=chars, width_chars=chars)))
     factory.connect('bind', lambda _f, item: item.get_child().set_text(item.get_item().get_string()))
     return factory
+
+
+def number(value, digits=1):
+    """Locale-style number: 9.6 in English, 9,6 in German."""
+    text = f'{value:,.{digits}f}'
+    return text.translate(str.maketrans(',.', '.,')) if i18n.language() == 'de' else text
+
+
+def model_label(file):
+    """Short drop-down text; the full name stands in the row subtitle and the info card. Models of the
+    recommended family need no family name ("Compact"), others get it ("Whisper Turbo")."""
+    entry = CATALOG_BY_FILE[file]
+    default_family = next((e['name'].split()[0] for e in CATALOG_BY_FILE.values() if e.get('default')), '')
+    family = entry['name'].split()[0]
+    label = t(entry['variant']) if family == default_family else f"{family} {t(entry['variant'])}"
+    return f"{label} ({t('model.recommended')})" if entry.get('default') else label
 
 
 def group(box, title):
@@ -144,28 +151,25 @@ class SettingsWindow:
         # Recognition
         rows = group(box, t('group.recognition'))
         options = engine_options(self.settings)
-        self.models = [m for m in MODEL_LABELS if m in ENGINES and (MODELS / m).is_file()]
-        labels = [t(MODEL_LABELS[m]) for m in self.models]
-        if options['model'] not in self.models and (MODELS / options['model']).is_file():
-            # settings.json names another installed model: show what really runs instead of pretending.
-            self.models.append(options['model'])
-            labels.append(t('model.custom', name=display_text(options['model'], 60)))
+        self.models = installed_models()
+        labels = [model_label(m) for m in self.models]
         if not self.models:
             labels = [t('model.none')]
-        self.model = Gtk.DropDown.new_from_strings(labels)
+        self.model = Gtk.DropDown(model=Gtk.StringList.new(labels))
+        self.model.set_factory(ellipsized_factory(20))
         self.model.set_sensitive(bool(self.models))
         if options['model'] in self.models:
             self.model.set_selected(self.models.index(options['model']))
         self.model.set_size_request(DROPDOWN_WIDTH - 44, -1)  # + i button + spacing = same right column
         self.model.connect('notify::selected', self.model_changed)
-        self.info_text = voice.label('', 'voice-info-text', wrap=True)
-        self.info_text.set_max_width_chars(46)
-        popover = Gtk.Popover(child=self.info_text, css_classes=['voice-info'])
+        self.info_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=['voice-info-card'])
+        self.info_card.set_size_request(INFO_WIDTH, -1)
+        popover = Gtk.Popover(child=self.info_card, css_classes=['voice-info'], has_arrow=False)
         glyph = Gtk.Label(label='i', css_classes=['voice-info-glyph'], halign=Gtk.Align.CENTER,
                           hexpand=True, xalign=0.5)
         self.info = Gtk.MenuButton(child=glyph, popover=popover, css_classes=['voice-icon'])
         self.info.set_tooltip_text(t('model.info_tip'))
-        row(rows, t('row.model'), t('sub.local_model'), self.model, self.info)
+        _line, self.model_sub = row(rows, t('row.model'), '', self.model, self.info)
         self.show_model_info()
         gpu_ok = gpu_available()
         self.gpu = Gtk.Switch(active=options['gpu'] and gpu_ok, sensitive=gpu_ok)
@@ -215,11 +219,39 @@ class SettingsWindow:
         self.show_model_info()
 
     def show_model_info(self):
+        """Info card: name, one-line advice, then the facts as an aligned label/value grid."""
+        while (child := self.info_card.get_first_child()) is not None:
+            self.info_card.remove(child)
         if not self.models:
-            self.info_text.set_text(t('model.none_info'))
+            self.model_sub.set_text(t('model.none'))
+            self.info_card.append(voice.label(t('model.none_info'), 'voice-info-note', wrap=True))
             return
-        model = self.models[self.model.get_selected()]
-        self.info_text.set_text(t(MODEL_INFO[model]) if model in MODEL_INFO else t('model.info.other', name=model))
+        entry = CATALOG_BY_FILE[self.models[self.model.get_selected()]]
+        self.model_sub.set_text(t('sub.local_model', name=entry['name']))
+        title = voice.label(f"{entry['name']} · {t(entry['variant'])}", 'voice-info-title', wrap=True)
+        note = voice.label(t(entry['note']), 'voice-info-note', wrap=True)
+        for widget in (title, note):
+            widget.set_max_width_chars(40)  # a wrapping label asks for its full length otherwise
+            self.info_card.append(widget)
+        facts = Gtk.Grid(column_spacing=14, row_spacing=6, css_classes=['voice-info-facts'])
+        wer = entry.get('wer')
+        rows = (('model.fact.languages', t(entry['languages'])),
+                ('model.fact.errors', t('model.errors.measured', value=number(wer)) if wer is not None
+                 else t('model.errors.unmeasured')),
+                ('model.fact.speed', t(entry['speed'])),
+                ('model.fact.size', f"{number(entry['bytes'] / 1e6, 0)} MB"))
+        for index, (key, value) in enumerate(rows):
+            name = voice.label(t(key), 'voice-info-key')
+            name.set_valign(Gtk.Align.START)
+            facts.attach(name, 0, index, 1, 1)
+            text = voice.label(value, 'voice-info-value', wrap=True)
+            text.set_max_width_chars(28)
+            text.set_hexpand(True)
+            facts.attach(text, 1, index, 1, 1)
+        self.info_card.append(facts)
+        foot = voice.label(t('model.more'), 'voice-info-foot', wrap=True)
+        foot.set_max_width_chars(40)
+        self.info_card.append(foot)
 
     def fill_microphones(self):
         """(Re)build the device list from PipeWire, keeping the saved choice selected."""

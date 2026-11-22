@@ -4,6 +4,8 @@
 #   ./install.sh --check   only report what is missing or different, change nothing
 #   ./install.sh           install / repair (idempotent: safe to run again)
 #   ./install.sh --herdr   additionally bind Strg+Alt+V in Herdr, so Claude stays visible while dictating
+#   ./install.sh --list-models          show the model catalog (models.json) and what is installed
+#   ./install.sh --model <id> [...]     additionally download these catalog models (SHA256-checked)
 #
 # What it does: checks system packages, builds whisper.cpp v1.9.5 (CPU and, if possible, Vulkan),
 # downloads the Parakeet model and verifies its SHA256 before first use, installs launchers, icon,
@@ -19,24 +21,53 @@ WHISPER="$HOME/.local/src/whisper.cpp"
 WHISPER_TAG=v1.9.5
 CHECK=0
 HERDR_BIND=0  # --herdr: add the Strg+Alt+V binding to ~/.config/herdr/config.toml (backup first)
+LIST_MODELS=0
+WANTED=()     # --model <id>: extra catalog models to download
+expect_model=0
 for arg in "$@"; do
+  if ((expect_model)); then WANTED+=("$arg"); expect_model=0; continue; fi
   case $arg in
     --check) CHECK=1 ;;
     --herdr) HERDR_BIND=1 ;;
-    *) printf 'Unbekannte Option: %s (erlaubt: --check, --herdr)\n' "$arg" >&2; exit 2 ;;
+    --list-models) LIST_MODELS=1 ;;
+    --model) expect_model=1 ;;
+    *) printf 'Unbekannte Option: %s (erlaubt: --check, --herdr, --list-models, --model <id>)\n' "$arg" >&2; exit 2 ;;
   esac
 done
+((expect_model)) && { printf -- '--model braucht eine ID, siehe --list-models\n' >&2; exit 2; }
 
-# Verified model files (SHA256 from Hugging Face LFS; size in bytes). Only these are installed.
-declare -A MODEL_URL=(
-  [ggml-parakeet-tdt-0.6b-v3-q4_k.bin]=https://huggingface.co/ggml-org/parakeet-GGUF/resolve/main/ggml-parakeet-tdt-0.6b-v3-q4_k.bin
-  [ggml-parakeet-tdt-0.6b-v3-q8_0.bin]=https://huggingface.co/ggml-org/parakeet-GGUF/resolve/main/ggml-parakeet-tdt-0.6b-v3-q8_0.bin
+# Model catalog: models.json is the single source (file, id, URL, SHA256 from Hugging Face LFS, size).
+# One line per model: id file sha256 bytes default url. Only catalog files are ever installed.
+declare -A MODEL_FILE=() MODEL_URL=() MODEL_SHA=() MODEL_BYTES=()
+MODEL_IDS=()
+REQUIRED_MODEL=
+while read -r id file sha bytes default url; do
+  MODEL_IDS+=("$id"); MODEL_FILE[$id]=$file; MODEL_URL[$id]=$url; MODEL_SHA[$id]=$sha; MODEL_BYTES[$id]=$bytes
+  [[ $default == 1 ]] && REQUIRED_MODEL=$id
+done < <(/usr/bin/python3 -I - "$HERE/models.json" <<'PY'
+import json, re, sys
+for m in json.load(open(sys.argv[1], encoding='utf-8'))['models']:
+    ok = (re.fullmatch(r'[a-z0-9-]{1,40}', m['id']) and re.fullmatch(r'ggml-[A-Za-z0-9._-]{1,80}\.bin', m['file'])
+          and re.fullmatch(r'[0-9a-f]{64}', m['sha256']) and isinstance(m['bytes'], int)
+          and re.fullmatch(r'https://huggingface\.co/[A-Za-z0-9._/-]+', m['url']))
+    if not ok:
+        sys.exit(f'models.json: invalid entry {m.get("id")!r}')
+    print(m['id'], m['file'], m['sha256'], m['bytes'], int(bool(m.get('default'))), m['url'])
+PY
 )
-declare -A MODEL_SHA=(
-  [ggml-parakeet-tdt-0.6b-v3-q4_k.bin]=8b205b8b39c6535e153de6fb11c51db46125d45c4f16ba496fe41a0fe71b885e
-  [ggml-parakeet-tdt-0.6b-v3-q8_0.bin]=4d64e9e96c2792186d072fde0034df0ad670cf680a2f53069052ead827fd600e
-)
-REQUIRED_MODEL=ggml-parakeet-tdt-0.6b-v3-q4_k.bin
+[[ -n $REQUIRED_MODEL ]] || { printf 'models.json: kein Standardmodell\n' >&2; exit 1; }
+for id in "${WANTED[@]}"; do
+  [[ -n ${MODEL_FILE[$id]:-} ]] || { printf 'Unbekanntes Modell: %s (siehe --list-models)\n' "$id" >&2; exit 2; }
+done
+if ((LIST_MODELS)); then
+  for id in "${MODEL_IDS[@]}"; do
+    state="nicht installiert"; [[ -f "$WHISPER/models/${MODEL_FILE[$id]}" ]] && state=installiert
+    [[ $id == "$REQUIRED_MODEL" ]] && state="$state, Standard"
+    printf '  %-18s %5d MB  %s\n' "$id" $((MODEL_BYTES[$id] / 1000000)) "$state"
+  done
+  printf '\nInstallieren: ./install.sh --model <id>\n'
+  exit 0
+fi
 
 ok()   { printf '  ok    %s\n' "$*"; }
 todo() { printf '  TODO  %s\n' "$*"; TODOS=$((TODOS + 1)); }
@@ -87,7 +118,7 @@ fi
 
 step "2. Programmdateien in $TARGET"
 if [[ "$HERE" != "$TARGET" ]]; then
-  for f in backend.py i18n.py voice.py settings_window.py voice.css harness.mjs claude-editor whisptastic.svg whisptastic-mark.svg test_voice.py README.md install.sh; do
+  for f in backend.py i18n.py voice.py settings_window.py voice.css harness.mjs claude-editor whisptastic.svg whisptastic-mark.svg test_voice.py README.md install.sh models.json VERSION CHANGELOG.md; do
     mode=600; [[ $f == claude-editor || $f == install.sh ]] && mode=700
     put "$mode" "$TARGET/$f" < "$HERE/$f"
   done
@@ -123,22 +154,26 @@ if [[ -d "$WHISPER/.git" ]]; then
 fi
 
 step "4. Modelle (Download nur mit Prüfsumme)"
-for model in "${!MODEL_URL[@]}"; do
+for id in "${MODEL_IDS[@]}"; do
+  model=${MODEL_FILE[$id]}
   path="$WHISPER/models/$model"
+  wanted=0
+  [[ $id == "$REQUIRED_MODEL" ]] && wanted=1
+  for w in "${WANTED[@]}"; do [[ $w == "$id" ]] && wanted=1; done
   if [[ -f "$path" ]]; then
-    if [[ $(sha256sum -- "$path" | cut -d' ' -f1) == "${MODEL_SHA[$model]}" ]]; then ok "$model (SHA256 geprüft)"
-    else fail "$model: Prüfsumme falsch. Datei nicht verwenden, löschen und neu laden: rm -f '$path'"; fi
-  elif [[ $model != "$REQUIRED_MODEL" ]]; then
-    ok "$model optional, nicht installiert"
-  elif ((CHECK)); then todo "$model fehlt"
+    if [[ $(sha256sum -- "$path" | cut -d' ' -f1) == "${MODEL_SHA[$id]}" ]]; then ok "$id (SHA256 geprüft)"
+    else fail "$id: Prüfsumme falsch. Datei nicht verwenden, löschen und neu laden: rm -f '$path'"; fi
+  elif ((!wanted)); then
+    ok "$id optional, nicht installiert (./install.sh --model $id)"
+  elif ((CHECK)); then todo "$id fehlt"
   else
     dir=$(mktemp -d)  # untrusted download: own empty directory, verified before it is moved in place
-    curl -sSL --fail -o "$dir/$model" "${MODEL_URL[$model]}"
-    if [[ $(sha256sum -- "$dir/$model" | cut -d' ' -f1) != "${MODEL_SHA[$model]}" ]]; then
-      rm -rf -- "$dir"; fail "$model: Prüfsumme stimmt nicht, Download verworfen."
+    curl -sSL --fail --proto '=https' -o "$dir/$model" "${MODEL_URL[$id]}"
+    if [[ $(sha256sum -- "$dir/$model" | cut -d' ' -f1) != "${MODEL_SHA[$id]}" ]]; then
+      rm -rf -- "$dir"; fail "$id: Prüfsumme stimmt nicht, Download verworfen."
     fi
     mkdir -p "$WHISPER/models"; mv -- "$dir/$model" "$path"; chmod 444 -- "$path"; rmdir -- "$dir"
-    ok "$model geladen und geprüft"
+    ok "$id geladen und geprüft"
   fi
 done
 

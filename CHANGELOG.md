@@ -9,6 +9,17 @@ Versionsnummern nach [Semantic Versioning](https://semver.org/lang/de/): MAJOR.M
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-11-22
+
+### Fixed
+- Pegeltest in den Einstellungen sprang zwischen voll und leer. Gemessen: Der Rekorder schreibt Audio in
+  128-ms-Blöcken, die Anzeige fragte alle 50 ms und sah in 22 von 38 Abfragen nichts Neues, also „Stille“.
+  Jetzt wird jedes neue 25-ms-Stück gelesen und gleichmäßig ausgespielt (150 ms Puffer).
+- Pegelbalken passt zur echten Lautstärke: feste dB-Skala (-60 bis -9 dBFS) statt Selbst-Skalierung,
+  Sprachpegel (RMS) nach 100-Hz-Hochpass, Rauschsperre 6 dB über dem Raumrauschen, schneller Anstieg,
+  weicher Abfall, Spitzenmarke 0,8 s. Die Ampel nutzt dieselben Werte.
+- Die Wellenform im Diktatfenster nutzt denselben lückenlosen Datenstrom.
+
 ## [1.1.0] - 2026-11-22
 
 ### Added

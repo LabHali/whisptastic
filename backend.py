@@ -22,6 +22,14 @@ MAX_AUDIO = RATE * 2 * HOLD_SECONDS
 MAX_TEXT = 96 * 1024
 TRANSCRIBE_SECONDS = 600
 STALL_SECONDS = 1.5  # no new audio for this long while recording = device lost
+FRAME_SAMPLES = RATE // 40  # 25 ms level frames
+FRAME_BYTES = FRAME_SAMPLES * 2
+HIGHPASS = 1 / (1 + 2 * math.pi * 100 / RATE)  # one-pole high-pass at 100 Hz for the voice level
+
+
+def db(amplitude):
+    """0..1 amplitude to dBFS, floored at -100."""
+    return -100.0 if amplitude <= 0.00001 else max(-100.0, 20 * math.log10(amplitude))
 HOME = Path.home()
 WHISPER = HOME / '.local/src/whisper.cpp'
 BUILD = WHISPER / 'build/bin'
@@ -484,6 +492,7 @@ class Audio:
         self.segments = 0
         self.offset = 44
         self.level_end = 0
+        self.hp_state = (0.0, 0.0)  # high-pass filter memory (last input, last output)
         self.seen_size = 44
         self.grew_at = 0.0
         self.attempt = None
@@ -495,6 +504,7 @@ class Audio:
         if self.size >= MAX_AUDIO:
             raise VoiceError(t('error.max_reached', minutes=HOLD_SECONDS // 60))
         self.offset = self.wav.tell()
+        self.level_end, self.hp_state = self.offset, (0.0, 0.0)
         self.started = time.monotonic()
         self.grew_at = self.started
         self.seen_size = self.offset
@@ -515,28 +525,38 @@ class Audio:
     def size_since_start(self):
         return self.wav.tell() - self.offset
 
-    def levels(self, parts=2, seconds=0.05):
-        """Peaks (dBFS, oldest first) of `parts` slices of the newest audio.
+    def frames(self, max_seconds=1.0):
+        """(peak dBFS, voice RMS dBFS) for every complete 25 ms frame recorded since the last call.
 
-        Without new audio since the last call the meter shows silence instead of freezing."""
+        pw-record writes in 4096-byte blocks (128 ms, measured), so a fixed 50 ms poll saw no new audio in
+        22 of 38 ticks and the meter dropped to silence between blocks. Reading every new frame keeps the
+        level continuous; the caller paces them out evenly. The RMS runs through a 100 Hz high-pass, so desk
+        rumble and handling noise do not count as voice. Returns None when not recording."""
         if self.proc is None or self.wav.closed:
             return None
+        start = max(self.level_end, self.offset, 44)
         end = os.fstat(self.wav.fileno()).st_size
-        if end <= self.level_end:
-            return [-100.0] * parts
+        end -= (end - start) % FRAME_BYTES
+        if end - start > max_seconds * RATE * 2:  # long backlog (GUI was busy): only the newest second
+            start = end - int(max_seconds * RATE / FRAME_SAMPLES) * FRAME_BYTES
+            self.hp_state = (0.0, 0.0)
+        if end <= start:
+            return []
         self.level_end = end
-        end -= (end - 44) % 2
-        size = min(int(RATE * seconds) * 2, end - max(self.offset, 44))
-        size -= size % (2 * parts)
-        if size <= 0:
-            return [-100.0] * parts
-        samples = array.array('h', os.pread(self.wav.fileno(), size, end - size))
-        chunk = len(samples) // parts
+        samples = array.array('h', os.pread(self.wav.fileno(), end - start, start))
+        x_prev, y_prev = self.hp_state
         result = []
-        for i in range(parts):
-            part = samples[i * chunk:(i + 1) * chunk]
-            peak = max(abs(min(part)), max(part)) / 32768
-            result.append(-100.0 if peak <= 0.00001 else max(-100.0, 20 * math.log10(peak)))
+        for i in range(0, len(samples), FRAME_SAMPLES):
+            frame = samples[i:i + FRAME_SAMPLES]
+            peak = max(abs(min(frame)), max(frame)) / 32768
+            energy = 0.0
+            for value in frame:
+                y_prev = HIGHPASS * (y_prev + value - x_prev)
+                x_prev = value
+                energy += y_prev * y_prev
+            rms = math.sqrt(energy / len(frame)) / 32768
+            result.append((db(peak), db(rms)))
+        self.hp_state = (x_prev, y_prev)
         return result
 
     def check_capture(self):

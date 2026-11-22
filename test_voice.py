@@ -1,5 +1,7 @@
 """No microphone, terminal injection, clipboard, or model network calls in these tests."""
+import array
 import io
+import math
 import json
 import os
 from pathlib import Path
@@ -81,17 +83,48 @@ class BackendTests(unittest.TestCase):
         finally:
             audio.close()
 
-    def test_levels_show_new_audio_and_silence_when_the_signal_stops(self):
+    def test_frames_read_every_new_frame_once(self):
         audio = backend.Audio(backend.runtime_dir())
         try:
-            audio.offset = audio.wav.tell()
-            self.assertIsNone(audio.levels())  # not recording
+            audio.offset = audio.level_end = audio.wav.tell()
+            self.assertIsNone(audio.frames())  # not recording
             audio.proc = Mock()
-            audio.wav.write(bytes(800) + b'\x00\x40' * 400)  # older half silent, newer half -6 dBFS
-            quiet, loud = audio.levels()
-            self.assertEqual(quiet, -100.0)
-            self.assertAlmostEqual(loud, -6.02, places=1)
-            self.assertEqual(audio.levels(), [-100.0, -100.0])  # nothing new: silence, not a frozen frame
+            frame = backend.FRAME_SAMPLES
+            audio.wav.write(bytes(frame * 2) + b'\x00\x40\x00\xc0' * (frame // 2) + bytes(300))  # silent, loud, partial
+            audio.wav.flush()
+            silent, loud = audio.frames()
+            self.assertEqual(silent, (-100.0, -100.0))
+            self.assertAlmostEqual(loud[0], -6.02, places=1)  # sample peak
+            self.assertGreater(loud[1], -9.0)  # alternating +-0.5: high frequency passes the 100 Hz high-pass
+            self.assertEqual(audio.frames(), [])  # the partial frame waits for the rest
+            audio.wav.write(bytes(frame * 2 - 300))
+            audio.wav.flush()
+            self.assertEqual(len(audio.frames()), 1)
+        finally:
+            audio.proc = None
+            audio.close()
+
+    def test_voice_level_ignores_rumble(self):
+        """A 30 Hz hum at the same amplitude as a 1 kHz tone reads at least 10 dB lower."""
+        def level(freq):
+            audio = backend.Audio(backend.runtime_dir())
+            try:
+                audio.offset = audio.level_end = audio.wav.tell()
+                audio.proc = Mock()
+                samples = array.array('h', (int(8000 * math.sin(2 * math.pi * freq * n / backend.RATE))
+                                            for n in range(backend.RATE // 2)))
+                audio.wav.write(samples.tobytes())
+                audio.wav.flush()
+                return audio.frames()[-1][1]
+            finally:
+                audio.proc = None
+                audio.close()
+        self.assertGreater(level(1000) - level(30), 10)
+
+    def _unused(self):
+        audio = None
+        try:
+            pass
         finally:
             audio.proc = None
             audio.close()
@@ -344,7 +377,8 @@ class KeyStateTests(unittest.TestCase):
         self.w.present_state = Mock()
         self.w.meter = voice.LevelMeter()
         self.w.wave = Mock()
-        self.w.audio.levels.return_value = [-20.0, -20.0]
+        self.w.audio.frames.return_value = [(-20.0, -26.0), (-20.0, -26.0)]
+        self.w.pacer = voice.FramePacer()
         self.w.settings_button, self.w.hint = Mock(), Mock()
         self.w.microphone = Mock(return_value='test-mic')
         self.w.quiet_ticks, self.w.recording_hint, self.w.capture_live = 0, '', False
@@ -464,6 +498,10 @@ class KeyStateTests(unittest.TestCase):
         self.w.audio.size_since_start = 3200
         self.w.window.is_active.return_value = False
         self.w.focus_changed()
+        self.w.audio.frames.return_value = [(-20.0, -26.0)] * voice.FramePacer.PREBUFFER
+        self.assertTrue(self.w.tick())  # first block: buffered
+        self.w.pacer.clock -= 2 * voice.FramePacer.FRAME  # 50 ms later
+        self.w.audio.frames.return_value = []
         self.assertTrue(self.w.tick())
         self.assertEqual(self.w.state, 'record')
         self.w.audio.stop.assert_not_called()
@@ -745,12 +783,13 @@ class KeyStateTests(unittest.TestCase):
     def test_mic_test_traffic_light(self):
         import settings_window
         v = settings_window.verdict
-        self.assertEqual(v(-84, -90)[1], 'red')       # muted
-        self.assertEqual(v(-48, -50)[1], 'idle')      # only room noise
-        self.assertEqual(v(-44, -60)[1], 'amber')     # speech, but quiet
-        self.assertEqual(v(-12, -50)[1], 'green')
-        self.assertEqual(v(-2, -50)[1], 'green')      # loud plosive is not clipping
-        self.assertEqual(v(-0.2, -50)[1], 'red')      # real clipping
+        # (sample peak, loudest voice RMS, room noise RMS)
+        self.assertEqual(v(-84, -95, -95)[1], 'red')      # muted
+        self.assertEqual(v(-40, -58, -60)[1], 'idle')     # only room noise: peaks of noise are not speech
+        self.assertEqual(v(-38, -50, -65)[1], 'amber')    # speech, but quiet
+        self.assertEqual(v(-12, -22, -60)[1], 'green')
+        self.assertEqual(v(-2, -14, -60)[1], 'green')     # loud plosive is not clipping
+        self.assertEqual(v(-0.2, -10, -60)[1], 'red')     # real clipping
 
     def test_space_mode_is_saved(self):
         self.w.space_hint = Mock()
@@ -1046,6 +1085,56 @@ class SettingsWindowTests(unittest.TestCase):
             self.assertEqual(self.sw.number(9.6), '9.6')
         finally:
             i18n.set_language('de')
+
+
+class LevelDisplayTests(unittest.TestCase):
+    """The recorder writes 128 ms blocks (measured); the display must still move evenly and honestly."""
+
+    def bursts(self, values, seconds=3.0):
+        """Feed 25 ms frames in 128 ms bursts like pw-record and sample the pacer at 25 ms ticks."""
+        pacer, now, out, sent, per_burst = voice.FramePacer(), 100.0, [], 0, 5
+        next_burst = now
+        while now < 100.0 + seconds:
+            if now >= next_burst and sent < len(values):
+                pacer.add(values[sent:sent + per_burst], now)
+                sent += per_burst
+                next_burst += 0.128
+            out.append(pacer.take(now))
+            now += 0.025
+        return out
+
+    def test_pacer_releases_frames_evenly(self):
+        frames = [(-20.0, -26.0)] * 400
+        ticks = self.bursts(frames, seconds=4.0)
+        steady = [len(t) for t in ticks[20:]]  # after the start-up buffer
+        self.assertLessEqual(max(steady), 2)
+        self.assertGreater(sum(steady) / len(steady), 0.9)  # ~1 frame per 25 ms tick, no long gaps
+        self.assertLessEqual(max((len(list(g)) for k, g in __import__('itertools').groupby(steady) if k == 0), default=0), 2)
+
+    def test_pacer_falls_silent_when_audio_stops(self):
+        pacer = voice.FramePacer()
+        pacer.add([(-20.0, -26.0)] * 6, 1.0)
+        pacer.take(1.0)
+        drained = sum(len(pacer.take(1.0 + i * 0.025)) for i in range(1, 12))
+        self.assertEqual(drained, 6)
+        self.assertEqual(pacer.take(2.0), [(-100.0, -100.0)])
+
+    def test_meter_is_absolute_gated_and_smooth(self):
+        import settings_window
+        def settle(voice_db, noise_db=-62.0):
+            meter = settings_window.VoiceMeter()
+            for _ in range(40):
+                meter.push(noise_db)
+            values = [meter.push(voice_db) for _ in range(30)]
+            return meter, values
+        quiet, loud = settle(-40.0)[1][-1], settle(-15.0)[1][-1]
+        self.assertGreater(loud, quiet + 0.3)  # louder voice = clearly higher bar, no auto gain
+        self.assertAlmostEqual(settle(-62.0)[1][-1], 0.0)  # room noise alone: empty bar
+        meter, _values = settle(-15.0)
+        falling = [meter.push(-62.0) for _ in range(12)]
+        drops = [a - b for a, b in zip([loud] + falling, falling)]
+        self.assertLess(max(drops), 0.15)  # falls smoothly instead of jumping to zero
+        self.assertGreater(meter.peak, meter.level)  # peak marker holds above the falling bar
 
 
 class StyleTests(unittest.TestCase):

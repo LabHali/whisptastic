@@ -74,7 +74,7 @@ WAVE_NOISE = -55.0  # dBFS start guess; measured rooms with a USB microphone: -5
 NOISE_WINDOW = 120  # 3 s of 25 ms frames; quietest 10 % = room noise, loudest 10 % = full height
 WAVE_GATE = 4.0  # dB above the tracked noise that still shows as flat
 MUTED_DB = -72.0  # a muted USB microphone delivers about -84 dBFS; a real room is near -50
-MUTED_TICKS = 40  # 2 s at 50 ms
+MUTED_TICKS = 80  # 2 s of 25 ms frames
 WAVE_MIN_SPAN = 14.0  # dB from flat to full height at least, so noise never fills the meter
 WAVE_CURVE = 0.7  # < 1 lifts quiet syllables so soft speech moves the wave visibly
 # (spatial frequency, phase speed, rgb, alpha, height share): purple, blue, cyan. Same brand gradient
@@ -260,6 +260,46 @@ def layer_margin(center, span, width, edge=LAYER_EDGE):
 def clock(seconds):
     seconds = int(max(0, seconds))
     return f'{seconds // 60:02d}:{seconds % 60:02d}'
+
+
+class FramePacer:
+    """Plays 25 ms level frames out at their real rate. Audio arrives in 128 ms bursts; releasing it
+    evenly with a small buffer turns that into a steady 40 frames per second instead of jumps."""
+    FRAME = 0.025
+    PREBUFFER = 6  # 150 ms: one recorder block plus margin
+    MAX_QUEUE = 16  # more than 400 ms behind: drop the oldest frames and catch up
+    SILENCE_AFTER = 0.3  # s without any audio: fall to silence instead of freezing
+
+    def __init__(self):
+        self.queue = deque()
+        self.primed = False
+        self.clock = 0.0
+        self.last_in = 0.0
+
+    def add(self, frames, now):
+        if frames:
+            self.queue.extend(frames)
+            self.last_in = now
+
+    def take(self, now):
+        if not self.primed:
+            if len(self.queue) >= self.PREBUFFER:
+                self.primed, self.clock = True, now
+            elif not self.queue and now - self.last_in > self.SILENCE_AFTER and now - self.clock >= self.FRAME:
+                self.clock = now
+                return [(-100.0, -100.0)]
+            return []
+        due = int((now - self.clock) / self.FRAME)
+        if due <= 0:
+            return []
+        self.clock += due * self.FRAME
+        while len(self.queue) > self.MAX_QUEUE:
+            self.queue.popleft()
+        out = [self.queue.popleft() for _ in range(min(due, len(self.queue)))]
+        if len(out) < due:
+            self.primed = False  # underrun: buffer again instead of stuttering
+            self.clock = now
+        return out
 
 
 class LevelMeter:
@@ -587,6 +627,7 @@ class VoiceWindow:
         self.box.append(timer_row)
 
         self.meter = LevelMeter()
+        self.pacer = FramePacer()
         self.wave = self.meter.widget(72)
         self.progress = Gtk.ProgressBar(hexpand=True, pulse_step=0.14, valign=Gtk.Align.CENTER)
         self.progress.update_property([Gtk.AccessibleProperty.LABEL], [t('a11y.progress')])
@@ -1141,6 +1182,7 @@ class VoiceWindow:
         self.record_key = keycode
         self.state = 'record'
         self.quiet_ticks = 0
+        self.pacer = FramePacer()
         # The footer shows the keys; the message area only speaks up when something is unusual.
         self.recording_hint = self.microphone_note or ''  # recording from another mic must be obvious
         self.capture_live = False
@@ -1210,12 +1252,14 @@ class VoiceWindow:
                     self.status.set_text('')
                     self.detail.set_text(self.recording_hint)
                     self.set_dot('live')
-                levels = self.audio.levels()
-                if levels is not None:
-                    for level in levels:
-                        self.meter.push(level)
+                frames = self.audio.frames()
+                if frames is not None:
+                    now = time.monotonic()
+                    self.pacer.add(frames, now)
+                    for peak, _voice in self.pacer.take(now):
+                        self.meter.push(peak)
+                        self.check_muted(peak)
                     self.wave.queue_draw()
-                    self.check_muted(max(levels))
             elif self.state == 'transcribe':
                 if self.payload is None:
                     self.update_progress()

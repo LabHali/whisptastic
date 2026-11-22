@@ -73,19 +73,63 @@ def row(rows, title, subtitle, *widgets):
     return line, sub
 
 
+class VoiceMeter:
+    """Absolute level for the microphone test: what the bar shows is what the microphone delivers.
+
+    Fixed dB scale (no auto gain), voice RMS after a 100 Hz high-pass, a noise gate a few dB above the
+    measured room noise, and meter ballistics (fast rise, slow fall) so speech reads as one smooth motion."""
+    FLOOR_DB = -60.0  # empty bar
+    TOP_DB = -9.0  # full bar: loud speech close to the microphone
+    GATE_DB = 6.0  # dB above room noise that still counts as silence
+    RISE = 0.55  # per 25 ms frame: reaches a syllable within ~75 ms
+    FALL = 0.12  # per 25 ms frame: falls over ~300 ms, so gaps between words do not flicker
+    HOLD_FRAMES = 32  # peak marker stays 0.8 s
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.level = 0.0
+        self.peak = 0.0
+        self.hold = 0
+        self.history = []
+        self.noise = self.FLOOR_DB
+
+    def push(self, voice_db):
+        """One 25 ms frame (voice RMS dBFS); returns the shown level 0..1."""
+        self.history = (self.history + [voice_db])[-120:]  # 3 s
+        ordered = sorted(self.history)
+        self.noise = ordered[len(ordered) // 10] if len(ordered) >= 20 else min(ordered)
+        target = 0.0
+        if voice_db >= max(self.noise + self.GATE_DB, self.FLOOR_DB):
+            target = min(1.0, (voice_db - self.FLOOR_DB) / (self.TOP_DB - self.FLOOR_DB))
+        self.level += (target - self.level) * (self.RISE if target > self.level else self.FALL)
+        if self.level >= self.peak:
+            self.peak, self.hold = self.level, self.HOLD_FRAMES
+        elif self.hold:
+            self.hold -= 1
+        else:
+            self.peak = max(self.level, self.peak - 0.03)
+        return self.level
+
+
 CLIP_DB = -0.5  # only real clipping counts; normal plosives (p, t, k) peak a few dB below
 
 
-def verdict(peak_db, noise_db):
-    """Traffic light (text, colour) for the loudest peak of the last 1.5 s."""
+QUIET_DB = -45.0  # voice RMS below this at its loudest: too quiet for reliable recognition
+
+
+def verdict(peak_db, voice_db, noise_db):
+    """Traffic light (text, colour) for the last 1.5 s: loudest sample peak (clipping, mute) and loudest
+    voice RMS (speech present, loud enough), both compared on the same scale the bar shows."""
     if peak_db < voice.MUTED_DB:
         return t('test.muted'), 'red'
-    if peak_db < noise_db + 10:
+    if voice_db < noise_db + VoiceMeter.GATE_DB:
         return t('test.speak'), 'idle'
-    if peak_db < -40:
-        return t('test.quiet'), 'amber'
     if peak_db >= CLIP_DB:
         return t('test.clipping'), 'red'
+    if voice_db < QUIET_DB:
+        return t('test.quiet'), 'amber'
     return t('test.good'), 'green'
 
 
@@ -98,7 +142,8 @@ class SettingsWindow:
         self.peaks = []
         self.level = 0.0
         self.light = 'idle'
-        self.meter = voice.LevelMeter()
+        self.meter = VoiceMeter()
+        self.pacer = voice.FramePacer()
         layered = getattr(main, 'layered', False)
         # A layer surface cannot be a dialog parent; then the main layer hides while settings are open.
         self.window = Gtk.Window(title=t('settings.window'), modal=not layered,
@@ -200,7 +245,7 @@ class SettingsWindow:
         self.language.connect('notify::selected', self.language_changed)
         row(rows, t('row.language'), t('sub.language'), self.language)
         self.show_current_microphone()
-        self.timer = GLib.timeout_add(50, self.tick)
+        self.timer = GLib.timeout_add(25, self.tick)  # one meter frame per tick
         self.device_timer = GLib.timeout_add(DEVICE_POLL_MS, self.poll_devices)
 
     def present(self):
@@ -359,6 +404,7 @@ class SettingsWindow:
         self.test_started = time.monotonic()
         self.peaks.clear()
         self.meter.reset()
+        self.pacer = voice.FramePacer()
         self.test_button.set_label(t('test.stop'))
         self.verdict.set_text(t('test.speak'))
 
@@ -385,10 +431,12 @@ class SettingsWindow:
         palette = voice.DOT[voice.theme()]
         lit_colour = {'green': palette['ok'], 'amber': (1.0, 0.71, 0.28), 'red': palette['rec'],
                       'idle': palette['accent']}[self.light]
-        lit = round(self.level * METER_SEGMENTS) if self.audio is not None else 0
+        active = self.audio is not None
+        lit = math.ceil(self.level * METER_SEGMENTS - 0.15) if active else 0  # a hint of sound lights one
+        hold = math.ceil(self.meter.peak * METER_SEGMENTS - 0.15) - 1 if active else -1
         step = width / METER_SEGMENTS
         for i in range(METER_SEGMENTS):
-            if i < lit:
+            if i < lit or i == hold:
                 cr.set_source_rgba(*lit_colour, 1.0)
             else:
                 cr.set_source_rgba(*palette['idle'], 0.35)
@@ -406,21 +454,24 @@ class SettingsWindow:
             return True
         try:
             self.audio.check_capture()
-            levels = self.audio.levels()
-            db = None if levels is None else max(levels)
+            frames = self.audio.frames()
         except (VoiceError, OSError) as exc:
             self.stop_test(str(exc) if isinstance(exc, VoiceError) else t('test.aborted'))
             return True
-        if db is not None:
-            for level in levels:
-                self.level = self.meter.push(level)
+        now = time.monotonic()
+        self.pacer.add(frames or [], now)
+        shown = self.pacer.take(now)
+        for peak_db, voice_db in shown:
+            self.level = self.meter.push(voice_db)
+            self.peaks = (self.peaks + [(peak_db, voice_db)])[-60:]  # 1.5 s of 25 ms frames
+        if shown:
             self.bars.queue_draw()
-            self.peaks = (self.peaks + [db])[-30:]  # 1.5 s of 50 ms ticks
-            text, colour = verdict(max(self.peaks), self.meter.noise)
-            if time.monotonic() - self.test_started > 0.6:
+            text, colour = verdict(max(p for p, _v in self.peaks), max(v for _p, v in self.peaks),
+                                   self.meter.noise)
+            if now - self.test_started > 0.6:
                 self.verdict.set_text(text)
                 self.show_light(colour)
-        if time.monotonic() - self.test_started > TEST_SECONDS:
+        if now - self.test_started > TEST_SECONDS:
             self.stop_test(t('test.ended', seconds=TEST_SECONDS))
         return True
 

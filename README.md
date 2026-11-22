@@ -181,7 +181,7 @@ Das Einstellungsfenster ist wie die Systemeinstellungen gegliedert (Eingabe, Erk
 | `whisper-small` | `ggml-small.bin` | 488 MB | 19,2 % | „Whisper Klein“ |
 | `whisper-base` | `ggml-base.bin` | 148 MB | nicht gemessen | „Whisper Basis“ |
 
-Ein neues Modell aufnehmen: Eintrag in `models.json` mit SHA256 aus der Quelle ergänzen, Texte in `i18n.py`, dann `./install.sh --model <id>`. Unterstützt sind whisper.cpp-Modelle (`engine: whisper`) und Parakeet (`engine: parakeet`).
+Ein neues Modell aufnehmen: Eintrag in `models.json` mit SHA256 aus der Quelle ergänzen, Texte in `i18n.py`, dann `./install.sh --model <id>`. Unterstützt sind whisper.cpp-Modelle (`engine: whisper`) und Parakeet (`engine: parakeet`). **Ausführlich, mit Feldern, Schritt-für-Schritt-Anleitung, Messmethode und Marktüberblick: [MODELLE.md](MODELLE.md).**
 
 Lizenzen: Whisper MIT. Parakeet: Originalgewichte von NVIDIA unter CC-BY-4.0, bei Weitergabe NVIDIA nennen.
 

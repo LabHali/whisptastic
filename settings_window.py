@@ -22,7 +22,10 @@ INFO_WIDTH = 320  # model info card: fixed width, so lines wrap the same for eve
 
 DROPDOWN_WIDTH = 250  # every field in the right column has the same width
 SPACE_SUB = {'pause': 'sub.pause', 'tap': 'sub.tap', 'hold': 'sub.hold'}  # i18n keys
-METER_SEGMENTS = 10
+METER_SEGMENTS = 36  # narrow segments: 3 px bar, 2 px gap, so the level moves in fine steps
+TEST_BUTTON_WIDTH = 64
+METER_WIDTH = DROPDOWN_WIDTH - TEST_BUTTON_WIDTH - 14  # meter + button line up with the fields (row spacing 14)
+METER_SMOOTH = 0.5  # per display frame: glides between the 25 ms level frames instead of stepping
 
 
 def ellipsized_factory(chars):
@@ -204,11 +207,13 @@ class SettingsWindow:
         self.fill_microphones()
         self.mic.connect('notify::selected', self.mic_changed)
         _line, self.mic_now = row(rows, t('row.microphone'), '', self.mic)
-        self.bars = Gtk.DrawingArea(content_width=METER_SEGMENTS * 8 - 3, content_height=14)
+        self.bars = Gtk.DrawingArea(content_width=METER_WIDTH, content_height=14, valign=Gtk.Align.CENTER)
+        self.shown_level = 0.0  # what the meter draws; follows self.level every display frame
+        self.animating = None  # tick callback id while the drawn level glides; none at rest (no idle frames)
         self.bars.set_draw_func(self.draw_bars)
         self.bars.update_property([Gtk.AccessibleProperty.LABEL], [t('a11y.level')])
         self.test_button = Gtk.ToggleButton(label=t('test.start'), css_classes=['voice-test'])
-        self.test_button.set_size_request(64, -1)
+        self.test_button.set_size_request(TEST_BUTTON_WIDTH, -1)
         self.test_button.connect('toggled', self.test_toggled)
         _line, self.verdict = row(rows, t('row.level'), t('test.idle'), self.bars, self.test_button)
 
@@ -454,6 +459,7 @@ class SettingsWindow:
             self.test_button.set_active(False)
         self.verdict.set_text(message or t('test.idle'))
         self.level = 0.0
+        self.glide()
         self.show_light('idle')
 
     def show_light(self, colour):
@@ -466,22 +472,45 @@ class SettingsWindow:
         lit_colour = {'green': palette['ok'], 'amber': (1.0, 0.71, 0.28), 'red': palette['rec'],
                       'idle': palette['accent']}[self.light]
         active = self.audio is not None
-        lit = math.ceil(self.level * METER_SEGMENTS - 0.15) if active else 0  # a hint of sound lights one
+        filled = self.shown_level * METER_SEGMENTS if active else 0.0
         hold = math.ceil(self.meter.peak * METER_SEGMENTS - 0.15) - 1 if active else -1
-        step = width / METER_SEGMENTS
+        step = (width + 2) / METER_SEGMENTS  # the last segment ends flush with the right edge
         for i in range(METER_SEGMENTS):
-            if i < lit or i == hold:
-                cr.set_source_rgba(*lit_colour, 1.0)
-            else:
-                cr.set_source_rgba(*palette['idle'], 0.35)
-            x, w, r = i * step, step - 3, 1.5
-            cr.new_sub_path()
-            cr.arc(x + w - r, r, r, -math.pi / 2, 0)
-            cr.arc(x + w - r, height - r, r, 0, math.pi / 2)
-            cr.arc(x + r, height - r, r, math.pi / 2, math.pi)
-            cr.arc(x + r, r, r, math.pi, 3 * math.pi / 2)
-            cr.close_path()
-            cr.fill()
+            # The segment the level is inside lights in proportion, so the edge glides instead of jumping.
+            share = 1.0 if i == hold else min(1.0, max(0.0, filled - i))
+            cr.set_source_rgba(*palette['idle'], 0.35)
+            x, w, r = i * step, step - 2, 1.0
+            self.segment(cr, x, w, height, r)
+            if share > 0:
+                cr.set_source_rgba(*lit_colour, share)
+                self.segment(cr, x, w, height, r)
+
+    @staticmethod
+    def segment(cr, x, w, height, r):
+        cr.new_sub_path()
+        cr.arc(x + w - r, r, r, -math.pi / 2, 0)
+        cr.arc(x + w - r, height - r, r, 0, math.pi / 2)
+        cr.arc(x + r, height - r, r, math.pi / 2, math.pi)
+        cr.arc(x + r, r, r, math.pi, 3 * math.pi / 2)
+        cr.close_path()
+        cr.fill()
+
+    def glide(self):
+        """Start gliding the drawn level towards self.level (no-op while it already glides)."""
+        if self.animating is None:
+            self.animating = self.bars.add_tick_callback(self.animate_bars)
+
+    def animate_bars(self, _widget, _clock):
+        """Each display frame: move the drawn level part of the way to the measured one (60-144 Hz instead
+        of the 40 Hz level frames). Stops at rest, so an idle window draws nothing."""
+        target = self.level if self.audio is not None else 0.0
+        if abs(target - self.shown_level) > 0.002:
+            self.shown_level += (target - self.shown_level) * METER_SMOOTH
+        else:
+            self.shown_level = target
+            self.animating = None
+        self.bars.queue_draw()
+        return GLib.SOURCE_CONTINUE if self.animating is not None else GLib.SOURCE_REMOVE
 
     def tick(self):
         if self.audio is None:
@@ -499,7 +528,7 @@ class SettingsWindow:
             self.level = self.meter.push(voice_db)
             self.peaks = (self.peaks + [(peak_db, voice_db)])[-60:]  # 1.5 s of 25 ms frames
         if shown:
-            self.bars.queue_draw()
+            self.glide()
             text, colour = verdict(max(p for p, _v in self.peaks), max(v for _p, v in self.peaks),
                                    self.meter.noise)
             if now - self.test_started > 0.6:
@@ -517,6 +546,9 @@ class SettingsWindow:
 
     def close(self, *_, show_main=True):
         self.stop_test()
+        if self.animating is not None:  # the window goes away: no frame callback may outlive it
+            self.bars.remove_tick_callback(self.animating)
+            self.animating = None
         for attr in ('timer', 'device_timer'):
             if getattr(self, attr):
                 GLib.source_remove(getattr(self, attr))

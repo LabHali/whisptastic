@@ -9,6 +9,30 @@ Versionsnummern nach [Semantic Versioning](https://semver.org/lang/de/): MAJOR.M
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-11-22
+
+### Fixed
+- Mit mehreren Bildschirmen öffnete Whisptastic unten links statt an der eingestellten Position. KWin meldet den
+  Bildschirm erst, wenn eine Fläche etwas zeigt; Whisptastic war bis zur Platzierung ganz unsichtbar (Deckkraft 0)
+  und wartete auf genau diese Meldung. Jetzt 1 % Deckkraft bis zur Platzierung (nicht sichtbar), und bei jeder
+  Bildschirm-Meldung wird neu platziert. Live geprüft auf drei Bildschirmen: alle vier Positionen in Standard und
+  Mini sowie der Wechsel über die Einstellungen.
+
+- Brach der Ton ab, während der Anzeigepuffer halb voll war, fror die
+  Pegelanzeige ein und die Stumm-Warnung kam nie. Jetzt fällt sie nach 0,3 s auf Stille. Mindestpuffer 75 ms statt
+  50 ms, damit ein verspäteter Timer-Takt die Anzeige nicht stocken lässt. Die Glätt-Animation endet sicher beim
+  Schließen der Einstellungen. Messgrundlage der 43 ms im Code dokumentiert.
+
+### Changed
+- Pegeltest: 36 schmale Segmente statt 10 breiter, Anzeige so breit wie die Felder. Die Kante gleitet mit jedem
+  Bildschirmbild (Teil-Segment leuchtet anteilig) statt in 25-ms-Schritten zu springen; ohne Bewegung wird nichts
+  gezeichnet.
+
+### Added
+- `MODELLE.md`: wie Modelle eingebunden werden, alle Katalogfelder, Schritt-für-Schritt-Anleitung, Messmethode und
+  Marktüberblick mit Quellen. Sagt offen, dass die App beim Start nur die Größe prüft und die SHA256 beim Laden durch
+  `install.sh` geprüft wird.
+
 ## [1.6.0] - 2026-11-22
 
 ### Added

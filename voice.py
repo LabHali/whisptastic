@@ -71,6 +71,11 @@ LAYER_EDGE = 8  # px the layer keeps from the left and right screen edges
 PLACE_RETRY_MS = 16  # first placement retries about once per frame ...
 PLACE_TRIES = 30  # ... for at most ~0.5 s, then the layer shows anyway
 DEFAULT_POSITION = 0.5  # horizontal centre of the layer as a share of the monitor width
+# Opacity until placed. Not 0: KWin reports the monitor (wl_surface.enter) only once a surface shows something,
+# and without a monitor Whisptastic cannot place itself; with several screens it then stayed bottom left.
+# 1 % is not visible; placing took 0.4-0.5 s from start in the live test. If no monitor is known after PLACE_TRIES,
+# the layer shows where it is, and the next enter-monitor event places it.
+HIDDEN_OPACITY = 0.01
 WAVE_BARS = 128  # 25 ms per point: the last ~3 s of speech
 WAVE_FRAME = 0.02  # s between redraws (~50 fps cap)
 WAVE_NOISE = -55.0  # dBFS start guess; measured rooms with a USB microphone: -50 (low gain) and -38 (high gain)
@@ -283,12 +288,12 @@ def clock(seconds):
 
 class FramePacer:
     """Plays 25 ms level frames out at their real rate. Audio arrives in bursts (about 43 ms unbuffered,
-    128 ms through stdio); releasing it evenly with a buffer of one burst plus one frame turns that into a
-    steady 40 frames per second instead of jumps, with no more delay than the bursts force."""
+    128 ms through stdio) and is polled by a timer; releasing it evenly with a buffer of the largest recent poll
+    plus one frame turns that into a steady 40 frames per second, with no more delay than bursts and polling force."""
     FRAME = 0.025
     PREBUFFER = 6  # most frames buffered: 150 ms, one 128 ms block plus margin
-    MIN_PREBUFFER = 2
-    BURSTS = 20  # the largest of the last 20 bursts sets the buffer
+    MIN_PREBUFFER = 3  # 75 ms: one late timer tick must not run the buffer dry
+    BURSTS = 20  # the largest of the last 20 polls (frames per add) sets the buffer
     MAX_QUEUE = 16  # more than 400 ms behind: drop the oldest frames and catch up
     SILENCE_AFTER = 0.3  # s without any audio: fall to silence instead of freezing
 
@@ -310,6 +315,8 @@ class FramePacer:
 
     def take(self, now):
         if not self.primed:
+            if self.queue and now - self.last_in > self.SILENCE_AFTER:
+                self.queue.clear()  # input stopped mid-buffer: drop the rest, the meter must fall, not freeze
             if len(self.queue) >= self.prebuffer():
                 self.primed, self.clock = True, now
             elif not self.queue and now - self.last_in > self.SILENCE_AFTER and now - self.clock >= self.FRAME:
@@ -743,7 +750,7 @@ class VoiceWindow:
         LayerShell.set_keyboard_mode(w, LayerShell.KeyboardMode.ON_DEMAND)
         self.layered = True
         # Invisible until placed, so it never flashes at the left edge before moving to its spot.
-        self.window.set_opacity(0)
+        self.window.set_opacity(HIDDEN_OPACITY)
         self.window.connect('map', self.mapped)
         self.measure_free_height()
 
@@ -781,7 +788,10 @@ class VoiceWindow:
     def mapped(self, *_):
         # Re-place in the same frame the size changes (studio/pill, preview), not one tick later.
         if not self.layout_hooked:
-            self.window.get_surface().connect('layout', lambda *_: self.keep_placed())
+            surface = self.window.get_surface()
+            surface.connect('layout', lambda *_: self.keep_placed())
+            # The monitor becomes known only now (see HIDDEN_OPACITY), or changes: place for that monitor.
+            surface.connect('enter-monitor', lambda *_: self.drag_offset is None and self.place())
             self.layout_hooked = True
         self.shown_at = None  # shown again (e.g. after the settings): keys need the grace period again
         self.place_tries = 0

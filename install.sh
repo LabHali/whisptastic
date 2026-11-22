@@ -122,7 +122,7 @@ fi
 
 step "2. Programmdateien in $TARGET"
 if [[ "$HERE" != "$TARGET" ]]; then
-  for f in backend.py i18n.py voice.py settings_window.py voice.css harness.mjs claude-editor whisptastic.svg whisptastic-mark.svg icons/whisptastic-mini-symbolic.svg icons/whisptastic-expand-symbolic.svg test_voice.py README.md install.sh models.json VERSION CHANGELOG.md; do
+  for f in backend.py i18n.py voice.py settings_window.py voice.css harness.mjs claude-editor whisptastic.svg whisptastic-mark.svg icons/whisptastic-mini-symbolic.svg icons/whisptastic-expand-symbolic.svg test_voice.py README.md MODELLE.md install.sh models.json VERSION CHANGELOG.md; do
     mode=600; [[ $f == claude-editor || $f == install.sh ]] && mode=700
     put "$mode" "$TARGET/$f" < "$HERE/$f"
   done

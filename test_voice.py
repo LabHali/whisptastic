@@ -1294,6 +1294,24 @@ class SettingsWindowTests(unittest.TestCase):
             self.s.view.set_selected(voice.VIEWS.index('pill'))
         save.assert_called_with(start_view='pill')
 
+    def test_level_meter_glides_and_stops_at_rest(self):
+        s = self.s
+        s.audio, s.level = Mock(), 0.5
+        s.glide()
+        self.assertIsNotNone(s.animating)
+        steps = [s.animate_bars(None, None) for _ in range(40)]
+        self.assertAlmostEqual(s.shown_level, 0.5)
+        self.assertIsNone(s.animating)  # no display frames once it has arrived
+        self.assertEqual(steps[-1], voice.GLib.SOURCE_REMOVE)
+        self.assertGreater(steps.index(voice.GLib.SOURCE_REMOVE), 3)  # several frames, not one jump
+        s.audio = None
+
+    def test_hidden_until_placed_is_not_fully_transparent(self):
+        """KWin reports the monitor only to a surface that shows something; at 0 the layer never got one and
+        stayed bottom left on a setup with several screens."""
+        self.assertGreater(voice.HIDDEN_OPACITY, 0)
+        self.assertLessEqual(voice.HIDDEN_OPACITY, 0.02)
+
     def test_position_row_only_where_whisptastic_places_itself(self):
         self.assertFalse(hasattr(self.s, 'placement_sub'))  # fallback window: the desktop places it
 
@@ -1377,8 +1395,8 @@ class LevelDisplayTests(unittest.TestCase):
         self.assertLessEqual(max((len(list(g)) for k, g in __import__('itertools').groupby(steady) if k == 0), default=0), 2)
 
     def test_pacer_buffers_only_what_the_bursts_need(self):
-        """Unbuffered pw-record delivers about every 43 ms (1-2 frames): playback starts after 3 frames
-        (75 ms) instead of the 150 ms that 128 ms blocks need."""
+        """Unbuffered pw-record delivers about every 43 ms (1-2 frames per poll): playback starts after 3
+        frames (75 ms) instead of the 150 ms that 128 ms blocks need."""
         pacer = voice.FramePacer()
         pacer.add([(-20.0, -26.0)] * 2, 1.0)
         self.assertEqual(pacer.take(1.0), [])
@@ -1399,6 +1417,14 @@ class LevelDisplayTests(unittest.TestCase):
             cmd = backend.recorder_command(Path('/tmp'), 'alsa_input.test')
         self.assertEqual(cmd[cmd.index('voice-capture') + 2], str(lib))
         self.assertIn('--ro-bind', cmd[cmd.index(str(lib)) - 1:cmd.index(str(lib))])
+
+    def test_pacer_does_not_freeze_when_audio_stops_mid_buffer(self):
+        pacer = voice.FramePacer()
+        pacer.add([(-20.0, -26.0)] * 5, 1.0)  # 5 frames ask for a 6-frame buffer, then nothing more arrives
+        self.assertEqual(pacer.take(1.0), [])
+        self.assertEqual(pacer.take(1.2), [])  # still waiting for the buffer
+        self.assertEqual(pacer.take(1.4), [(-100.0, -100.0)])  # falls silent instead of waiting forever
+        self.assertFalse(pacer.queue)
 
     def test_pacer_falls_silent_when_audio_stops(self):
         pacer = voice.FramePacer()

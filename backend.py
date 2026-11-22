@@ -558,8 +558,11 @@ def whisper_command(language, threads=4, model=None, gpu=None):
 # EOF on the control pipe is the only graceful stop. The sandbox has its own wall-clock
 # watchdog even if GTK is stuck and the audio graph is producing no samples.
 # pw-record writes stdout through stdio: 4096-byte blocks, one every 128 ms at 16 kHz (measured). With
-# coreutils' libstdbuf (what `stdbuf -o0` preloads) each PipeWire cycle is written at once, about every
-# 43 ms, so the level display follows the voice three times sooner. Without the library: 128 ms blocks.
+# coreutils' libstdbuf (what `stdbuf -o0` preloads) each PipeWire cycle is written at once, so the level display
+# follows the voice three times sooner. Measured 22.11.2026 (PipeWire 1.6.11, KDE laptop), timestamps of each read()
+# on the pipe: plain 4096 bytes every 128-130 ms; unbuffered 1310-1366 bytes every ~43 ms; through Audio.frames()
+# in this sandbox a median of 41 ms between new frames. --latency=20ms is only a request; the graph quantum wins.
+# Without the library: 128 ms blocks.
 STDBUF_LIB = Path('/usr/libexec/coreutils/libstdbuf.so')
 RECORD_CONTROL = r'''
 limit=$1; unbuffered=$2; shift 2

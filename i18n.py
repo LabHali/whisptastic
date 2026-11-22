@@ -111,7 +111,7 @@ STRINGS = {
     'error.stop_failed': {'en': 'The recording could not be stopped cleanly; nothing sent.', 'de': 'Aufnahme ließ sich nicht sauber beenden; nichts gesendet.'},
     'error.invalid_audio': {'en': 'No valid recording; nothing sent.', 'de': 'Keine gültige Aufnahme; nichts gesendet.'},
     'error.silent': {'en': 'The recording is silent; nothing sent.', 'de': 'Aufnahme ist stumm; nichts gesendet.'},
-    'error.timeout': {'en': 'Speech recognition timed out; nothing sent.', 'de': 'Zeitlimit für die Spracherkennung erreicht; nichts gesendet.'},
+    'error.timeout': {'en': 'Speech recognition timed out. Nothing sent.', 'de': 'Zeitlimit für die Spracherkennung erreicht. Nichts gesendet.'},
     'error.engine': {'en': 'Speech recognition or its offline sandbox failed; nothing sent.',
                      'de': 'Spracherkennung oder Offline-Sandbox fehlgeschlagen; nichts gesendet.'},
     'note.fallback': {'en': 'Chosen microphone not connected · using the system default',

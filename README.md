@@ -154,7 +154,11 @@ Bug reports, ideas and test reports are welcome as issues, in plain words. Code 
 
 ## License
 
-[PolyForm Shield 1.0.0](LICENSE), © 2026 LabHali. Whisptastic is an independent project, not affiliated with or endorsed by Anthropic, OpenAI or
+[PolyForm Shield 1.0.0](LICENSE), © 2026 LabHali. Free to use, also at work and for paid projects. You may change it and
+pass it on. You may not offer it, or anything built from it, as a product that competes with Whisptastic, paid or free.
+Whisptastic is source-available, not open source in the OSI sense.
+
+Whisptastic is an independent project, not affiliated with or endorsed by Anthropic, OpenAI or
 the makers of Pi, OMP or Herdr. Their names are only used to say what Whisptastic works with. See [LICENSE](LICENSE). whisper.cpp and the model weights are not bundled. `install.sh` downloads
 them from the original source. Their licenses and the attribution for NVIDIA Parakeet (CC BY 4.0) are in
 [THIRD_PARTY.md](THIRD_PARTY.md).

@@ -155,7 +155,12 @@ angenommen, siehe [CONTRIBUTING.md](CONTRIBUTING.md#deutsch). Sicherheitslücken
 
 ## Lizenz
 
-[PolyForm Shield 1.0.0](LICENSE), © 2026 LabHali. Whisptastic ist ein unabhängiges Projekt und nicht mit Anthropic, OpenAI oder den Machern von Pi,
+[PolyForm Shield 1.0.0](LICENSE), © 2026 LabHali. Frei nutzbar, auch im Job und in bezahlten Projekten. Du darfst es ändern
+und weitergeben. Du darfst es nicht als Produkt anbieten, das mit Whisptastic konkurriert, und auch nichts, was daraus
+gebaut ist, ob kostenlos oder gegen Geld. Whisptastic ist „source-available“ (Quelltext offen lesbar), keine Open-Source-Lizenz
+im Sinne der OSI.
+
+Whisptastic ist ein unabhängiges Projekt und nicht mit Anthropic, OpenAI oder den Machern von Pi,
 OMP oder Herdr verbunden oder von ihnen unterstützt. Ihre Namen stehen hier nur, um zu sagen, womit Whisptastic
 zusammenarbeitet. Siehe [LICENSE](LICENSE). whisper.cpp und die Modellgewichte sind nicht enthalten. `install.sh`
 lädt sie aus der Originalquelle. Ihre Lizenzen und die Namensnennung für NVIDIA Parakeet (CC BY 4.0) stehen in

@@ -21,7 +21,8 @@ Bluetooth addresses.
 Security issues go privately through **Security › Report a vulnerability**, never as a public issue. See
 [SECURITY.md](SECURITY.md).
 
-The code is licensed under [PolyForm Shield 1.0.0](LICENSE). You may fork it and change your own copy, but not offer it as a product that competes with Whisptastic.
+The code is licensed under [PolyForm Shield 1.0.0](LICENSE). You may fork it and change your own copy, but not offer it
+as a product that competes with Whisptastic.
 
 ## Deutsch
 
@@ -42,4 +43,5 @@ Pfade im Home-Ordner, Gerätenamen, Seriennummern, Bluetooth-Adressen.
 
 Sicherheitslücken nur privat über **Security › Report a vulnerability** melden, siehe [SECURITY.md](SECURITY.md).
 
-Der Code steht unter der [PolyForm Shield 1.0.0](LICENSE). Du darfst ihn forken und deine eigene Kopie ändern, sie aber nicht als Produkt anbieten, das mit Whisptastic konkurriert.
+Der Code steht unter der [PolyForm Shield 1.0.0](LICENSE). Du darfst ihn forken und deine eigene Kopie ändern, sie aber
+nicht als Produkt anbieten, das mit Whisptastic konkurriert.

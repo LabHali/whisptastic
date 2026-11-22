@@ -34,6 +34,8 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
   refused with a clear message.
 
 ### Changed
+- License terms of [PolyForm Shield 1.0.0](LICENSE) explained in README and CONTRIBUTING: free to use, also at
+  work, but not as a competing product.
 - `install.sh` checks that the whisper.cpp tag points to the expected commit before building it.
 - `install.sh --check` ends with exit status 1 while items are open.
 - `install.sh` removes partial model downloads of an interrupted run.

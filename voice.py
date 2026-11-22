@@ -62,7 +62,10 @@ LIMIT_WARNING = 60  # s before the total limit a warning appears
 MODES = {'pause': 'mode.pause', 'tap': 'mode.tap', 'hold': 'mode.hold'}  # i18n keys
 DEFAULT_MODE = 'pause'
 SPACE_HINT = {'tap': 'hint.tap', 'pause': 'hint.pause', 'hold': 'hint.hold'}  # i18n keys
-VIEWS = ('studio', 'pill')  # settings.json "start_view" picks the view on open; P toggles per session
+VIEWS = ('studio', 'pill')  # shown as Standard / Mini; settings.json "start_view" picks one, P toggles
+PLACEMENTS = ('top', 'bottom', 'last')  # settings.json "placement"; last = where it was dragged to
+DEFAULT_PLACEMENT = 'last'  # the behaviour before the setting existed
+DRAG_THRESHOLD = 4  # px; less is a click with a shaky hand and moves nothing
 LAYER_BOTTOM = 28  # px between the floating layer and the bottom screen edge
 LAYER_EDGE = 8  # px the layer keeps from the left and right screen edges
 PLACE_RETRY_MS = 16  # first placement retries about once per frame ...
@@ -153,8 +156,8 @@ def install_style(display):
         settings.bind_property('gtk-interface-color-scheme', provider, 'prefers-color-scheme',
                                GObject.BindingFlags.SYNC_CREATE)
     provider.load_from_path(str(Path(__file__).with_name('voice.css')))
-    # Own symbolic icons (whisptastic-*-symbolic.svg) live next to the code and are recoloured like theme icons.
-    Gtk.IconTheme.get_for_display(display).add_search_path(str(Path(__file__).parent))
+    # Own symbolic icons live in icons/ (only there, so no other file of the app can shadow a theme icon).
+    Gtk.IconTheme.get_for_display(display).add_search_path(str(Path(__file__).with_name('icons')))
     Gtk.StyleContext.add_provider_for_display(display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     STYLE.append(provider)
 
@@ -258,6 +261,18 @@ def layer_margin(center, span, width, edge=LAYER_EDGE):
         return max(0, (span - width) // 2)
     return int(round(min(max(center * span - width / 2, edge), span - width - edge)))
 
+
+
+def placed_margin(placement, position, lift, area, size):
+    """(left, bottom) margins for a placement: top/bottom centre with LAYER_BOTTOM to the screen edge,
+    last = the stored centre share and lift (bottom margin as share of the free height)."""
+    width, height = area
+    if placement == 'top':
+        return layer_margin(0.5, width, size[0]), clamp_margin(height - size[1] - LAYER_BOTTOM, height, size[1])
+    if placement == 'bottom':
+        return layer_margin(0.5, width, size[0]), clamp_margin(LAYER_BOTTOM, height, size[1])
+    bottom = LAYER_BOTTOM if lift is None else lift * height
+    return layer_margin(position, width, size[0]), clamp_margin(bottom, height, size[1])
 
 def clock(seconds):
     seconds = int(max(0, seconds))
@@ -483,6 +498,9 @@ class VoiceWindow:
         settings = load_settings()
         self.position = share(settings.get('position'), DEFAULT_POSITION)
         self.lift = share(settings.get('lift'), None)  # bottom margin as share of the free height
+        self.placement = settings.get('placement', DEFAULT_PLACEMENT)
+        if self.placement not in PLACEMENTS:
+            self.placement = DEFAULT_PLACEMENT
 
         self.shell = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=['voice-surface'])
         self.views = Gtk.Stack(hhomogeneous=False, vhomogeneous=False, interpolate_size=False)
@@ -588,14 +606,9 @@ class VoiceWindow:
         self.mic_chip = Gtk.MenuButton(child=chip, popover=self.mic_popover, focusable=False,
                                        valign=Gtk.Align.CENTER, css_classes=['voice-chip'])
         header.append(self.mic_chip)
-        # Labelled, not a bare chevron: next to the microphone menu an arrow read as a second drop-down.
-        compact = Gtk.Box(spacing=6)
-        compact.append(Gtk.Image(icon_name='whisptastic-pill-symbolic'))
-        self.compact_label = label(t('view.pill'), '')
-        compact.append(self.compact_label)
-        self.compact_button = Gtk.Button(child=compact, focusable=False, valign=Gtk.Align.CENTER,
-                                         css_classes=['voice-chip'])
-        self.compact_button.connect('clicked', lambda *_: self.toggle_view())
+        # Picture-in-picture, the usual mini-player symbol (Spotube, Cider). A bare chevron next to the
+        # microphone menu read as a second drop-down.
+        self.compact_button = icon_button('whisptastic-mini-symbolic', t('tip.compact'), self.toggle_view)
         header.append(self.compact_button)
         self.settings_button = icon_button('emblem-system-symbolic', t('tip.settings'), self.open_settings)
         header.append(self.settings_button)
@@ -697,7 +710,7 @@ class VoiceWindow:
         self.pill_done = icon_button('object-select-symbolic', t('tip.done'), self.click_done,
                                      'voice-round', 'voice-go')
         pill.append(self.pill_done)
-        self.studio_button = icon_button('whisptastic-studio-symbolic', t('tip.studio'), self.toggle_view,
+        self.studio_button = icon_button('whisptastic-expand-symbolic', t('tip.studio'), self.toggle_view,
                                          'voice-flat')
         pill.append(self.studio_button)
         return pill
@@ -802,9 +815,9 @@ class VoiceWindow:
             return False
         self.span = area
         self.placed_size = size
-        bottom = LAYER_BOTTOM if self.lift is None else self.lift * area[1]
-        self.set_margin((layer_margin(self.position, area[0], size[0]),
-                         clamp_margin(bottom, area[1], size[1])))
+        # Top needs the free height (panels excluded); until it is measured, bottom is the safe spot.
+        placement = 'bottom' if self.placement == 'top' and not self.free_height else self.placement
+        self.set_margin(placed_margin(placement, self.position, self.lift, area, size))
         return True
 
     def layer_size(self):
@@ -868,12 +881,17 @@ class VoiceWindow:
             clock.disconnect(handler)
             self.frame_hook = None
         self.set_grab_cursor('grab')
-        if self.margin is None or not self.span or self.margin == self.drag_start:
+        if (self.margin is None or not self.span or self.drag_start is None
+                or max(abs(a - b) for a, b in zip(self.margin, self.drag_start)) <= DRAG_THRESHOLD):
+            if self.drag_start is not None and self.margin != self.drag_start:
+                self.set_margin(self.drag_start)  # a click with a shaky hand: back to where it was
             return  # a plain click moves nothing and writes nothing
         width, _height = self.layer_size()
         self.position = round((self.margin[0] + width / 2) / self.span[0], 4)
         self.lift = round(self.margin[1] / self.span[1], 4)
-        save_settings(position=self.position, lift=self.lift)
+        # Dragging away from a fixed spot means "keep it where I put it": Oben/Unten become Letzte Position.
+        self.placement = 'last'
+        save_settings(position=self.position, lift=self.lift, placement=self.placement)
 
     def toggle_view(self, view=None):
         view = view or VIEWS[1 - VIEWS.index(self.view)]
@@ -934,7 +952,6 @@ class VoiceWindow:
         self.space_hint.set_text(t(SPACE_HINT[self.space_mode]))
         self.new_hint.set_text(t('key.new'))
         self.discard_hint.set_text(t('key.discard'))
-        self.compact_label.set_text(t('view.pill'))
         self.mode_selector.update_property([Gtk.AccessibleProperty.LABEL], [t('a11y.modes')])
         self.progress.update_property([Gtk.AccessibleProperty.LABEL], [t('a11y.progress')])
         for wave in (self.wave, self.pill_wave):

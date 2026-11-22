@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Whisptastic: switch to the mini view. Picture-in-picture, the usual mini-player symbol (symbolic). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <path fill="#000" fill-rule="evenodd" d="M3 2.5h10A2 2 0 0 1 15 4.5v7a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM3 4a.5.5 0 0 0-.5.5v7a.5.5 0 0 0 .5.5h10a.5.5 0 0 0 .5-.5v-7A.5.5 0 0 0 13 4z"/>
+  <rect fill="#000" x="7.5" y="7.5" width="4.5" height="3" rx="0.6"/>
+</svg>

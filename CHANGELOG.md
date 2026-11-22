@@ -9,6 +9,29 @@ Versionsnummern nach [Semantic Versioning](https://semver.org/lang/de/): MAJOR.M
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-11-22
+
+### Added
+- Einstellung **Position** (Bedienung): Oben Mitte, Unten Mitte oder Letzte Position. Gespeichert als
+  `placement`; fehlt der Wert oder ist er ungültig, gilt Letzte Position (das bisherige Verhalten).
+  Zieht man das Fenster bei Oben oder Unten weg, springt die Einstellung auf Letzte Position.
+  Vorbild: Handy („Overlay Position“) und die Idee „Custom position“ aus dessen Issue #2390.
+
+### Changed
+- Die kleine Ansicht heißt „Mini“ statt „Pille“, wie „Mini Recorder“ bei VoiceInk und „Mini Player“ bei
+  Spotube und Cider.
+- Umschalt-Knopf: Bild-im-Bild-Symbol ohne Text (wie Spotube/Cider), zurück mit Pfeilen nach außen.
+  Symbole liegen jetzt in `icons/` (`whisptastic-mini-symbolic.svg`, `whisptastic-expand-symbolic.svg`); nur dieser
+  Ordner ist Suchpfad für Symbole. `install.sh` entfernt die beiden Dateien aus 1.4.0.
+
+### Fixed
+- Ein Klick mit leichtem Verwackeln (bis 4 px) verschiebt nichts mehr und schaltet Oben/Unten nicht auf
+  Letzte Position.
+- Oben wartet auf die gemessene freie Höhe (ohne Leisten); bis dahin steht das Fenster unten statt halb über
+  der oberen Leiste.
+- Die Zeile Position erscheint nur, wenn Whisptastic sich selbst platziert (gtk4-layer-shell), sonst hätte sie
+  keine Wirkung.
+
 ## [1.4.0] - 2026-11-22
 
 ### Added

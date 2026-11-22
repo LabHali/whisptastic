@@ -264,6 +264,13 @@ class SettingsWindow:
         self.view.set_selected(voice.VIEWS.index(start if start in voice.VIEWS else voice.VIEWS[0]))
         self.view.connect('notify::selected', self.view_changed)
         row(rows, t('row.view'), t('sub.view'), self.view)
+        if layered:  # a normal window (no gtk4-layer-shell) is placed by the desktop, not by Whisptastic
+            self.placement = Gtk.DropDown.new_from_strings([t(f'pos.{key}') for key in voice.PLACEMENTS])
+            self.placement.set_size_request(DROPDOWN_WIDTH, -1)
+            self.placement.set_selected(voice.PLACEMENTS.index(main.placement))
+            self.placement.connect('notify::selected', self.placement_changed)
+            _line, self.placement_sub = row(rows, t('row.position'), t(f'sub.pos.{main.placement}'),
+                                            self.placement)
 
         # General
         rows = group(box, t('group.general'))
@@ -384,6 +391,13 @@ class SettingsWindow:
 
     def view_changed(self, *_):
         self.save(start_view=voice.VIEWS[self.view.get_selected()])
+
+    def placement_changed(self, *_):
+        """Applies when the main window shows again (it is hidden while the settings are open)."""
+        placement = voice.PLACEMENTS[self.placement.get_selected()]
+        self.main.placement = placement
+        self.placement_sub.set_text(t(f'sub.pos.{placement}'))
+        self.save(placement=placement)
 
     def language_changed(self, *_):
         """Switch the interface language at once: main window live, this window is rebuilt in place."""

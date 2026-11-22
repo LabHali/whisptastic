@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Whisptastic: back to the standard view. Two arrows pointing outwards (symbolic). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <path fill="#000" d="M9 1.5h5.5V7H13V3H9z"/>
+  <path fill="#000" d="M13.2 1.8l1 1-4.6 4.6-1-1z"/>
+  <path fill="#000" d="M7 14.5H1.5V9H3v4h4z"/>
+  <path fill="#000" d="M2.8 14.2l-1-1 4.6-4.6 1 1z"/>
+</svg>

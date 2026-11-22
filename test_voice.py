@@ -1118,9 +1118,9 @@ class UiTests(unittest.TestCase):
     def test_own_view_icons_exist_and_are_installed(self):
         here = Path(voice.__file__).parent
         install = (here / 'install.sh').read_text()
-        for name in ('whisptastic-pill-symbolic', 'whisptastic-studio-symbolic'):
-            self.assertTrue((here / f'{name}.svg').is_file())
-            self.assertIn(f'{name}.svg', install)
+        for name in ('whisptastic-mini-symbolic', 'whisptastic-expand-symbolic'):
+            self.assertTrue((here / 'icons' / f'{name}.svg').is_file())
+            self.assertIn(f'icons/{name}.svg', install)
             self.assertTrue(voice.Gtk.IconTheme.get_for_display(self.w.window.get_display()).has_icon(name))
 
     def test_warnings_leave_the_pill_once_per_kind(self):
@@ -1150,7 +1150,61 @@ class UiTests(unittest.TestCase):
             w.drag_begin(None, 0, 0)
             w.margin = (520, 300)
             w.drag_end()
-            save.assert_called_once_with(position=round(820 / 2560, 4), lift=round(300 / 1396, 4))
+            save.assert_called_once_with(position=round(820 / 2560, 4), lift=round(300 / 1396, 4),
+                                         placement='last')
+
+    def test_dragging_away_from_a_fixed_spot_switches_to_last_position(self):
+        w = self.w
+        w.placement, w.margin, w.span = 'top', (980, 900), (2560, 1396)
+        with patch('voice.save_settings') as save, patch.object(w, 'layer_size', return_value=(600, 400)):
+            w.drag_begin(None, 0, 0)
+            w.margin = (700, 600)
+            w.drag_end()
+        self.assertEqual(w.placement, 'last')
+        self.assertEqual(save.call_args.kwargs['placement'], 'last')
+
+    def test_shaky_click_keeps_a_fixed_spot(self):
+        w = self.w
+        w.placement, w.margin, w.span = 'bottom', (980, 28), (2560, 1396)
+        with patch('voice.save_settings') as save, patch.object(w, 'layer_size', return_value=(600, 400)), \
+                patch.object(voice, 'LayerShell', Mock()):
+            w.drag_begin(None, 0, 0)
+            w.margin = (982, 31)
+            w.drag_end()
+        save.assert_not_called()
+        self.assertEqual(w.placement, 'bottom')
+        self.assertEqual(w.margin, (980, 28))
+
+    def test_top_waits_for_the_measured_free_height(self):
+        w = self.w
+        w.layered, w.placement, w.free_height = True, 'top', None
+        with patch.object(w, 'area', return_value=(2560, 1440)), \
+                patch.object(w, 'layer_size', return_value=(600, 400)), patch.object(voice, 'LayerShell', Mock()):
+            w.place()
+            self.assertEqual(w.margin[1], voice.LAYER_BOTTOM)  # bottom until the panels are known
+            w.free_height = 1396
+            w.place()
+            self.assertEqual(w.margin[1], 1440 - 400 - voice.LAYER_BOTTOM)
+
+    def test_placements(self):
+        area, size = (2560, 1396), (600, 400)
+        centre = voice.layer_margin(0.5, 2560, 600)
+        self.assertEqual(voice.placed_margin('bottom', 0.1, 0.9, area, size), (centre, voice.LAYER_BOTTOM))
+        self.assertEqual(voice.placed_margin('top', 0.1, 0.9, area, size),
+                         (centre, 1396 - 400 - voice.LAYER_BOTTOM))  # same gap to the top edge
+        self.assertEqual(voice.placed_margin('last', 0.25, 0.5, area, size),
+                         (voice.layer_margin(0.25, 2560, 600), 698))
+        self.assertEqual(voice.placed_margin('last', 0.5, None, area, size), (centre, voice.LAYER_BOTTOM))
+
+    def test_placement_setting_is_validated(self):
+        for stored, expected in (({'placement': 'top'}, 'top'), ({'placement': 'left'}, 'last'),
+                                 ({'placement': 3}, 'last'), ({'placement': []}, 'last'), ({}, 'last')):
+            with patch('voice.load_settings', return_value=stored):
+                w = voice.VoiceWindow(SimpleNamespace(host='Pi', language='de'))
+            try:
+                self.assertEqual(w.placement, expected, stored)
+            finally:
+                w.window.destroy()
 
     def test_drag_moves_freely_in_both_directions_and_stays_on_screen(self):
         w = self.w
@@ -1238,6 +1292,21 @@ class SettingsWindowTests(unittest.TestCase):
         with patch('voice.save_settings') as save:
             self.s.view.set_selected(voice.VIEWS.index('pill'))
         save.assert_called_with(start_view='pill')
+
+    def test_position_row_only_where_whisptastic_places_itself(self):
+        self.assertFalse(hasattr(self.s, 'placement_sub'))  # fallback window: the desktop places it
+
+    def test_position_choice_is_saved_and_applied_to_the_main_window(self):
+        self.s.close(show_main=False)
+        self.w.layered = True
+        with patch('settings_window.audio_inventory', return_value=backend.AudioInventory()), \
+                patch('voice.load_settings', return_value={}):
+            self.s = self.sw.SettingsWindow(self.w)
+        with patch('voice.save_settings') as save:
+            self.s.placement.set_selected(voice.PLACEMENTS.index('top'))
+        save.assert_called_with(placement='top')
+        self.assertEqual(self.w.placement, 'top')
+        self.assertEqual(self.s.placement_sub.get_text(), 'Oben in der Bildschirmmitte')
 
     def card_texts(self):
         texts, stack = [], [self.s.info_card]

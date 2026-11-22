@@ -122,7 +122,7 @@ fi
 
 step "2. Programmdateien in $TARGET"
 if [[ "$HERE" != "$TARGET" ]]; then
-  for f in backend.py i18n.py voice.py settings_window.py voice.css harness.mjs claude-editor whisptastic.svg whisptastic-mark.svg whisptastic-pill-symbolic.svg whisptastic-studio-symbolic.svg test_voice.py README.md install.sh models.json VERSION CHANGELOG.md; do
+  for f in backend.py i18n.py voice.py settings_window.py voice.css harness.mjs claude-editor whisptastic.svg whisptastic-mark.svg icons/whisptastic-mini-symbolic.svg icons/whisptastic-expand-symbolic.svg test_voice.py README.md install.sh models.json VERSION CHANGELOG.md; do
     mode=600; [[ $f == claude-editor || $f == install.sh ]] && mode=700
     put "$mode" "$TARGET/$f" < "$HERE/$f"
   done
@@ -204,6 +204,11 @@ Terminal=false
 Categories=Utility;
 StartupWMClass=whisptastic
 EOF
+# Icons of 1.4.0 that moved to icons/ under new names.
+for old in "$TARGET/whisptastic-pill-symbolic.svg" "$TARGET/whisptastic-studio-symbolic.svg"; do
+  [[ -f $old && ! -L $old ]] || continue
+  if ((CHECK)); then todo "Altes Symbol $old (wird beim Installieren entfernt)"; else rm -f -- "$old"; ok "$old entfernt"; fi
+done
 # Entries of the earlier name VOX: removed only if they are exactly ours.
 for old in "$HOME/.local/share/applications/herdr-voice.desktop" "$HOME/.local/share/icons/hicolor/scalable/apps/vox.svg"; do
   [[ -f $old && ! -L $old ]] || continue

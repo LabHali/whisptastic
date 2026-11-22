@@ -84,9 +84,9 @@ Weicht eine Prüfsumme ab oder ist `models.json` fehlerhaft, bricht es ab und be
 
 **Ansicht:** Whisptastic schwebt als Ebene über dem Chat (KDE-Overlay-Ebene über `gtk4-layer-shell`), unten am Bildschirm, ohne Taskleisten-Eintrag. Der Chat dahinter bleibt sichtbar.
 
-- **Standard** (im Code `studio`): großer Timer, Live-Punkt (pulsiert, sobald Ton ankommt), Welle, Fußleiste mit Tasten und zwei runden Knöpfen wie in der Pille: Aufnahme (roter Punkt) bzw. Pause und **Fertig** (Haken).
-- **Pille**: kompakte Leiste mit Timer, Welle, Aufnahme/Pause und Fertig. Bei einem Fehler oder einer Warnung (stummes Mikrofon, Ersatzmikrofon, Restzeit, Rückfrage) wechselt Whisptastic von selbst in die Standardansicht.
-- Mit welcher Ansicht Whisptastic öffnet, steht in den Einstellungen unter **Bedienung › Ansicht beim Öffnen** (`start_view` in `settings.json`, Vorgabe Standard).
+- **Standard** (im Code `studio`): großer Timer, Live-Punkt (pulsiert, sobald Ton ankommt), Welle, Fußleiste mit Tasten und zwei runden Knöpfen wie in Mini: Aufnahme (roter Punkt) bzw. Pause und **Fertig** (Haken).
+- **Mini** (im Code `pill`): kompakte Leiste mit Timer, Welle, Aufnahme/Pause und Fertig. Bei einem Fehler oder einer Warnung (stummes Mikrofon, Ersatzmikrofon, Restzeit, Rückfrage) wechselt Whisptastic von selbst in die Standardansicht.
+- Einstellungen › **Bedienung**: **Ansicht beim Öffnen** (`start_view`: `studio`/`pill`, Vorgabe Standard) und **Position** (`placement`: `top` Oben Mitte, `bottom` Unten Mitte, `last` Letzte Position, Vorgabe). Wer das Fenster bei Oben oder Unten wegzieht, wechselt damit auf Letzte Position; die Stelle wird gemerkt und beim nächsten Öffnen benutzt.
 - **Verschieben**: auf eine freie Fläche klicken (die Hand schließt sich) und frei in alle Richtungen ziehen. Die Position wird gespeichert (`position`, `lift`) und auf den Bereich zwischen den Leisten begrenzt.
 - **Hell/Dunkel** folgt der Systemeinstellung, auch während Whisptastic offen ist.
 - Ohne `gtk4-layer-shell` öffnet sich ein normales Fenster mit derselben Oberfläche.
@@ -103,7 +103,7 @@ Weicht eine Prüfsumme ab oder ist `models.json` fehlerhaft, bricht es ab und be
 | **Enter** | startet freihändig bzw. beendet die Aufnahme und transkribiert |
 | **Rücktaste** | verwirft die Aufnahme, auch während der Transkription; ab 30 s Aufnahme zweimal drücken (innerhalb von 2,5 s) |
 | **M** | Leertastenmodus wechseln |
-| **P** / Knopf **Pille** oben rechts, in der Pille das Fenster-Symbol | Standard ↔ Pille |
+| **P** / Bild-im-Bild-Symbol oben rechts, in Mini die Pfeile nach außen | Standard ↔ Mini |
 | **S** / Zahnrad | Einstellungen (nur bei ausgeschaltetem Mikrofon; die Ebene tritt solange zur Seite) |
 | Mikrofon-Chip | Menü mit allen Mikrofonen, Haken am gewählten; unten „Pegeltest und Einstellungen …“. Wechsel nur zwischen Aufnahmen |
 | **Esc** / × | schließen und verwerfen |
@@ -276,7 +276,7 @@ Von Hand geprüft am 21.11.2026: beide Fenster (Screenshots), Mikrofontest ohne 
 | Datei | Aufgabe |
 |---|---|
 | `i18n.py` | alle sichtbaren Texte auf Englisch und Deutsch, Sprachwahl |
-| `voice.py` | Overlay-Ebene (Standard/Pille), Tasten-Zustandsautomat, Pegelanzeige (`LevelMeter`) |
+| `voice.py` | Overlay-Ebene (Standard/Mini, Position), Tasten-Zustandsautomat, Pegelanzeige (`LevelMeter`) |
 | `settings_window.py` | Einstellungsfenster, Mikrofontest |
 | `backend.py` | Aufnahme, Sandboxen, Geräteliste, Modellwahl, Grafikkarte |
 | `voice.css`, `whisptastic.svg`, `whisptastic-mark.svg` | Design (Hell/Dunkel), App-Icon, Zeichen |

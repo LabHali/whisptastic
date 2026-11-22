@@ -183,7 +183,7 @@ class BackendTests(unittest.TestCase):
             options = {'model': 'ggml-small.bin', 'threads': 4, 'gpu': True}
             gpu = (Path('/dev/dri/renderD128'), Path('/sys/devices/x'))
             with patch('backend.spawn', side_effect=fake_spawn), patch('backend.gpu_device', return_value=gpu), \
-                    patch('backend.kill'):
+                    patch('backend.kill'), patch('backend.model_ready', return_value=True):
                 audio.transcribe('de', options)
                 self.assertIsNone(audio.transcript())  # GPU run failed -> CPU retry started
                 audio.out.write(b'Hallo Welt')
@@ -253,7 +253,7 @@ class BackendTests(unittest.TestCase):
         self.assertIsNone(backend.pick_gpu(candidates[2:3]))
 
     def test_gpu_falls_back_to_cpu_when_missing(self):
-        with patch('backend.gpu_device', return_value=None):
+        with patch('backend.gpu_device', return_value=None), patch('backend.model_ready', return_value=True):
             cmd = backend.transcriber_command('de', {'model': 'ggml-small.bin', 'threads': 4, 'gpu': True})
         self.assertIn('-ng', cmd)
         self.assertNotIn('--dev-bind', cmd)

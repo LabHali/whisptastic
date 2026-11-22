@@ -1,5 +1,5 @@
 {
-  "_comment": "Whisptastic model catalog. Single source for backend.py, settings_window.py and install.sh. Only files listed here can be selected, and install.sh only installs them after the SHA256 matches (values from the Hugging Face LFS metadata). wer = word error rate measured with one speaker's German/English dictation (21.11.2026); null = not measured, the UI says so. speed = i18n key.",
+  "_comment": "Whisptastic model catalog. Single source for backend.py, settings_window.py and install.sh. Only files listed here can be selected, and install.sh only installs them after the SHA256 matches (values from the Hugging Face LFS metadata). wer = word error rate measured with one speaker's German/English dictation (21.11.2026, see MODELLE.md); null = not measured, the UI says so. speed = i18n key.",
   "models": [
     {
       "file": "ggml-parakeet-tdt-0.6b-v3-q4_k.bin",

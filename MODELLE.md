@@ -1,5 +1,7 @@
 # Erkennungsmodelle in Whisptastic
 
+[English](MODELS.md) · **Deutsch**
+
 Diese Datei erklärt, welche Modelle Whisptastic nutzt, warum neue Modelle nicht von selbst auftauchen und wie man
 eines Schritt für Schritt aufnimmt. Am Ende steht ein Marktüberblick (Stand 22.11.2026).
 

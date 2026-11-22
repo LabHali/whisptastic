@@ -1,56 +1,85 @@
-# Whisptastic – lokales Diktat für HerdR
+# Whisptastic – local dictation for HerdR
 
-Whisptastic (bis 21.11.2026 „VOX“) ist ein Diktat-Overlay für Pi, OMP und Claude Code in HerdR (Fedora, KDE Plasma, Wayland). Du sprichst, Whisptastic erkennt den Text auf deinem eigenen Rechner und legt ihn als **bearbeitbaren Entwurf** in den Chat.
+**English** · [Deutsch](README.de.md)
 
-Zusagen, die der Code einhält und die Tests prüfen:
+[![Tests](https://github.com/LabHali/whisptastic/actions/workflows/tests.yml/badge.svg)](https://github.com/LabHali/whisptastic/actions/workflows/tests.yml)
 
-- **Audio bleibt lokal.** Aufnahme und Erkennung laufen in abgeschotteten Umgebungen ohne Netzwerk. Audio existiert nur als namenlose Datei im Arbeitsspeicher.
-- **Nie automatisch senden.** Whisptastic fügt nur einen Entwurf ein. Abschicken kann nur dein eigenes Enter im Chat.
-- **Mikrofon nur auf ausdrückliche Aktion.** Es läuft nur nach Space/Enter in Whisptastic oder nach „Test“ in den Einstellungen.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/studio-en-light.png">
+    <img alt="Whisptastic while recording: timer, waveform, record and done buttons" src="docs/screenshots/studio-en-dark.png" width="480">
+  </picture>
+</p>
 
-Stand: 22.11.2026 · whisper.cpp v1.9.5 · Standardmodell Parakeet TDT 0.6B v3 (q4_k) auf der Grafikkarte.
+Whisptastic is a dictation overlay for Pi, OMP and Claude Code in HerdR (Fedora, KDE Plasma, Wayland). You speak,
+Whisptastic recognises the text **on your own computer** and puts it into the chat as an **editable draft**.
+
+Promises the code keeps and the tests check:
+
+- **Audio stays local.** Recording and recognition run in sandboxes without network access. Audio only exists as a
+  nameless file in memory.
+- **Never sends on its own.** Whisptastic only inserts a draft. Only your own Enter in the chat sends it.
+- **Microphone only on explicit action.** It runs only after Space/Enter in Whisptastic or after "Test" in the settings.
+
+Why local: your voice is biometric data and says more about you than the text. Whisptastic keeps the recording on your
+machine. What you then send to a chat service is the text you have read and chosen to send, and it works the same with
+harnesses that run local language models.
+
+As of 22 Nov 2026 · whisper.cpp v1.9.5 · default model Parakeet TDT 0.6B v3 (q4_k) on the graphics card.
 
 ---
 
-## 1. Auf einem neuen Gerät einrichten
+## 1. Set up on a new machine
 
-Voraussetzungen: Fedora mit KDE Plasma (Wayland), PipeWire. Grafikkarte optional, unterstützt ist **AMD** (Mesa RADV). Ohne AMD-Grafikkarte rechnet Whisptastic auf dem Prozessor.
+Requirements: Fedora with KDE Plasma (Wayland), PipeWire. Graphics card optional; supported is **AMD** (Mesa RADV).
+Without an AMD card Whisptastic runs on the processor.
 
-**Schritt 1 – Dateien übertragen.** Den Ordner `~/.local/share/herdr-voice/` vollständig auf das neue Gerät kopieren, z. B. per USB-Stick. Ziel ist derselbe Pfad oder ein beliebiger Ordner. Ohne `__pycache__`, keine Diktate, Zugangsdaten oder Sitzungsverläufe. **Modelle nicht kopieren**, das Installationsskript lädt sie neu und prüft sie.
+**Step 1 – Download.**
 
-**Schritt 2 – Pakete installieren** (einmalig, braucht `sudo`):
+```sh
+git clone https://github.com/LabHali/whisptastic.git
+```
+
+Do not copy models from another machine; the install script downloads and verifies them.
+
+**Step 2 – Install packages** (once, needs `sudo`):
 
 ```sh
 sudo dnf install python3-gobject gtk4 gtk4-layer-shell bubblewrap pipewire-utils util-linux curl git cmake gcc-c++
-# für die Grafikkarte (empfohlen bei AMD):
+# for the graphics card (recommended with AMD):
 sudo dnf install vulkan-headers vulkan-loader-devel glslc spirv-headers-devel mesa-vulkan-drivers
-# nur für die Integrationstests:
+# only for the integration tests:
 sudo dnf install espeak-ng ffmpeg
 ```
 
-**Schritt 3 – Prüfen und installieren:**
+**Step 3 – Check and install:**
 
 ```sh
-cd <übertragener Ordner>
-./install.sh --check   # zeigt nur, was fehlt; ändert nichts
-./install.sh           # richtet alles ein; erneutes Ausführen ist gefahrlos
+cd whisptastic
+./install.sh --check   # only shows what is missing; changes nothing
+./install.sh           # sets everything up; running it again is safe
 ```
 
-Das Skript macht Folgendes:
+The script:
 
-- prüft die Pakete;
-- kopiert die Programmdateien nach `~/.local/share/herdr-voice/`;
-- lädt whisper.cpp **v1.9.5** nach `~/.local/src/whisper.cpp` und baut es für den Prozessor (`build/`) und, wenn möglich, für die Grafikkarte (`build-vulkan/`);
-- lädt das Standardmodell (Parakeet q4_k) und mit `--model <id>` weitere Modelle aus `models.json` in einen leeren Ordner im Modellverzeichnis, prüft **Größe und SHA256-Prüfsumme** und verschiebt es erst danach schreibgeschützt (`444`) an seinen Platz;
-- installiert Starter, Icon und Startmenü-Eintrag mit den Pfaden dieses Geräts;
-- legt die Pi/OMP-Erweiterungen an, falls Pi bzw. OMP installiert sind;
-- startet die Tests.
+- checks the packages;
+- copies the program files to `~/.local/share/herdr-voice/`;
+- fetches whisper.cpp **v1.9.5** into `~/.local/src/whisper.cpp` and builds it for the processor (`build/`) and, if
+  possible, for the graphics card (`build-vulkan/`);
+- downloads the default model (Parakeet q4_k), and with `--model <id>` further models from `models.json`, into an empty
+  folder, checks **size and SHA256** and only then moves it read-only (`444`) into place;
+- installs launcher, icon and menu entry with this machine's paths;
+- creates the Pi/OMP extensions if Pi or OMP are installed;
+- runs the tests.
 
-Weicht eine Prüfsumme ab oder ist `models.json` fehlerhaft, bricht es ab und benutzt nichts davon. Die App selbst prüft bei jedem Start die Größe gegen den Katalog (kostet nichts, fängt halbe Kopien und gleichnamige Dateien aus anderen Download-Skripten ab); die SHA256 prüft `install.sh` bzw. `./install.sh --check`.
+If a checksum differs or `models.json` is broken, it stops and uses none of it. The app itself checks the size against
+the catalog on every start (free, catches partial copies); the SHA256 is checked by `install.sh` and
+`./install.sh --check`.
 
-**Schritt 4 – Zwei Einträge von Hand ergänzen.** Das Skript überschreibt bestehende Konfigurationen bewusst nicht und meldet sie als `TODO`.
+**Step 4 – Add two entries by hand.** The script deliberately does not overwrite existing configuration and reports
+these as `TODO`.
 
-- `~/.claude/keybindings.json`: im Kontext `Chat` ergänzen bzw. die Datei so anlegen:
+- `~/.claude/keybindings.json`, in the `Chat` context:
   ```json
   {
     "$schema": "https://json.schemastore.org/claude-code-keybindings.json",
@@ -61,187 +90,254 @@ Weicht eine Prüfsumme ab oder ist `models.json` fehlerhaft, bricht es ab und be
     ]
   }
   ```
-- WezTerm (`~/.config/wezterm/wezterm.lua`), in die `keys`-Liste. Die Zeile sendet nur eine Tastensequenz, kein Enter:
+- WezTerm (`~/.config/wezterm/wezterm.lua`), in the `keys` list. The line only sends a key sequence, no Enter:
   ```lua
   { key = 'v', mods = 'CTRL|ALT', action = act.SendString '\x1b[118;7u' },
   ```
 
-**Schritt 5 – Neu laden.** In Pi `/reload` eingeben, OMP neu starten, Claude künftig mit `claude-voice` starten. Danach zeigt `./install.sh --check` „Whisptastic ist vollständig eingerichtet“.
+**Step 5 – Reload.** In Pi type `/reload`, restart OMP, start Claude with `claude-voice` from now on. Afterwards
+`./install.sh --check` reports that Whisptastic is fully set up.
 
-**Schritt 6 – Kurz testen.** Whisptastic öffnen (siehe unten), **S** drücken, „Test“ wählen und sprechen. Der Pegelbalken muss grün werden.
-
----
-
-## 2. Bedienung
-
-**Öffnen:**
-
-| Wo | Wie |
-|---|---|
-| Pi / OMP | im freien Chat **Strg+Alt+V**, oder `/voice` (Pi) bzw. `/voice-local` (OMP) |
-| Claude Code | Claude mit `claude-voice` starten (Argumente wie `--resume` werden durchgereicht), dann **Strg+Alt+V**; Ausweichtaste **Strg+G** |
-| Ohne Harness | Startmenü › **Whisptastic**. Der Text erscheint in einer Vorschau und wird nur über den Kopierknopf in die Zwischenablage übernommen |
-
-**Ansicht:** Whisptastic schwebt als Ebene über dem Chat (KDE-Overlay-Ebene über `gtk4-layer-shell`), unten am Bildschirm, ohne Taskleisten-Eintrag. Der Chat dahinter bleibt sichtbar.
-
-- **Standard** (im Code `studio`): großer Timer, Live-Punkt (pulsiert, sobald Ton ankommt), Welle, Fußleiste mit Tasten und zwei runden Knöpfen wie in Mini: Aufnahme (roter Punkt) bzw. Pause und **Fertig** (Haken).
-- **Mini** (im Code `pill`): kompakte Leiste mit Timer, Welle, Aufnahme/Pause und Fertig. Bei einem Fehler oder einer Warnung (stummes Mikrofon, Ersatzmikrofon, Restzeit, Rückfrage) wechselt Whisptastic von selbst in die Standardansicht.
-- Einstellungen › **Bedienung**: **Ansicht beim Öffnen** (`start_view`: `studio`/`pill`, Vorgabe Standard) und **Position** (`placement`: `top` Oben Mitte, `center` Bildschirmmitte, `bottom` Unten Mitte, `last` Letzte Position, Vorgabe). Wer das Fenster bei Oben oder Unten wegzieht, wechselt damit auf Letzte Position; die Stelle wird gemerkt und beim nächsten Öffnen benutzt.
-- **Verschieben**: auf eine freie Fläche klicken (die Hand schließt sich) und frei in alle Richtungen ziehen. Die Position wird gespeichert (`position`, `lift`) und auf den Bereich zwischen den Leisten begrenzt.
-- **Hell/Dunkel** folgt der Systemeinstellung, auch während Whisptastic offen ist.
-- Ohne `gtk4-layer-shell` öffnet sich ein normales Fenster mit derselben Oberfläche.
-- **Claude bleibt sichtbar** (gemessen am 22.11.2026 mit Claude Code 2.1.328):
-  - **Klassischer Modus** (Standard, ohne `"tui": "fullscreen"`), jedes Terminal: Für den externen Editor schaltet Claude auf einen leeren Zweitbildschirm, das Gespräch bleibt im Hauptbildschirm. `claude-editor` schaltet während des Diktats dorthin zurück (`ESC[?1049l`) und vor der Rückgabe wieder um. Nichts davon erreicht Claudes Eingabe.
-  - **Vollbild-Modus** (`"tui": "fullscreen"`): Claude löscht seinen Bildschirm vor dem Editor selbst (`ESC[2J`). Ohne Hilfe bleibt das Terminal deshalb leer, solange Whisptastic offen ist.
-  - **Mit Herdr** (beide Modi): `./install.sh --herdr` legt Strg+Alt+V auf `claude-editor --overlay` (mit Sicherung der Config). Whisptastic öffnet sich, ohne Claude anzufassen. Erst wenn der Text fertig ist, geht **nur Strg+G** an genau dieses Pane, und Claudes Editor-Aufruf übernimmt den Text sofort als Entwurf. Der Text liegt dazwischen in `$XDG_RUNTIME_DIR/whisptastic-pending/` (0700/0600, atomar geschrieben, nur 15 s nach dem eigenen Strg+G angenommen). Kein Text und kein Enter gehen ans Terminal. In Pi, OMP oder einer Shell wird Strg+Alt+V unverändert weitergereicht.
-
-**Tasten in Whisptastic:**
-
-| Taste | Wirkung |
-|---|---|
-| **Space** | je nach Modus (siehe unten); startet schon beim Drücken |
-| **Enter** | startet freihändig bzw. beendet die Aufnahme und transkribiert |
-| **Rücktaste** | verwirft die Aufnahme, auch während der Transkription; ab 30 s Aufnahme zweimal drücken (innerhalb von 2,5 s) |
-| **M** | Leertastenmodus wechseln |
-| **P** / Bild-im-Bild-Symbol oben rechts, in Mini die Pfeile nach außen | Standard ↔ Mini |
-| **S** / Zahnrad | Einstellungen (nur bei ausgeschaltetem Mikrofon; die Ebene tritt solange zur Seite) |
-| Mikrofon-Chip | Menü mit allen Mikrofonen, Haken am gewählten; unten „Pegeltest und Einstellungen …“. Wechsel nur zwischen Aufnahmen |
-| **Esc** / × | schließen und verwerfen |
-
-**Leertastenmodi** (oben im Fenster, gespeichert; benannt nach dem, was Space tut):
-
-- **Space pausiert** / *Space pauses* (Standard): Space startet, Space pausiert, Space nimmt weiter auf, erst Enter transkribiert.
-- **Space beendet** / *Space finishes*: Space startet, zweites Space beendet und transkribiert.
-- **Space halten** / *Hold Space*: Space gedrückt halten zum Sprechen, Loslassen pausiert, Enter transkribiert.
-
-**Sprache der Oberfläche:** Einstellungen › Allgemein › Sprache: *Automatisch* (folgt der Systemsprache), *English* oder *Deutsch*. Wirkt sofort, auch auf Fehlermeldungen und die Hinweise in Pi/OMP. Gespeichert als `ui_language`.
-
-**Verhalten im Alltag:**
-
-- Der Live-Punkt pulsiert erst, wenn wirklich Ton ankommt (der Recorder braucht ca. 0,2 s). Ab dann sprechen.
-- In den ersten 0,4 s nach dem Öffnen des Fensters werden Tasten ignoriert, damit ein noch ins Terminal getipptes Leerzeichen kein Mikrofon startet.
-- **Fensterwechsel**: Aufnahme (Pausieren/Tippen) und Transkription laufen im Hintergrund weiter, der Entwurf kommt trotzdem an. Der Live-Punkt bleibt dabei sichtbar über dem Chat (im Ersatzfenster zusätzlich der Titel „● Whisptastic – Aufnahme“). Im Modus **Halten** pausiert ein Fensterwechsel sofort, denn Loslassen heißt „aus“.
-- Die Uhr zeigt die Gesamtlänge. Höchstens **15 Minuten** pro Diktat: 1 Minute vorher kommt ein Hinweis, bei 15 Minuten pausiert Whisptastic, und Enter transkribiert. Pausierte Aufnahmen laufen nicht ab.
-- Fällt ein Abschnitt aus (Gerät getrennt, kein Signal mehr), geht **nur dieser Abschnitt** verloren. Die bisherigen bleiben und lassen sich transkribieren.
-- Kommt 2 s lang kaum Signal (unter −72 dBFS): „Kaum Signal · Mikrofon stummgeschaltet oder Gain auf null?“.
-- Der Entwurf wird an vorhandenen Text im Eingabefeld angehängt (mit Leerzeile dazwischen), beliebig oft.
-- Erkannte Startzeichen `/`, `!` oder `#` bekommen „Diktat: “ vorangestellt. So wird gesprochener Text nie als Befehl ausgeführt.
+**Step 6 – Quick test.** Open Whisptastic (see below), press **S**, choose "Test" and speak. The level bar must turn green.
 
 ---
 
-## 3. Einstellungen
+## 2. Usage
 
-Öffnen mit **S** oder dem Zahnrad. Änderungen gelten sofort und werden in `~/.config/herdr-voice/settings.json` gespeichert (Rechte `600`). Ungültige Werte ignoriert Whisptastic, dann gilt der Standard.
+**Open:**
 
-| Feld | Werte | Standard |
+| Where | How |
+|---|---|
+| Pi / OMP | in an idle chat **Ctrl+Alt+V**, or `/voice` (Pi) / `/voice-local` (OMP) |
+| Claude Code | start Claude with `claude-voice` (arguments such as `--resume` are passed on), then **Ctrl+Alt+V**; fallback **Ctrl+G** |
+| Without a harness | application menu › **Whisptastic**. The text appears in a preview and only goes to the clipboard via the copy button |
+
+**View:** Whisptastic floats as a layer above the chat (KDE overlay layer via `gtk4-layer-shell`), without a taskbar
+entry. The chat behind it stays visible.
+
+- **Standard** (`studio` in the code): large timer, live dot (pulses once sound arrives), waveform, footer with keys and
+  two round buttons: record (red dot) or pause, and **Done** (check mark).
+- **Mini** (`pill` in the code): compact bar with timer, waveform, record/pause and done.
+
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/mini-en-light.png">
+    <img alt="Whisptastic mini view" src="docs/screenshots/mini-en-dark.png" width="460">
+  </picture>
+
+  On an error or a warning (silent microphone, fallback microphone, time left, confirmation) Whisptastic switches to the
+  standard view by itself.
+- Settings › **Controls**: **View on open** (`start_view`: `studio`/`pill`, default Standard) and **Position**
+  (`placement`: `top` top centre, `center` screen centre, `bottom` bottom centre, `last` last position, default).
+  Dragging the window away from top or bottom switches to last position; the spot is remembered for the next start.
+- **Move**: click a free area (the hand closes) and drag in any direction. The position is saved (`position`, `lift`)
+  and kept within the area between the panels.
+- **Light/dark** follows the system setting, also while Whisptastic is open.
+- Without `gtk4-layer-shell` a normal window with the same interface opens.
+- **Claude stays visible** (measured on 22 Nov 2026 with Claude Code 2.1.328):
+  - **Classic mode** (default, without `"tui": "fullscreen"`), any terminal: for the external editor Claude switches to
+    an empty alternate screen; `claude-editor` switches back to the conversation during dictation (`ESC[?1049l`) and
+    returns before handing over. None of this reaches Claude's input.
+  - **Fullscreen mode** (`"tui": "fullscreen"`): Claude clears its screen before the editor (`ESC[2J`), so without help
+    the terminal stays empty while Whisptastic is open.
+  - **With Herdr** (both modes): `./install.sh --herdr` maps Ctrl+Alt+V to `claude-editor --overlay` (with a backup of
+    the config). Whisptastic opens without touching Claude. Only when the text is ready, **just Ctrl+G** goes to exactly
+    that pane, and Claude's editor call takes the text as a draft. In between the text sits in
+    `$XDG_RUNTIME_DIR/whisptastic-pending/` (0700/0600, written atomically, accepted only within 15 s of the own
+    Ctrl+G). No text and no Enter go to the terminal. In Pi, OMP or a shell, Ctrl+Alt+V is passed through unchanged.
+
+**Keys in Whisptastic:**
+
+| Key | Effect |
+|---|---|
+| **Space** | depends on the mode (see below); starts on key-down |
+| **Enter** | starts hands-free or finishes the recording and transcribes |
+| **Backspace** | discards the recording, also during transcription; from 30 s of audio press twice (within 2.5 s) |
+| **M** | switch the Space mode |
+| **P** / picture-in-picture icon top right, in Mini the outward arrows | Standard ↔ Mini |
+| **S** / gear | settings (only with the microphone off; the layer steps aside meanwhile) |
+| Microphone chip | menu with all microphones, check mark on the chosen one; "Level test and settings …" at the bottom. Switching only between recordings |
+| **Esc** / × | close and discard |
+
+**Space modes** (top of the window, saved; named after what Space does):
+
+- **Space pauses** (default): Space starts, Space pauses, Space continues, only Enter transcribes.
+- **Space finishes**: Space starts, a second Space finishes and transcribes.
+- **Hold Space**: hold Space to speak, release pauses, Enter transcribes.
+
+**Interface language:** Settings › General › Language: *Automatic* (follows the system), *English* or *Deutsch*. Applies
+at once, also to error messages and the hints in Pi/OMP. Saved as `ui_language`.
+
+**Everyday behaviour:**
+
+- The live dot only pulses once sound really arrives (the recorder needs about 0.2 s). Speak from then on.
+- In the first 0.4 s after the window opens, keys are ignored, so a space still being typed into the terminal does not
+  start the microphone.
+- **Switching windows**: recording (pause/finish modes) and transcription continue in the background and the draft
+  still arrives. The live dot stays visible above the chat. In **Hold** mode switching windows pauses at once, because
+  releasing means "off".
+- The clock shows the total length. At most **15 minutes** per dictation: a hint 1 minute before, at 15 minutes
+  Whisptastic pauses and Enter transcribes. Paused recordings do not expire.
+- If a segment fails (device disconnected, signal lost), **only that segment** is lost. Earlier ones remain.
+- After 2 s of almost no signal (below −72 dBFS): "Hardly any signal · microphone muted or gain at zero?".
+- The draft is appended to existing text in the input (with a blank line in between), as often as you like.
+- Text recognised as starting with `/`, `!` or `#` gets "Dictation: " in front, so spoken text is never run as a command.
+
+---
+
+## 3. Settings
+
+Open with **S** or the gear. Changes apply at once and are saved in `~/.config/herdr-voice/settings.json` (mode `600`).
+Invalid values are ignored and the default applies.
+
+| Field | Values | Default |
 |---|---|---|
-| `microphone` | `"auto"` oder ein PipeWire-Knotenname | `"auto"` = Systemstandard aus den KDE-Toneinstellungen |
-| `model` | Dateiname aus der festen Liste (siehe Abschnitt 5) | `ggml-parakeet-tdt-0.6b-v3-q4_k.bin` |
-| `gpu` | `true` / `false` | `true` (ohne passende Grafikkarte automatisch Prozessor) |
-| `threads` | 1–64 (begrenzt auf die Kernzahl) | 4; wirkt nur ohne Grafikkarte |
+| `microphone` | `"auto"` or a PipeWire node name | `"auto"` = system default from the KDE sound settings |
+| `model` | file name from the fixed catalog (see section 5) | `ggml-parakeet-tdt-0.6b-v3-q4_k.bin` |
+| `gpu` | `true` / `false` | `true` (falls back to the processor without a suitable card) |
+| `threads` | 1–64 (limited to the core count) | 4; only used without the graphics card |
 | `space_mode` | `"pause"`, `"tap"`, `"hold"` | `"pause"` |
-| `position` | 0–1, waagerechte Mitte der Ebene als Anteil der Bildschirmbreite | `0.5` |
+| `position` | 0–1, horizontal centre of the layer as a share of the screen width | `0.5` |
+| `lift` | 0–1, bottom margin as a share of the free height | 28 px above the panel |
 | `ui_language` | `"auto"`, `"en"`, `"de"` | `"auto"` |
-| `lift` | 0–1, Abstand der Unterkante vom unteren Rand als Anteil der freien Höhe | 28 px über der Leiste |
+| `start_view` | `"studio"` (Standard), `"pill"` (Mini) | `"studio"` |
+| `placement` | `"top"`, `"center"`, `"bottom"`, `"last"` | `"last"` (where the window was last dragged to) |
 
-Das Einstellungsfenster ist wie die Systemeinstellungen gegliedert (Eingabe, Erkennung, Bedienung) und bietet:
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/settings-en-light.png">
+    <img alt="Whisptastic settings window" src="docs/screenshots/settings-en-dark.png" width="460">
+  </picture>
+</p>
 
-- einen **Mikrofontest** als Pegelbalken in Ampelfarben: grün = gut, gelb = zu leise, rot = kein Signal oder übersteuert ab −0,5 dBFS. Er endet nach 30 s oder beim Schließen, nichts wird gespeichert;
-- die Modellwahl mit **i**-Knopf, der jedes Modell kurz beschreibt;
-- den Schalter für die Grafikkarte; die Zahl der Prozessorkerne erscheint nur, wenn die Grafikkarte aus ist.
+The settings window is organised like the system settings (Input, Recognition, Controls, General) and offers:
 
----
-
-## 4. Mikrofone und Bluetooth
-
-- Whisptastic liest die Geräteliste bei jedem Start frisch aus PipeWire, im Einstellungsfenster alle 2 s. Gelesen werden nur Metadaten (`pw-dump`), kein Ton. Neue Geräte erscheinen ohne Neustart.
-- Angezeigt werden die **Systemnamen** wie in den KDE-Toneinstellungen, mit Verbindungsart: z. B. „USB-Mikrofon Analoges Stereo · USB“ oder „Ryzen HD Audio Controller Digital Microphone · Intern“.
-- **Automatisch** folgt dem Systemstandard (`default.audio.source`). Fehlt der, nimmt Whisptastic das Gerät mit der höchsten Systempriorität. Das ist meist das angeschlossene USB-Mikrofon, sonst das eingebaute Laptop-Mikrofon.
-- Ist ein **fest gewähltes** Gerät nicht verbunden, nimmt Whisptastic den Systemstandard und sagt das deutlich neben dem Timer.
-- **Bluetooth-Headsets** erscheinen, sobald sie ein Mikrofon anbieten (Profil „Headset“/HFP). Läuft nur das Musikprofil (A2DP), zeigt das Einstellungsfenster, wie man umschaltet. Ist das Sprachprofil im System gesperrt, steht dort „Mikrofon im System deaktiviert“.
-- Manche Systeme sperren das Sprachprofil absichtlich per WirePlumber-Regel (z. B. wegen Störgeräuschen im Musik-Stream mancher Headsets). Whisptastic erkennt das, zeigt den Hinweis und nimmt dann ein anderes Mikrofon. Geprüft mit Bluetooth-Kopfhörern.
+- a **microphone test** as a level meter in traffic-light colours: green = good, amber = too quiet, red = no signal or
+  clipping from −0.5 dBFS. It ends after 30 s or on closing; nothing is saved;
+- the model choice with an **i** button that briefly describes each model;
+- the graphics-card switch; the core count only appears when the graphics card is off.
 
 ---
 
-## 5. Spracherkennung und Leistung
+## 4. Microphones and Bluetooth
 
-**Modelle.** Einzige Quelle ist der Katalog `models.json` (Datei, Download-Adresse, SHA256 aus den Hugging-Face-LFS-Daten, Größe, Messwerte). Auswählbar ist nur, was dort steht und mit exakt der Katalog-Größe in `~/.local/src/whisper.cpp/models/` liegt; jedes installierte Modell erscheint automatisch in den Einstellungen. Das **i** daneben zeigt Sprachen, gemessene Wortfehler (oder „noch nicht gemessen“), Tempo und Größe.
+- Whisptastic reads the device list fresh from PipeWire on every start, in the settings window every 2 s. Only metadata
+  is read (`pw-dump`), no sound. New devices appear without a restart.
+- The **system names** are shown as in the KDE sound settings, with the connection type, e.g.
+  "USB Microphone Analog Stereo · USB" or "Ryzen HD Audio Controller Digital Microphone · Internal".
+- **Automatic** follows the system default (`default.audio.source`). Without one, the device with the highest system
+  priority is used.
+- If a **fixed** device is not connected, Whisptastic uses the system default and says so clearly next to the timer.
+- **Bluetooth headsets** appear once they offer a microphone (profile "Headset"/HFP). If only the music profile (A2DP)
+  runs, the settings window shows how to switch. If the voice profile is blocked in the system, it says
+  "Microphone disabled in the system".
+- Some systems block the voice profile on purpose with a WirePlumber rule (e.g. because of noise in some headsets'
+  music stream). Whisptastic detects this, shows the hint and uses another microphone. Tested with Bluetooth headphones.
+
+---
+
+## 5. Speech recognition and performance
+
+**Models.** The only source is the catalog `models.json` (file, download address, SHA256 from the Hugging Face LFS
+metadata, size, measurements). Only catalog entries whose file lies in `~/.local/src/whisper.cpp/models/` with exactly
+the catalog size can be selected; every installed model appears in the settings automatically.
 
 ```sh
-./install.sh --list-models                 # Katalog und was installiert ist
-./install.sh --model whisper-turbo         # weiteres Modell laden, nur mit passender SHA256
+./install.sh --list-models                 # catalog and what is installed
+./install.sh --model whisper-turbo         # download another model, only with a matching SHA256
 ```
 
-| ID | Datei | Größe | Wortfehler (Messung unten) | in der Oberfläche |
+| ID | File | Size | Word error rate (measurement below) | In the interface |
 |---|---|---|---|---|
-| `parakeet-compact` (Standard) | `ggml-parakeet-tdt-0.6b-v3-q4_k.bin` | 416 MB | 9,6 % | „Kompakt (empfohlen)“ |
-| `parakeet-precise` | `ggml-parakeet-tdt-0.6b-v3-q8_0.bin` | 669 MB | 9,6 % | „Präzise“ |
-| `whisper-turbo` | `ggml-large-v3-turbo-q5_0.bin` | 574 MB | 11,5 % | „Whisper Turbo“ |
-| `whisper-medium` | `ggml-medium-q5_0.bin` | 539 MB | nicht gemessen | „Whisper Mittel“ |
-| `whisper-small` | `ggml-small.bin` | 488 MB | 19,2 % | „Whisper Klein“ |
-| `whisper-base` | `ggml-base.bin` | 148 MB | nicht gemessen | „Whisper Basis“ |
+| `parakeet-compact` (default) | `ggml-parakeet-tdt-0.6b-v3-q4_k.bin` | 416 MB | 9.6 % | "Compact (recommended)" |
+| `parakeet-precise` | `ggml-parakeet-tdt-0.6b-v3-q8_0.bin` | 669 MB | 9.6 % | "Precise" |
+| `whisper-turbo` | `ggml-large-v3-turbo-q5_0.bin` | 574 MB | 11.5 % | "Whisper Turbo" |
+| `whisper-medium` | `ggml-medium-q5_0.bin` | 539 MB | not measured | "Whisper Medium" |
+| `whisper-small` | `ggml-small.bin` | 488 MB | 19.2 % | "Whisper Small" |
+| `whisper-base` | `ggml-base.bin` | 148 MB | not measured | "Whisper Base" |
 
-Ein neues Modell aufnehmen: Eintrag in `models.json` mit SHA256 aus der Quelle ergänzen, Texte in `i18n.py`, dann `./install.sh --model <id>`. Unterstützt sind whisper.cpp-Modelle (`engine: whisper`) und Parakeet (`engine: parakeet`). **Ausführlich, mit Feldern, Schritt-für-Schritt-Anleitung, Messmethode und Marktüberblick: [MODELLE.md](MODELLE.md).**
+**How models are added, every catalog field, the measuring method and a market overview: [MODELS.md](MODELS.md).**
 
-Lizenzen: Whisper MIT. Parakeet: Originalgewichte von NVIDIA unter CC-BY-4.0, bei Weitergabe NVIDIA nennen.
+**Measurement** (laptop, AMD processor with integrated Radeon graphics, one real speaker, 25 s of German with English technical terms):
 
-**Messung** (Laptop, AMD-Prozessor mit integrierter Radeon-Grafik, echte Stimme eines Sprechers, 25 s Deutsch mit englischen Fachwörtern):
-
-| Modell | Wortfehler | Zeit |
+| Model | Word errors | Time |
 |---|---|---|
-| Parakeet q4_k | 9,6 % | 1,1 s Prozessor, ca. 0,7–1,1 s Grafikkarte |
-| Parakeet q8_0 | 9,6 % | 2,0 s Prozessor |
-| Whisper large-v3-turbo q5_0 | 11,5 % | 11,2 s Prozessor, ca. 2,5 s Grafikkarte |
-| Whisper small | 19,2 % | 3,1 s Prozessor |
+| Parakeet q4_k | 9.6 % | 1.1 s processor, about 0.7–1.1 s graphics card |
+| Parakeet q8_0 | 9.6 % | 2.0 s processor |
+| Whisper large-v3-turbo q5_0 | 11.5 % | 11.2 s processor, about 2.5 s graphics card |
+| Whisper small | 19.2 % | 3.1 s processor |
 
-Bei 5 Minuten Sprache braucht Parakeet auf der Grafikkarte 13,7 s und nur 4 s Prozessorzeit. Rein auf dem Prozessor sind es 37 s bei 286 s Prozessorzeit, der Rechner ist dann voll ausgelastet. Das ist eine Aufnahme von einem Sprecher, also eine Tendenz und kein sicheres Urteil. Parakeet erkennt Deutsch und Englisch auch gemischt im selben Satz. Die Sprachangabe `/voice en|auto` wirkt nur bei Whisper.
+For 5 minutes of speech Parakeet needs 13.7 s on the graphics card and only 4 s of processor time; on the processor
+alone it takes 37 s with 286 s of processor time. This is one recording of one speaker, a trend rather than a verdict.
+Parakeet recognises German and English, also mixed in one sentence. The language option `/voice en|auto` only affects
+Whisper.
 
-**Grafikkarte.** Whisptastic nimmt die **AMD**-Grafikkarte mit dem meisten Grafikspeicher. Auf einem PC mit eigener Grafikkarte ist das diese Karte statt der im Prozessor eingebauten Grafik. Scheitert ein Lauf auf der Grafikkarte (z. B. nach einem Mesa-Update), wiederholt Whisptastic ihn einmal automatisch auf dem Prozessor. Die Aufnahme bleibt bis zum geprüften Text erhalten.
-
----
-
-## 6. Sicherheit und Datenschutz
-
-**Abschottung (bubblewrap):**
-
-- **Erkennung:** eigener Netzwerk-, PID- und Benutzer-Namensraum, `--new-session`, kein Home-Verzeichnis, kein Wayland-, D-Bus- oder PipeWire-Zugang. Lesbar sind nur Programm, Bibliotheken und Modell. Mit Grafikkarte kommen hinzu: nur der Render-Knoten (`/dev/dri/renderD*`, nie `card*`), `/usr/lib64`, der Radeon-Treiber und der passende sysfs-Zweig, alles schreibgeschützt. Der Shader-Cache ist aus, es gibt keinen beschreibbaren Pfad auf der Platte.
-- **Recorder (`pw-record`):** kein Netzwerk, keine Geräte (`/dev/snd` fehlt). Einziger Zugang nach außen ist der lokale PipeWire-Socket.
-- **Grenzen:** Jeder Hilfsprozess hat ein Dateigrößen-Limit (`prlimit`: Recorder 15 min + 4 MB, Erkennung 16 MB) und eine Zeitüberwachung (Recorder 15:02, Erkennung 600 s). Bei Absturz von Whisptastic sterben sie mit (`--die-with-parent`).
-
-**Daten:**
-
-- Audio, Diagnosedaten und Transkript liegen nur in namenlosen `0600`-Dateien (`O_TMPFILE`) im Arbeitsspeicher unter `$XDG_RUNTIME_DIR`. Sie verschwinden spätestens beim Prozessende. Keine Protokolle mit Transkripten.
-- Whisptastic selbst ist „nicht dumpable“: Andere Programme können seinen Speicher und seine Dateien nicht über `/proc` auslesen.
-- Live-Pegel und Mikrofontest lesen dieselben Aufnahmedaten. Es gibt keinen zweiten Mikrofonzugriff.
-- Die Übergabe läuft über eine private Pipe als JSON `{"version":1,"text":"…"}`. Pi und OMP setzen den Text mit `ctx.ui.setEditorText()` ein. Claude Code liest ihn über seinen externen Editor ein. Abschicken ist immer ein eigener Tastendruck.
-- `claude-editor` verwirft Tasten, die während des Diktats ins Claude-Terminal getippt wurden (`tcflush`), damit ein gepuffertes Enter nichts abschickt.
-- Gerätenamen werden ohne Steuer- und Bidi-Zeichen angezeigt. So kann sich kein Gerät als ein anderes ausgeben.
-- HerdRs `agent.prompt`/`pane.send_text` schreiben Text **und Enter** und prüfen den Sitzungszustand nicht. Deshalb nutzt Whisptastic diese Schnittstellen nicht.
-- Claude Codes eingebautes `/voice` lädt Audio hoch ([Anthropic-Doku](https://code.claude.com/docs/en/voice-dictation)). Es ist **nicht** aktiviert und darf es nicht werden.
-
-**Bewusst akzeptierte Restrisiken:**
-
-- Der Recorder hat über den PipeWire-Socket Zugriff auf das ganze Audiosystem. PipeWire läuft im Legacy-Zugriffsmodus, und eine Einschränkung würde alle Programme betreffen.
-- Programme desselben Benutzers gehören zur Vertrauensgrenze. Die Hilfsprozesse sind nach `exec` wieder „dumpable“, ihre Audio-Dateideskriptoren wären für solche Programme über `/proc/<pid>/fd` lesbar.
-- Claudes Promptdatei ist durch Claudes Schnittstelle eine **benannte** Datei. Sie liegt mit Rechten `0600` in einem privaten Ordner im Arbeitsspeicher und wird beim Schließen gelöscht. Verwaiste Ordner räumt `claude-voice` beim nächsten Start weg, und zwar nur, wenn ihre Sperre (`flock`) von keinem Prozess mehr gehalten wird.
-- Der Grafikkarten-Zugang erweitert die Angriffsfläche um den amdgpu-Kerneltreiber. Kernel und Mesa aktuell halten.
-- Ohne Harness: Markieren in der Vorschau setzt die Wayland-Primärauswahl. Ob Klipper sie speichert, ist ungeprüft. Der Kopierknopf setzt den Klipper-Hinweis „Passwort“ und leert die Zwischenablage nach 45 s.
+**Graphics card.** Whisptastic picks the **AMD** card with the most video memory. If a run on the graphics card fails
+(e.g. after a Mesa update), Whisptastic repeats it once on the processor. The recording is kept until the text is
+checked.
 
 ---
 
-## 7. Fehlerbehebung
+## 6. Security and privacy
 
-| Meldung / Problem | Ursache und Lösung |
+**Sandboxes (bubblewrap):**
+
+- **Recognition:** own network, PID and user namespace, `--new-session`, no home directory, no Wayland, D-Bus or
+  PipeWire access. Only the program, libraries and model are readable. With the graphics card: only the render node
+  (`/dev/dri/renderD*`, never `card*`), `/usr/lib64`, the Radeon driver and the matching sysfs branch, all read-only.
+  The shader cache is off; there is no writable path on disk.
+- **Recorder (`pw-record`):** no network, no devices (`/dev/snd` missing). The only way out is the local PipeWire
+  socket. coreutils' `libstdbuf` is mounted read-only as well, so `pw-record` writes unbuffered.
+- **Limits:** every helper process has a file size limit (`prlimit`: recorder 15 min + 4 MB, recognition 16 MB) and a
+  watchdog (recorder 15:02, recognition 600 s). If Whisptastic crashes, they die with it (`--die-with-parent`).
+
+**Data:**
+
+- **Network only during setup.** Dictation never uses the network. Only `install.sh` downloads whisper.cpp from GitHub
+  and models from Hugging Face once; like any download, these providers see your IP address.
+- Audio, diagnostics and transcript only live in nameless `0600` files (`O_TMPFILE`) in memory under
+  `$XDG_RUNTIME_DIR`. They disappear at the latest when the process ends. No logs with transcripts.
+- Whisptastic itself is "not dumpable": other programs cannot read its memory and files via `/proc`.
+- Live level and microphone test read the same recording; there is no second microphone access.
+- Hand-over runs through a private pipe as JSON `{"version":1,"text":"…"}`. Pi and OMP insert the text with
+  `ctx.ui.setEditorText()`, Claude Code reads it via its external editor. Sending is always your own key press.
+- `claude-editor` discards keys typed into the Claude terminal during dictation (`tcflush`), so a buffered Enter sends
+  nothing.
+- Device names are shown without control and bidi characters, so no device can pose as another.
+- HerdR's `agent.prompt`/`pane.send_text` write text **and Enter** and do not check the session state, so Whisptastic
+  does not use them.
+- Claude Code's built-in `/voice` uploads audio ([Anthropic docs](https://code.claude.com/docs/en/voice-dictation)). It is
+  **not** enabled and must not be.
+
+**Accepted residual risks:**
+
+- Through the PipeWire socket the recorder can reach the whole audio system. PipeWire runs in legacy access mode, and
+  restricting it would affect every program.
+- Programs of the same user are inside the trust boundary. Helper processes are "dumpable" again after `exec`; their
+  audio file descriptors would be readable for such programs via `/proc/<pid>/fd`.
+- Claude's prompt file is a **named** file because of Claude's interface. It lives with mode `0600` in a private folder
+  in memory and is deleted on close. `claude-voice` removes orphaned folders on the next start, only if no process
+  holds their lock (`flock`).
+- Graphics access adds the amdgpu kernel driver to the attack surface. Keep kernel and Mesa up to date.
+- Without a harness: selecting text in the preview sets the Wayland primary selection. Whether Klipper stores it is not
+  verified. The copy button sets Klipper's "password" hint and clears the clipboard after 45 s.
+
+Security reports: see [SECURITY.md](SECURITY.md).
+
+---
+
+## 7. Troubleshooting
+
+| Message / problem | Cause and fix |
 |---|---|
-| „Kaum Signal · stummgeschaltet …“, Ampel rot | Mikrofon am Gerät stummgeschaltet oder Gain auf null |
-| „Kein Mikrofon gefunden“ | Gerät anschließen; `wpctl status` zeigt, was PipeWire sieht |
-| Headset fehlt in der Liste | Läuft nur das Musikprofil? Profil „Headset“ wählen. „Mikrofon im System deaktiviert“: WirePlumber-Sperre, siehe Abschnitt 4 |
-| „Kein Erkennungsmodell installiert“ | `./install.sh` ausführen (lädt und prüft Parakeet) |
-| Langsam, Prozessor voll ausgelastet | Grafikkarte aus oder Vulkan-Build fehlt: `./install.sh --check` |
-| Fenster bekommt keinen Fokus | einmal anklicken (KWin-Fokusschutz) |
-| Strg+Alt+V tut nichts | WezTerm-Zeile bzw. Claude-Tastenbelegung fehlt (Abschnitt 1, Schritt 4). Ausweichen: `/voice`, `/voice-local`, Strg+G |
-| Pi meldet „Bitte zuerst den vorhandenen Entwurf sichern“ | alte Version im Speicher: in Pi `/reload` |
-| „Ein Sprachfenster ist bereits geöffnet“ | es darf nur ein Whisptastic gleichzeitig laufen |
+| "Hardly any signal · microphone muted …" or test "No signal · muted …", red light | microphone muted (e.g. button or LED on the microphone) or gain at zero |
+| "No microphone found" | connect a device; `wpctl status` shows what PipeWire sees |
+| Headset missing from the list | only the music profile running? Choose profile "Headset". "Microphone disabled in the system": WirePlumber block, see section 4 |
+| "No recognition model installed" | run `./install.sh` (downloads and verifies Parakeet) |
+| Slow, processor fully loaded | graphics card off or Vulkan build missing: `./install.sh --check` |
+| Window gets no focus | click it once (KWin focus protection) |
+| Ctrl+Alt+V does nothing | WezTerm line or Claude key binding missing (section 1, step 4). Fallbacks: `/voice`, `/voice-local`, Ctrl+G |
+| Pi says to save the existing draft first | old version in memory: `/reload` in Pi |
+| "A dictation window is already open." | only one Whisptastic may run at a time |
 
 ---
 
@@ -249,64 +345,68 @@ Bei 5 Minuten Sprache braucht Parakeet auf der Grafikkarte 13,7 s und nur 4 s Pr
 
 ```sh
 cd ~/.local/share/herdr-voice
-/usr/bin/python3 -B -m unittest -v                      # 51 Unit-Tests, ohne Mikrofon
-VOICE_INTEGRATION=1 /usr/bin/python3 -B -m unittest -v  # + echte Erkennung mit eSpeak (Whisper, Parakeet CPU und GPU)
-./install.sh --check                                    # Einrichtung prüfen
+/usr/bin/python3 -B -m unittest -v                      # 140 unit tests, no microphone
+VOICE_INTEGRATION=1 /usr/bin/python3 -B -m unittest -v  # + real recognition with eSpeak (Whisper, Parakeet CPU and GPU)
+./install.sh --check                                    # check the setup
 ```
 
-Abgedeckt sind:
+On every push the unit tests run on GitHub (`.github/workflows/tests.yml`): Fedora 44 in a container, GTK on a headless
+Wayland compositor (weston), without microphone and without models.
 
-- Leertastenmodi und Start beim Drücken, Reset mit Rückfrage, Startschutz;
-- Fokusverlust: Hintergrund-Übergabe, Halten pausiert;
-- Ausfall eines Abschnitts, Signalabriss, 15-Minuten-Grenze;
-- Rückfall von Grafikkarte auf Prozessor, Dateigrößen-Limits;
-- Pegel (simulierte Signale um zwei echte Messwerte eines USB-Mikrofons), Stumm-Erkennung, Ampel;
-- Geräteliste: Systemnamen, USB, intern, Bluetooth aktiv / nur Musikprofil / im System gesperrt, Rückfall, feindliche Gerätenamen;
-- Grafikkarten-Wahl: Laptop-Grafik gegen dedizierte Radeon-Karte, NVIDIA wird ignoriert;
-- Prüfung der Einstellungen und Aufbau der Grafikkarten-Sandbox.
-
-Die Tests brauchen weder ein geschlossenes Whisptastic noch installierte Modelle. Ohne Modelle werden die Integrationstests übersprungen.
-
-Von Hand geprüft am 21.11.2026: beide Fenster (Screenshots), Mikrofontest ohne verbleibenden Recorder, Erkennung auf der Grafikkarte, Diktat in Claude mit vollständigem ersten Wort, Bluetooth-Kopfhörer erkannt. Neuinstallation in einem leeren Home-Verzeichnis per `install.sh`: Pfade werden angepasst, ein zweiter Lauf ändert nichts.
+They cover Space modes, key-down start, reset with confirmation, start-up guard; focus loss; failed segments, signal
+loss, the 15-minute limit; GPU-to-CPU fallback and file size limits; level meter and mute detection; the device list
+(system names, USB, internal, Bluetooth states, fallback, hostile device names); graphics card choice; settings
+validation, placement and views; and the sandbox layout.
 
 ---
 
-## 9. Technik (für Erweiterungen)
+## 9. Architecture (for extensions)
 
-| Datei | Aufgabe |
+| File | Purpose |
 |---|---|
-| `i18n.py` | alle sichtbaren Texte auf Englisch und Deutsch, Sprachwahl |
-| `voice.py` | Overlay-Ebene (Standard/Mini, Position), Tasten-Zustandsautomat, Pegelanzeige (`LevelMeter`) |
-| `settings_window.py` | Einstellungsfenster, Mikrofontest |
-| `backend.py` | Aufnahme, Sandboxen, Geräteliste, Modellwahl, Grafikkarte |
-| `voice.css`, `whisptastic.svg`, `whisptastic-mark.svg` | Design (Hell/Dunkel), App-Icon, Zeichen |
-| `harness.mjs` | gemeinsamer Pi/OMP-Adapter (`registerVoice`) |
-| `claude-editor`, `bin/claude-voice` | Claude-Code-Anbindung über den externen Editor |
-| `bin/herdr-voice` | Starter (lädt `gtk4-layer-shell` vor) |
-| `install.sh` | Einrichtung und Prüfung |
-| `test_voice.py` | Tests |
+| `i18n.py` | all visible texts in English and German, language choice |
+| `voice.py` | overlay layer (Standard/Mini, position), key state machine, level display (`LevelMeter`) |
+| `settings_window.py` | settings window, microphone test |
+| `backend.py` | recording, sandboxes, device list, model choice, graphics card |
+| `voice.css`, `whisptastic.svg`, `whisptastic-mark.svg`, `icons/` | design (light/dark), app icon, mark, symbolic icons |
+| `harness.mjs` | shared Pi/OMP adapter (`registerVoice`) |
+| `claude-editor`, `bin/claude-voice` | Claude Code integration via the external editor |
+| `bin/herdr-voice` | launcher (preloads `gtk4-layer-shell`) |
+| `install.sh` | setup and checks |
+| `test_voice.py`, `.github/workflows/tests.yml` | tests, CI |
 
-**Neue Chat-Anwendung anbinden:** Ein dünner Adapter startet `~/.local/bin/herdr-voice --host <Name>` mit privaten stdin/stdout-Pipes.
+**Connecting a new chat application:** a thin adapter starts `~/.local/bin/herdr-voice --host <name>` with private
+stdin/stdout pipes.
 
-- Stdin bleibt ohne Daten offen. Wird es geschlossen, bricht Whisptastic ab.
-- Nach Erfolg kommt einmal `{"version":1,"text":"…"}` zurück.
-- Der Adapter prüft, ob seine ursprüngliche Sitzung noch besteht, und übernimmt den Text **nur als Entwurf**.
-- Erlaubte Namen für `--host` stehen in `voice.py` (`main`).
+- Stdin stays open without data. If it closes, Whisptastic aborts.
+- On success `{"version":1,"text":"…"}` comes back once.
+- The adapter checks that its original session still exists and takes the text **only as a draft**.
+- Allowed `--host` names are in `voice.py` (`main`).
 
-Ein neues KI-Modell in einem bereits angebundenen Harness braucht keinen Adapter.
+A new AI model in an already connected harness needs no adapter.
 
-Getestete Versionen: Pi 1.6.0, OMP 19.0.1, Claude Code 2.1.328, HerdR 0.9.5, Fedora 44, KDE Plasma 6, PipeWire 1.6.11, WirePlumber 0.5.19.
+Tested versions: Pi 1.6.0, OMP 19.0.1, Claude Code 2.1.328, HerdR 0.9.5, Fedora 44, KDE Plasma 6, PipeWire 1.6.11,
+WirePlumber 0.5.19.
 
 ---
 
-## 10. Rückbau
+## 10. Uninstall
 
-1. Whisptastic schließen.
-2. `~/.local/share/herdr-voice/` löschen.
-3. Diese Dateien löschen: `~/.local/bin/herdr-voice`, `~/.local/bin/claude-voice`, `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`, `~/.pi/agent/extensions/herdr-voice.ts`, `~/.omp/agent/extensions/herdr-voice.ts`, `~/.config/herdr-voice/`.
-4. Optional `~/.local/src/whisper.cpp/` löschen.
-5. Den Eintrag `ctrl+alt+v` aus `~/.claude/keybindings.json` und die WezTerm-Zeile entfernen.
-6. Pi `/reload`, OMP und Claude neu starten.
+1. Close Whisptastic.
+2. Delete `~/.local/share/herdr-voice/`.
+3. Delete these files: `~/.local/bin/herdr-voice`, `~/.local/bin/claude-voice`,
+   `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`,
+   `~/.pi/agent/extensions/herdr-voice.ts`, `~/.omp/agent/extensions/herdr-voice.ts`, `~/.config/herdr-voice/`.
+4. Optionally delete `~/.local/src/whisper.cpp/`.
+5. Remove the `ctrl+alt+v` entry from `~/.claude/keybindings.json` and the WezTerm line.
+6. `/reload` in Pi, restart OMP and Claude.
 
-Bereits abgeschickte Nachrichten bleiben im normalen Sitzungsverlauf der Harnesses.
+Messages already sent stay in the harnesses' normal session history.
 
+---
+
+## License
+
+Whisptastic: PolyForm Shield 1.0.0, © 2026 LabHali (see [LICENSE](LICENSE)). Third-party components such as whisper.cpp and
+NVIDIA's Parakeet weights are not bundled but downloaded from their original source during setup; their licenses and the
+required attribution are in [THIRD_PARTY.md](THIRD_PARTY.md).

@@ -1,0 +1,44 @@
+# Unit tests on Fedora (the target system) with a headless Wayland compositor.
+# Whisptastic forces GDK_BACKEND=wayland, so the GTK tests need weston instead of Xvfb.
+# No microphone, no model download, no network access from the tests themselves.
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:44
+    timeout-minutes: 15
+    steps:
+      - name: Install dependencies
+        run: dnf -y -q install python3-gobject python3-cairo gtk4 weston util-linux git
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Shell scripts parse
+        run: bash -n install.sh && bash -n bin/herdr-voice && bash -n bin/claude-voice
+
+      - name: Model catalog is valid (same strict check as install.sh)
+        run: python3 -B -c "import backend; backend.load_catalog(strict=True)"
+
+      - name: Unit tests
+        run: |
+          export XDG_RUNTIME_DIR=/dev/shm/runtime
+          mkdir -m 700 -p "$XDG_RUNTIME_DIR"
+          weston --backend=headless --socket=wayland-ci --idle-time=0 > /tmp/weston.log 2>&1 &
+          for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/wayland-ci" ] && break; sleep 0.1; done
+          export WAYLAND_DISPLAY=wayland-ci
+          python3 -B -m unittest -v

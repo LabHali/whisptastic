@@ -9,6 +9,27 @@ Versionsnummern nach [Semantic Versioning](https://semver.org/lang/de/): MAJOR.M
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-11-22
+
+Dokumentation, Lizenz und Sicherheitsrichtlinie.
+
+### Added
+- `LICENSE` (PolyForm Shield 1.0.0), `THIRD_PARTY.md` (fremde Bestandteile, Lizenzen, Namensnennung für NVIDIA
+  Parakeet), `SECURITY.md` (Sicherheitslücken privat melden).
+- Englische README (`README.md`) und englische Modell-Doku (`MODELS.md`); die deutschen Fassungen heißen
+  `README.de.md` und `MODELLE.md`, oben jeweils ein Sprachumschalter.
+- Screenshots in `docs/screenshots/` (Standard, Mini, Einstellungen; Deutsch/Englisch; hell/dunkel passend zum
+  GitHub-Design).
+- Automatische Tests auf GitHub (`.github/workflows/tests.yml`): Fedora 44 im Container, GTK auf weston ohne
+  Bildschirm, Prüfung der Shell-Skripte und des Modellkatalogs. Nur Leserechte, Action per Commit-Hash fest.
+
+### Changed
+- Private Angaben aus der Doku entfernt (Name im Text, eigene Geräte-Einrichtung, Sicherungspfade).
+- Installation per `git clone` beschrieben; Abschnitt „Warum lokal“.
+
+### Fixed
+- Zwei Tests setzten stillschweigend ein installiertes Modell voraus und scheiterten auf einem frischen System.
+
 ## [1.6.1] - 2026-11-22
 
 ### Fixed

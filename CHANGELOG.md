@@ -19,13 +19,15 @@ Neu: Anschluss für Codex. Programm, Einstellungen und Starter heißen einheitli
   nichts wird gesendet. Neue Datei `codex-editor`, Host `Codex`.
 - `bridge.py`: gemeinsamer Teil der Editor-Adapter (Whisptastic starten, Entwurf sicher öffnen, anhängen, Tippen
   währenddessen verwerfen). `claude-editor` nutzt ihn ebenfalls.
-- Tests für den Codex-Adapter und den gemeinsamen Entwurfsweg (154 Unit-Tests).
+- Tests für den Codex-Adapter und den gemeinsamen Entwurfsweg (155 Unit-Tests).
 
 ### Changed
 - Interne Namen von `herdr-voice` auf `whisptastic`: Programmordner `~/.local/share/whisptastic/`, Einstellungen
   `~/.config/whisptastic/`, Starter `~/.local/bin/whisptastic`, Erweiterungen `whisptastic.ts`, Umgebungsvariable
   `WHISPTASTIC_CLAUDE_TMP`. `install.sh` übernimmt alte Einstellungen, entfernt alte Starter und Erweiterungen (nur wenn
   ihr Inhalt von Whisptastic stammt) und stellt die Herdr-Taste mit Sicherung um.
+- Claude-Sitzungen, die vor 1.7.0 mit `claude-voice` gestartet wurden, diktieren weiter, auch über die Herdr-Taste.
+  Neu gestartete Sitzungen nutzen die neuen Namen.
 - Fehlermeldung der Editor-Adapter vereinheitlicht (`editor.failed`).
 - `install.sh`: Herdr-Zeile wird wörtlich ersetzt und danach geprüft, Pfade werden aufgelöst verglichen (`pwd -P`),
   `--check` schreibt auch keinen Python-Cache mehr.

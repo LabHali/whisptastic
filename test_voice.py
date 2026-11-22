@@ -1761,6 +1761,21 @@ class ClaudeOverlayTests(unittest.TestCase):
         self.assertEqual(draft.read_bytes(), b'vorher\n\nHallo Claude')
         flush.assert_called_once()
 
+    def test_sessions_started_before_1_7_keep_working(self):
+        old_root = self.runtime / 'herdr-voice-claude.old'
+        old_root.mkdir(mode=0o700)
+        with patch.dict(os.environ, {'HERDR_VOICE_CLAUDE_TMP': str(old_root)}):
+            os.environ.pop('WHISPTASTIC_CLAUDE_TMP', None)
+            self.assertEqual(self.editor.private_root(self.editor.draft_root_env()), old_root)
+        env = {b'VISUAL': str(self.editor.OLD_EDITOR).encode(), b'HERDR_VOICE_CLAUDE_TMP': str(old_root).encode()}
+        replies = {('pane', 'get', 'wH:p1'): {'result': {'pane': {'agent_session': {'agent': 'claude'}}}},
+                   ('pane', 'process-info', '--pane', 'wH:p1'): {'result': {'process_info': {
+                       'foreground_processes': [{'pid': 200}]}}}}
+        with patch.object(self.editor, 'herdr', side_effect=lambda *a: replies[a]), \
+                patch.object(self.editor, 'process_info', return_value=(1, 'S')), \
+                patch.object(self.editor, 'process_env', return_value=env):
+            self.assertEqual(self.editor.claude_in_pane('wH:p1'), (200, old_root))
+
     def test_bad_pane_ids_are_rejected(self):
         for bad in ('wH:p1; rm -rf ~', '--help', ''):
             with patch.dict(os.environ, {'HERDR_ACTIVE_PANE_ID': bad}), \

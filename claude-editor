@@ -19,8 +19,8 @@ PROMPT_NAME = re.compile(r'claude-prompt-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]
 
 def open_draft(value):
     path = Path(value)
-    root = Path(os.environ['WHISPTASTIC_CLAUDE_TMP'])
-    if (root.parent != runtime_dir() or not root.name.startswith('whisptastic-claude.') or
+    root = Path(draft_root_env())
+    if (root.parent != runtime_dir() or not root.name.startswith(ROOT_PREFIXES) or
             path.parent != root / f'claude-{os.getuid()}' or not PROMPT_NAME.fullmatch(path.name)):
         raise VoiceError('Keine private Claude-Promptdatei erkannt.')
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -49,13 +49,27 @@ TAKE_SECONDS = 15  # the editor accepts a pending text only this soon after over
 KEEP_SECONDS = 600  # an undelivered text is offered again on the next Ctrl+Alt+V for this long
 PANE = re.compile(r'[A-Za-z0-9][A-Za-z0-9:_.-]{0,63}')
 EDITOR = Path.home() / '.local/share/whisptastic/claude-editor'
+# Claude sessions started with claude-voice before 1.7.0 keep the old names until they are restarted.
+# Accepted here so dictation keeps working in those sessions; nothing else changes for them.
+OLD_EDITOR = Path.home() / '.local/share/herdr-voice/claude-editor'
+TMP_VARS = (b'WHISPTASTIC_CLAUDE_TMP', b'HERDR_VOICE_CLAUDE_TMP')
+ROOT_PREFIXES = ('whisptastic-claude.', 'herdr-voice-claude.')
+
+
+def draft_root_env():
+    """This Claude's private draft folder from the environment (new name first)."""
+    for name in TMP_VARS:
+        value = os.environ.get(name.decode())
+        if value:
+            return value
+    raise KeyError(TMP_VARS[0].decode())
 HERDR = Path.home() / '.local/bin/herdr'
 
 
 def private_root(value):
     """The draft folder that claude-voice created for one Claude process (validated like open_draft)."""
     root = Path(value)
-    if root.parent != runtime_dir() or not root.name.startswith('whisptastic-claude.'):
+    if root.parent != runtime_dir() or not root.name.startswith(ROOT_PREFIXES):
         raise VoiceError('Kein privater Claude-Ordner.')
     info = os.lstat(root)
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
@@ -81,7 +95,7 @@ def take_pending():
     """Text that Whisptastic finished while Claude stayed visible (see overlay()); consumed exactly once,
     and only right after overlay() asked for it."""
     try:
-        path = pending_path(private_root(os.environ['WHISPTASTIC_CLAUDE_TMP']))
+        path = pending_path(private_root(draft_root_env()))
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
     except (KeyError, OSError, VoiceError):
         return None
@@ -157,9 +171,10 @@ def claude_in_pane(pane):
         try:
             parent, state = process_info(pid)
             env = process_env(pid)
-            if env.get(b'VISUAL') == str(EDITOR).encode():
-                matches[pid] = (parent, state, env[b'WHISPTASTIC_CLAUDE_TMP'].decode())
-        except (OSError, KeyError, ValueError, IndexError):
+            if env.get(b'VISUAL') in (str(EDITOR).encode(), str(OLD_EDITOR).encode()):
+                root = next(env[name] for name in TMP_VARS if env.get(name))
+                matches[pid] = (parent, state, root.decode())
+        except (OSError, KeyError, ValueError, IndexError, StopIteration):
             continue
     for pid, (parent, state, root) in matches.items():
         # claude-voice exports VISUAL after its own start, so Claude itself is the topmost match; its

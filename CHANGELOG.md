@@ -1,0 +1,22 @@
+# Changelog
+
+Alle nennenswerten Änderungen an Whisptastic. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
+Versionsnummern nach [Semantic Versioning](https://semver.org/lang/de/): MAJOR.MINOR.PATCH.
+
+- PATCH (1.0.x): Fehlerbehebung ohne neues Verhalten.
+- MINOR (1.x.0): neue Funktion, alte Einstellungen bleiben gültig.
+- MAJOR (x.0.0): Bruch, z. B. geändertes Format von settings.json oder der Übergabe-Pipe.
+
+## [Unreleased]
+
+## [1.0.0] - 2026-11-22
+
+Erste Version.
+
+### Added
+- Diktat-Overlay für Pi, OMP und Claude Code in HerdR, lokale Erkennung mit whisper.cpp (Parakeet TDT 0.6B v3).
+- Aufnahme und Erkennung in Sandboxen ohne Netzwerk, Audio nur als namenlose Datei im Arbeitsspeicher.
+- Text landet immer als bearbeitbarer Entwurf, nie automatisch gesendet.
+- Einstellungen: Mikrofon mit Live-Test, Modell, Grafikkarte (AMD/Vulkan), Threads, Leertasten-Modus, Sprache
+  (Deutsch/Englisch).
+- `install.sh` mit `--check` und `--herdr`.

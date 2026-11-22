@@ -1,0 +1,654 @@
+"""Local audio I/O. Audio is nameless; Whisper output paths exist only in private sandbox tmpfs."""
+import array
+import errno
+import json
+import math
+import fcntl
+import os
+from pathlib import Path
+import re
+import resource
+import stat
+import struct
+import subprocess
+import time
+import unicodedata
+
+from i18n import STRINGS, t
+
+RATE = 16000
+HOLD_SECONDS = 15 * 60  # watchdog for both push-to-talk and hands-free recording
+MAX_AUDIO = RATE * 2 * HOLD_SECONDS
+MAX_TEXT = 96 * 1024
+TRANSCRIBE_SECONDS = 600
+STALL_SECONDS = 1.5  # no new audio for this long while recording = device lost
+HOME = Path.home()
+WHISPER = HOME / '.local/src/whisper.cpp'
+BUILD = WHISPER / 'build/bin'
+GPU_BUILD = WHISPER / 'build-vulkan/bin'
+RADV_ICD = Path('/usr/share/vulkan/icd.d/radeon_icd.x86_64.json')
+BWRAP = '/usr/bin/bwrap'
+SYSTEM_LIBS = (
+    'ld-linux-x86-64.so.2', 'libstdc++.so.6', 'libm.so.6', 'libgcc_s.so.1',
+    'libc.so.6', 'libgomp.so.1', 'libtinfo.so.6',
+)
+WHISPER_LIBS = ('libwhisper.so.1', 'libggml.so.0', 'libggml-cpu.so.0', 'libggml-base.so.0')
+MODELS = WHISPER / 'models'
+# Only checksum-verified files may be selected (see README, "Modelle").
+ENGINES = {
+    'ggml-small.bin': 'whisper',
+    'ggml-large-v3-turbo-q5_0.bin': 'whisper',
+    'ggml-parakeet-tdt-0.6b-v3-q4_k.bin': 'parakeet',
+    'ggml-parakeet-tdt-0.6b-v3-q8_0.bin': 'parakeet',
+}
+# Best measured model first (21.11.2026: 9.6 % word errors vs 19.2 % for small); small is only
+# the fallback when no Parakeet file is installed. The GPU is used if present, otherwise the CPU.
+PREFERRED_MODELS = ('ggml-parakeet-tdt-0.6b-v3-q4_k.bin', 'ggml-small.bin')
+DEFAULT_ENGINE = {'model': 'ggml-parakeet-tdt-0.6b-v3-q4_k.bin', 'threads': 4, 'gpu': True}
+
+
+def engine_options(settings):
+    """Validated model/threads/gpu from user settings; unknown values fall back to defaults."""
+    options = dict(DEFAULT_ENGINE)
+    options['model'] = next((m for m in PREFERRED_MODELS if (MODELS / m).is_file()), 'ggml-small.bin')
+    model = settings.get('model')
+    if model in ENGINES and (MODELS / model).is_file():
+        options['model'] = model
+    threads = settings.get('threads')
+    if isinstance(threads, int) and not isinstance(threads, bool) and 1 <= threads <= 64:
+        options['threads'] = threads
+    if isinstance(settings.get('gpu'), bool):
+        options['gpu'] = settings['gpu']
+    return options
+
+
+class VoiceError(Exception):
+    pass
+
+
+def runtime_dir():
+    path = Path(os.environ.get('XDG_RUNTIME_DIR', '/')).resolve()
+    try:
+        info = path.stat()
+        fs = subprocess.check_output(['/usr/bin/findmnt', '-n', '-o', 'FSTYPE', '--target', path],
+                                     env={}, stderr=subprocess.DEVNULL, text=True, timeout=2).strip()
+    except (OSError, subprocess.SubprocessError):
+        raise VoiceError(t('error.runtime_check')) from None
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or fs != 'tmpfs':
+        raise VoiceError(t('error.runtime_missing'))
+    return path
+
+
+def lock_runtime(path):
+    fd = os.open(path / 'herdr-voice.lock', os.O_CLOEXEC | os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        os.close(fd)
+        if exc.errno in (errno.EACCES, errno.EAGAIN):
+            raise VoiceError(t('error.already_open')) from None
+        raise
+    return fd
+
+
+def anonymous_file(path):
+    # No named-file fallback: SIGKILL must not leave a recording behind.
+    return os.fdopen(os.open(path, os.O_TMPFILE | os.O_RDWR | os.O_CLOEXEC, 0o600), 'w+b', buffering=0)
+
+
+def box():
+    return [BWRAP, '--unshare-all', '--unshare-user', '--disable-userns', '--die-with-parent',
+            '--new-session', '--clearenv', '--dev', '/dev', '--chdir', '/', '--setenv', 'LC_ALL', 'C']
+
+
+def readonly(src, dest):
+    return ['--ro-bind', str(src), str(dest)]
+
+
+NODE_NAME = re.compile(r'[A-Za-z0-9_.:@-]{1,200}')
+
+
+KIND_LABELS = {'usb': 'USB', 'bluetooth': 'Bluetooth', 'internal': 'bus.internal', 'other': 'bus.external'}
+HEADSET_FORM_FACTORS = ('headset', 'handsfree', 'headphone')
+HEADSET_PROFILES = ('headset-head-unit', 'headset-head-unit-msbc', 'headset-head-unit-cvsd', 'handsfree')
+
+
+class Microphone:
+    """One PipeWire capture source, described with the system's own metadata (as KDE shows it)."""
+
+    __slots__ = ('name', 'label', 'kind', 'priority')
+
+    def __init__(self, name, label, kind, priority):
+        self.name, self.label, self.kind, self.priority = name, label, kind, priority
+
+    @property
+    def title(self):
+        kind = KIND_LABELS[self.kind]
+        return f'{self.label} · {t(kind) if kind in STRINGS else kind}'
+
+    def __eq__(self, other):
+        return isinstance(other, Microphone) and (self.name, self.label, self.kind) == (other.name, other.label, other.kind)
+
+    def __repr__(self):
+        return f'Microphone({self.name!r}, {self.kind})'
+
+
+class AudioInventory:
+    """Capture sources, the system default input and notes for Bluetooth devices without an active mic."""
+
+    def __init__(self, microphones=(), default=None, idle_headsets=()):
+        self.microphones = list(microphones)
+        self.default = default
+        self.idle_headsets = list(idle_headsets)
+
+    def find(self, name):
+        return next((m for m in self.microphones if m.name == name), None)
+
+
+def display_text(value, limit=120):
+    """Plain, single-line display text: control and bidi-override characters removed (no spoofing)."""
+    if not isinstance(value, (str, int)):
+        return ''
+    text = ''.join(c for c in str(value) if unicodedata.category(c) not in ('Cc', 'Cf', 'Cs', 'Co', 'Cn'))
+    return ' '.join(text.split())[:limit]
+
+
+
+def _kind(props):
+    bus = props.get('device.bus') or ''
+    if bus == 'bluetooth' or props.get('device.api') == 'bluez5' or 'api.bluez5.address' in props:
+        return 'bluetooth'
+    if bus == 'usb':
+        return 'usb'
+    if bus in ('pci', 'platform', 'isa', 'soundwire') or props.get('device.form-factor') == 'internal':
+        return 'internal'
+    return 'other'
+
+
+def parse_inventory(objects):
+    """Build an AudioInventory from `pw-dump` JSON. Pure function, no I/O (tested)."""
+    if not isinstance(objects, list):
+        return AudioInventory()
+    devices, nodes, default = {}, [], None
+    for obj in objects:
+        if not isinstance(obj, dict):
+            continue
+        kind = str(obj.get('type', ''))
+        info = obj.get('info') if isinstance(obj.get('info'), dict) else {}
+        props = info.get('props') if isinstance(info.get('props'), dict) else {}
+        if kind.endswith(':Device'):
+            devices[obj.get('id')] = (props, info.get('params') if isinstance(info.get('params'), dict) else {})
+        elif kind.endswith(':Node'):
+            nodes.append(props)
+        elif kind.endswith(':Metadata') and (obj.get('props') or {}).get('metadata.name') == 'default':
+            for entry in obj.get('metadata') or []:
+                if isinstance(entry, dict) and entry.get('key') == 'default.audio.source':
+                    value = entry.get('value')
+                    default = value.get('name') if isinstance(value, dict) else None
+    microphones, with_source = [], set()
+    for props in nodes:
+        name = props.get('node.name')
+        if props.get('media.class') != 'Audio/Source' or not isinstance(name, str) or not NODE_NAME.fullmatch(name):
+            continue
+        device_props = devices.get(props.get('device.id'), ({}, {}))[0]
+        merged = {**device_props, **props}
+        priority = props.get('priority.session')
+        microphones.append(Microphone(name, display_text(props.get('node.description')) or name, _kind(merged),
+                                      priority if isinstance(priority, int) else 0))
+        with_source.add(props.get('device.id'))
+    idle = []
+    for device_id, (props, params) in devices.items():
+        if device_id in with_source or _kind(props) != 'bluetooth':
+            continue
+        name = display_text(props.get('device.description')) or 'Bluetooth-Gerät'
+        profiles = [p for p in params.get('EnumProfile') or [] if isinstance(p, dict)]
+        if any(p.get('name') in HEADSET_PROFILES and p.get('available') != 'no' for p in profiles):
+            idle.append(t('note.headset_profile', name=name))
+        elif props.get('device.form-factor') in HEADSET_FORM_FACTORS:
+            # A headset whose system offers no voice profile at all: HFP/HSP is switched off in the
+            # Bluetooth/WirePlumber configuration (e.g. bluez5.roles without hfp/hsp).
+            idle.append(t('note.headset_blocked', name=name))
+    microphones.sort(key=lambda m: m.label.lower())
+    return AudioInventory(microphones, default if isinstance(default, str) else None, sorted(idle))
+
+
+def audio_inventory():
+    """Read the local PipeWire graph (metadata only, never audio)."""
+    env = {k: os.environ[k] for k in ('XDG_RUNTIME_DIR',) if k in os.environ}
+    try:
+        raw = subprocess.check_output(['/usr/bin/pw-dump'], env=env, cwd='/', stderr=subprocess.DEVNULL,
+                                      timeout=3)
+        return parse_inventory(json.loads(raw))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return AudioInventory()
+
+
+def resolve_microphone(choice, inventory):
+    """Pick the capture source. Returns (Microphone, note or None).
+
+    'auto' follows the system default input (KDE sound settings / WirePlumber), which already handles
+    plugging devices in and out; without one, the source with the highest session priority is used.
+    A fixed choice that is not connected falls back to 'auto' with a note instead of failing.
+    """
+    if not inventory.microphones:
+        raise VoiceError(t('error.no_microphone'))
+    note = None
+    if choice != 'auto':
+        chosen = inventory.find(choice)
+        if chosen is not None:
+            return chosen, None
+        note = t('note.fallback')
+    default = inventory.find(inventory.default) if inventory.default else None
+    return default or max(inventory.microphones, key=lambda m: (m.priority, m.label)), note
+
+
+def threads_for(threads):
+    return str(max(1, min(int(threads), len(os.sched_getaffinity(0)))))
+
+
+def pick_gpu(candidates):
+    """Choose among (render node, sysfs dir) pairs: AMD only (RADV is the bound driver), most VRAM wins,
+    so a desktop's discrete card beats the processor's integrated graphics."""
+    best = None
+    for node, sysfs in candidates:
+        try:
+            if (sysfs / 'vendor').read_text().strip() != '0x1002':
+                continue
+            vram = int((sysfs / 'mem_info_vram_total').read_text())
+        except (OSError, ValueError):
+            continue
+        if best is None or vram > best[0]:
+            best = (vram, node, sysfs)
+    return best[1:] if best else None
+
+
+def gpu_device():
+    """Render node and PCI sysfs dir of the GPU to use, or None (no Vulkan build or no AMD GPU)."""
+    if not (GPU_BUILD / 'libggml-vulkan.so.0').is_file():
+        return None
+    candidates = []
+    for node in sorted(Path('/dev/dri').glob('renderD*')):
+        try:
+            info = node.stat()
+            if stat.S_ISCHR(info.st_mode):
+                sysfs = Path(f'/sys/dev/char/{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}/device').resolve()
+                candidates.append((node, sysfs))
+        except OSError:
+            continue
+    return pick_gpu(candidates)
+
+
+def gpu_available():
+    return gpu_device() is not None
+
+
+def engine_base(libs, gpu=None):
+    """gpu: None for CPU, or the (render node, sysfs dir) pair from gpu_device()."""
+    args = box()
+    if gpu:
+        # Vulkan needs Mesa's RADV driver and its system libraries. Only the render node is passed
+        # in: no display node (card*), no other devices, still no network, home or sockets.
+        node, sysfs = gpu
+        args += readonly('/usr/lib64', '/usr/lib64') + ['--symlink', 'usr/lib64', '/lib64']
+        args += readonly(RADV_ICD, '/vulkan/radeon_icd.json')
+        args += ['--dev-bind', str(node), str(node)]
+        args += readonly(Path('/sys/dev/char'), '/sys/dev/char') + readonly(sysfs, sysfs)
+        # No shader cache: it would be thrown away after every run anyway and only count against
+        # the file size limit.
+        args += ['--tmpfs', '/cache', '--setenv', 'VK_DRIVER_FILES', '/vulkan/radeon_icd.json',
+                 '--setenv', 'MESA_SHADER_CACHE_DISABLE', 'true', '--setenv', 'HOME', '/cache']
+    else:
+        for lib in SYSTEM_LIBS:
+            args += readonly('/lib64/' + lib, '/lib64/' + lib)
+    build = GPU_BUILD if gpu else BUILD
+    for lib in libs + (('libggml-vulkan.so.0',) if gpu else ()):
+        args += readonly(build / lib, '/whisper/' + lib)
+    return args, build
+
+
+def device_flags(gpu):
+    return [] if gpu else ['-ng']
+
+
+def parakeet_command(threads=4, model=None, gpu=None):
+    # Parakeet detects the language itself and writes only the transcript to stdout.
+    args, build = engine_base(WHISPER_LIBS + ('libparakeet.so.1',), gpu)
+    args += readonly(build / 'parakeet-cli', '/whisper/parakeet-cli')
+    args += readonly(model, '/whisper/model.bin')
+    args += ['--remount-ro', '/', '--', '/lib64/ld-linux-x86-64.so.2', '--library-path', '/whisper:/lib64',
+             '/whisper/parakeet-cli', '-m', '/whisper/model.bin', '-f', '-', *device_flags(gpu),
+             '-t', threads_for(threads)]
+    return args
+
+
+def transcriber_command(language, options):
+    model = MODELS / options['model']
+    if not model.is_file():
+        raise VoiceError(t('error.no_model'))
+    gpu = gpu_device() if options.get('gpu') else None
+    if ENGINES[options['model']] == 'parakeet':
+        return parakeet_command(options['threads'], model, gpu)
+    return whisper_command(language, options['threads'], model, gpu)
+
+
+def whisper_command(language, threads=4, model=None, gpu=None):
+    args, build = engine_base(WHISPER_LIBS, gpu)
+    args += readonly(build / 'whisper-cli', '/whisper/whisper-cli')
+    args += readonly(model, '/whisper/model.bin')
+    args += readonly('/usr/bin/bash', '/bin/bash') + readonly('/usr/bin/cat', '/bin/cat')
+    # whisper-cli 1.9.5 disables -pp for -of -. Keep the result in sandbox tmpfs,
+    # discard its realtime stdout and copy out only the validated process result.
+    args += ['--size', str(256 * 1024), '--tmpfs', '/result', '--remount-ro', '/', '--',
+             '/bin/bash', '-c', '"$@" >/dev/null && exec /bin/cat /result/text.txt', 'voice-whisper',
+             '/lib64/ld-linux-x86-64.so.2', '--library-path', '/whisper:/lib64', '/whisper/whisper-cli',
+             '-m', '/whisper/model.bin', '-f', '-', '-l', language, *device_flags(gpu),
+             '-t', threads_for(threads), '-np', '-sns', '-pp', '-otxt', '-of', '/result/text']
+    return args
+
+
+# EOF on the control pipe is the only graceful stop. The sandbox has its own wall-clock
+# watchdog even if GTK is stuck and the audio graph is producing no samples.
+RECORD_CONTROL = r'''
+limit=$1; shift
+/usr/bin/pw-record "$@" </dev/null &
+rec=$!
+IFS= read -r -t "$limit" unused
+if (( $? != 1 )); then
+    kill -KILL "$rec" 2>/dev/null
+    wait "$rec" 2>/dev/null
+    exit 124
+fi
+kill -TERM "$rec" 2>/dev/null || exit 126
+wait "$rec"
+'''
+
+
+def recorder_command(path, target):
+    # A broader read-only system library mount here keeps PipeWire plugin loading stable.
+    # No home, DBus, display, system /etc, physical devices or other Runtime sockets.
+    return box() + [*readonly('/usr/lib64', '/usr/lib64'), '--symlink', 'usr/lib64', '/lib64',
+                    *readonly('/usr/share/pipewire', '/usr/share/pipewire'),
+                    *readonly('/usr/bin/pw-record', '/usr/bin/pw-record'),
+                    *readonly('/usr/bin/bash', '/usr/bin/bash'),
+                    *readonly(path / 'pipewire-0', '/run/voice/pipewire-0'),
+                    '--setenv', 'XDG_RUNTIME_DIR', '/run/voice',
+                    '--setenv', 'PIPEWIRE_RUNTIME_DIR', '/run/voice',
+                    '--remount-ro', '/', '--', '/usr/bin/bash', '-c', RECORD_CONTROL,
+                    'voice-capture', str(HOLD_SECONDS + 2), '--remote=pipewire-0',
+                    '--media-category=Capture', '--rate=16000', '--channels=1', '--format=s16',
+                    '-P', '{ node.dont-reconnect = true node.dont-fallback = true }',
+                    '--latency=20ms', '--raw', f'--sample-count={RATE * (HOLD_SECONDS + 2)}',
+                    f'--target={target}', '-']
+
+
+PRLIMIT = '/usr/bin/prlimit'
+RECORDER_FILE_LIMIT = MAX_AUDIO + 4 * 1024 * 1024  # 15 min of audio plus margin
+ENGINE_FILE_LIMIT = 16 * 1024 * 1024  # transcript, sandbox tmpfs files, Mesa shader cache
+
+
+def limited(args, max_file_bytes):
+    """Cap the size of any file the child writes (also our nameless audio/transcript fds): a broken
+    or hostile engine cannot fill the RAM-backed runtime tmpfs. Exceeding it kills the child."""
+    return [PRLIMIT, f'--fsize={int(max_file_bytes)}', '--', *args]
+
+
+def spawn(args, *, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL):
+    return subprocess.Popen(args, stdin=stdin, stdout=stdout, stderr=stderr,
+                            cwd='/', env={}, start_new_session=True)
+
+
+def kill(proc):
+    if proc.poll() is None:
+        proc.kill()  # bubblewrap's --die-with-parent also kills the sandbox process tree
+    try:
+        proc.wait(timeout=1)
+    except subprocess.TimeoutExpired:
+        raise VoiceError(t('error.stuck')) from None
+
+
+def wave_header(size):
+    return struct.pack('<4sI4s4sIHHIIHH4sI', b'RIFF', 36 + size, b'WAVE', b'fmt ',
+                       16, 1, 1, RATE, RATE * 2, 2, 16, b'data', size)
+
+
+def clean_text(raw):
+    if len(raw) > MAX_TEXT:
+        raise VoiceError(t('error.too_big'))
+    try:
+        text = raw.decode('utf-8', errors='strict')
+    except UnicodeError:
+        raise VoiceError(t('error.utf8')) from None
+    text = text.replace('\r\n', '\n')
+    if any(unicodedata.category(c) in ('Cc', 'Cf', 'Cs') and c not in '\n\t' for c in text):
+        raise VoiceError(t('error.control'))
+    text = ' '.join(text.split())
+    # Whisper may produce just textual non-speech annotations even without spoken words.
+    if not any(c.isalnum() for c in re.sub(r'\[[^\]]*\]|\([^)]*\)|<[^>]*>', '', text)):
+        raise VoiceError(t('error.no_speech'))
+    return t('prefix.dictation') + text if text.startswith(('/', '!', '#')) else text
+
+
+PROGRESS = re.compile(rb'whisper_print_progress_callback: progress = {1,3}([0-9]{1,3})%')
+
+
+class ProgressReader:
+    def __init__(self):
+        self.pending = b''
+        self.value = None
+
+    def feed(self, data):
+        lines = (self.pending + data).split(b'\n')
+        self.pending = lines.pop()[-128:]
+        for line in lines:
+            match = PROGRESS.fullmatch(line)
+            if match:
+                value = int(match[1])
+                if 0 <= value <= 100:
+                    self.value = max(self.value or 0, value)
+        return self.value
+
+
+class Audio:
+    def __init__(self, path):
+        self.path = path
+        self.wav = anonymous_file(path)
+        self.wav.write(wave_header(0))
+        self.out = None
+        self.proc = None
+        self.control = None
+        self.diagnostics = None
+        self.progress_reader = ProgressReader()
+        self.segments = 0
+        self.offset = 44
+        self.level_end = 0
+        self.seen_size = 44
+        self.grew_at = 0.0
+        self.attempt = None
+
+    def start(self, target):
+        assert self.proc is None and self.out is None
+        if not NODE_NAME.fullmatch(target):
+            raise VoiceError(t('error.bad_microphone'))
+        if self.size >= MAX_AUDIO:
+            raise VoiceError(t('error.max_reached', minutes=HOLD_SECONDS // 60))
+        self.offset = self.wav.tell()
+        self.started = time.monotonic()
+        self.grew_at = self.started
+        self.seen_size = self.offset
+        try:
+            self.diagnostics = anonymous_file(self.path)
+            self.proc = spawn(limited(recorder_command(self.path, target), RECORDER_FILE_LIMIT), stdin=subprocess.PIPE,
+                              stdout=self.wav, stderr=self.diagnostics)
+            self.control = self.proc.stdin
+        except BaseException:
+            self.close_process()
+            raise
+
+    @property
+    def size(self):
+        return os.fstat(self.wav.fileno()).st_size - 44
+
+    @property
+    def size_since_start(self):
+        return self.wav.tell() - self.offset
+
+    def levels(self, parts=2, seconds=0.05):
+        """Peaks (dBFS, oldest first) of `parts` slices of the newest audio.
+
+        Without new audio since the last call the meter shows silence instead of freezing."""
+        if self.proc is None or self.wav.closed:
+            return None
+        end = os.fstat(self.wav.fileno()).st_size
+        if end <= self.level_end:
+            return [-100.0] * parts
+        self.level_end = end
+        end -= (end - 44) % 2
+        size = min(int(RATE * seconds) * 2, end - max(self.offset, 44))
+        size -= size % (2 * parts)
+        if size <= 0:
+            return [-100.0] * parts
+        samples = array.array('h', os.pread(self.wav.fileno(), size, end - size))
+        chunk = len(samples) // parts
+        result = []
+        for i in range(parts):
+            part = samples[i * chunk:(i + 1) * chunk]
+            peak = max(abs(min(part)), max(part)) / 32768
+            result.append(-100.0 if peak <= 0.00001 else max(-100.0, 20 * math.log10(peak)))
+        return result
+
+    def check_capture(self):
+        size = os.fstat(self.wav.fileno()).st_size
+        now = time.monotonic()
+        if size > self.seen_size:
+            self.seen_size, self.grew_at = size, now
+        elif size > self.offset and now - self.grew_at > STALL_SECONDS:
+            raise VoiceError(t('error.stalled'))
+        if self.proc.poll() is not None:
+            raise VoiceError(t('error.recorder_ended'))
+        if time.monotonic() - self.started >= HOLD_SECONDS:
+            raise VoiceError(t('error.safety_stop', minutes=HOLD_SECONDS // 60))
+        if self.size > MAX_AUDIO:
+            raise VoiceError(t('error.over_limit', minutes=HOLD_SECONDS // 60))
+
+    def stop(self):
+        proc = self.proc
+        try:
+            self.check_capture()
+            elapsed = time.monotonic() - self.started
+            if elapsed < 0.25 and not self.size_since_start:
+                self.close_process()  # do not start recording after an early key release
+                self.wav.truncate(self.offset)
+                self.wav.seek(self.offset)
+                return False
+            self.control.close()
+            code = proc.wait(timeout=0.25)
+            added = self.wav.tell() - self.offset
+            self.diagnostics.seek(0)
+            diagnostic = self.diagnostics.read(16384).lower()
+            failed = any(s in diagnostic for s in (b'[e]', b'error', b'failed'))
+            if not failed and added == 0 and elapsed < 0.25 and code in (1, 143):
+                return False
+            # pw-cat 1.6.11 sets exit status 1 on intentional termination unless drained.
+            if (failed or code not in (0, 1) or added <= 0 or added % 2
+                    or added / (RATE * 2) + 0.45 < elapsed):
+                raise VoiceError(t('error.incomplete'))
+            self.segments += 1
+            return True
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise VoiceError(t('error.stop_failed')) from exc
+        finally:
+            self.close_process()
+
+    def abort_segment(self):
+        """Drop only the segment being recorded (device lost, recorder error); keep earlier ones."""
+        self.close_process()
+        self.wav.truncate(self.offset)
+        self.wav.seek(self.offset)
+
+    def transcribe(self, language, options=None):
+        assert self.proc is None and self.out is None
+        if self.size > MAX_AUDIO or not self.size or not self.segments:
+            raise VoiceError(t('error.invalid_audio'))
+        self.wav.seek(44)
+        if not any(block.strip(b'\x00') for block in iter(lambda: self.wav.read(8192), b'')):
+            raise VoiceError(t('error.silent'))
+        os.pwrite(self.wav.fileno(), wave_header(self.size), 0)
+        self.attempt = (language, dict(options or DEFAULT_ENGINE))
+        self.run_engine()
+
+    def run_engine(self):
+        language, options = self.attempt
+        self.wav.seek(0)
+        self.out = anonymous_file(self.path)
+        self.progress_reader = ProgressReader()
+        self.proc = spawn(limited(transcriber_command(language, options), ENGINE_FILE_LIMIT), stdin=self.wav,
+                          stdout=self.out, stderr=subprocess.PIPE)
+        os.set_blocking(self.proc.stderr.fileno(), False)
+        self.started = time.monotonic()
+        # The recording stays open until a validated transcript exists, so a failed GPU run can be
+        # repeated on the CPU instead of losing the dictation.
+
+    def progress(self):
+        try:
+            chunk = os.read(self.proc.stderr.fileno(), 8192)
+        except BlockingIOError:
+            chunk = b''
+        return self.progress_reader.feed(chunk)
+
+    def transcript(self):
+        code = self.proc.poll()
+        if code is None:
+            if time.monotonic() - self.started >= TRANSCRIBE_SECONDS:
+                raise VoiceError(t('error.timeout'))
+            return None
+        if code:
+            language, options = self.attempt or (None, {})
+            if options.get('gpu'):
+                # Graphics driver or Vulkan failed (e.g. after a Mesa update): retry once on the CPU.
+                self.close_process()
+                self.out.close()
+                self.out = None
+                self.attempt = (language, {**options, 'gpu': False})
+                self.run_engine()
+                return None
+            raise VoiceError(t('error.engine'))
+        self.out.seek(0)
+        text = clean_text(self.out.read(MAX_TEXT + 1))
+        self.close()
+        return text
+
+    def close_process(self):
+        try:
+            if self.proc is not None:
+                proc, self.proc = self.proc, None
+                try:
+                    kill(proc)
+                finally:
+                    if proc.stderr is not None:
+                        proc.stderr.close()
+        finally:
+            if self.control is not None:
+                self.control.close()
+                self.control = None
+            if self.diagnostics is not None:
+                self.diagnostics.close()
+                self.diagnostics = None
+
+    def close(self):
+        try:
+            self.close_process()
+        finally:
+            self.wav.close()
+            if self.out is not None:
+                self.out.close()
+
+
+def harden_process():
+    os.umask(0o077)
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # Not dumpable: with ptrace_scope=0, other programs of the same user could otherwise read
+    # Whisptastic's memory and its nameless audio files via /proc/PID/fd.
+    import ctypes
+    if ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0) != 0:  # PR_SET_DUMPABLE = 4
+        raise OSError(ctypes.get_errno(), 'prctl(PR_SET_DUMPABLE) failed')
+    os.chdir('/')

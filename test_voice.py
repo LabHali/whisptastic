@@ -1,0 +1,1166 @@
+"""No microphone, terminal injection, clipboard, or model network calls in these tests."""
+import io
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+import wave
+
+import backend
+import i18n
+import voice
+
+i18n.set_language('de')  # the assertions below read German texts; English has its own tests
+
+# Never touch the real user preferences from tests.
+voice.SETTINGS = Path(backend.runtime_dir()) / f'herdr-voice-test-{os.getpid()}' / 'settings.json'
+
+
+class BackendTests(unittest.TestCase):
+    def test_text(self):
+        self.assertEqual(backend.clean_text(b' A\n\t B\r\n'), 'A B')
+        self.assertEqual(backend.clean_text(b'/voice'), 'Diktat: /voice')
+        for bad in (b'', b'[BLANK_AUDIO]', b'(Musik)', b'abc\x1b[201~', b'\xff', 'abc\u202e'.encode(), b'A' * (backend.MAX_TEXT + 1)):
+            with self.subTest(bad=bad[:10]), self.assertRaises(backend.VoiceError):
+                backend.clean_text(bad)
+
+    def test_progress_reader(self):
+        progress = backend.ProgressReader()
+        self.assertIsNone(progress.feed(b'sensitive diagnostic 29%\nwhisper_print_progress_callback: pro'))
+        self.assertEqual(progress.feed(b'gress =   7%\n'), 7)
+        self.assertEqual(progress.feed(b'whisper_print_progress_callback: progress = 101%\n'), 7)
+        self.assertEqual(progress.feed(b'whisper_print_progress_callback: progress =   1%\n'), 7)
+
+    def test_wav(self):
+        pcm = b'\x01\x00\x02\x00'
+        with wave.open(io.BytesIO(backend.wave_header(len(pcm)) + pcm)) as f:
+            self.assertEqual((f.getnchannels(), f.getframerate(), f.getsampwidth()), (1, 16000, 2))
+            self.assertEqual(f.readframes(2), pcm)
+
+    def test_lock_and_anonymous_inode(self):
+        # Private lock directory: independent of a VOX window that may be open right now.
+        runtime = Path(backend.runtime_dir()) / f'herdr-voice-locktest-{os.getpid()}'
+        runtime.mkdir(mode=0o700)
+        self.addCleanup(lambda: (runtime / 'herdr-voice.lock').unlink(missing_ok=True) or runtime.rmdir())
+        fd = backend.lock_runtime(runtime)
+        try:
+            with self.assertRaises(backend.VoiceError):
+                backend.lock_runtime(runtime)
+            with backend.anonymous_file(runtime) as f:
+                s = os.fstat(f.fileno())
+                self.assertEqual((stat.S_IMODE(s.st_mode), s.st_nlink), (0o600, 0))
+        finally:
+            os.close(fd)
+        os.close(backend.lock_runtime(runtime))
+
+    def test_empty_and_silent_audio(self):
+        audio = backend.Audio(backend.runtime_dir())
+        try:
+            with self.assertRaises(backend.VoiceError):
+                audio.transcribe('de')
+            audio.wav.write(bytes(400))
+            audio.segments = 1
+            with self.assertRaisesRegex(backend.VoiceError, 'stumm'):
+                audio.transcribe('de')
+        finally:
+            audio.close()
+
+    def test_lost_release(self):
+        audio = backend.Audio(backend.runtime_dir())
+        audio.proc = Mock()
+        audio.proc.poll.return_value = None
+        audio.started = 0
+        try:
+            with patch('backend.time.monotonic', return_value=backend.HOLD_SECONDS):
+                with self.assertRaisesRegex(backend.VoiceError, 'Sicherheitsstopp'):
+                    audio.check_capture()
+        finally:
+            audio.close()
+
+    def test_levels_show_new_audio_and_silence_when_the_signal_stops(self):
+        audio = backend.Audio(backend.runtime_dir())
+        try:
+            audio.offset = audio.wav.tell()
+            self.assertIsNone(audio.levels())  # not recording
+            audio.proc = Mock()
+            audio.wav.write(bytes(800) + b'\x00\x40' * 400)  # older half silent, newer half -6 dBFS
+            quiet, loud = audio.levels()
+            self.assertEqual(quiet, -100.0)
+            self.assertAlmostEqual(loud, -6.02, places=1)
+            self.assertEqual(audio.levels(), [-100.0, -100.0])  # nothing new: silence, not a frozen frame
+        finally:
+            audio.proc = None
+            audio.close()
+
+    def test_stalled_microphone_is_detected(self):
+        audio = backend.Audio(backend.runtime_dir())
+        try:
+            audio.proc = Mock()
+            audio.proc.poll.return_value = None
+            audio.offset, audio.started = audio.wav.tell(), voice.time.monotonic()
+            audio.seen_size, audio.grew_at = audio.offset, audio.started
+            audio.wav.write(bytes(3200))
+            audio.check_capture()  # growing: fine
+            audio.grew_at -= backend.STALL_SECONDS + 0.1
+            with self.assertRaisesRegex(backend.VoiceError, 'keine Daten mehr'):
+                audio.check_capture()
+        finally:
+            audio.proc = None
+            audio.close()
+
+    def test_aborted_segment_keeps_earlier_segments(self):
+        audio = backend.Audio(backend.runtime_dir())
+        try:
+            audio.wav.write(b'\x01\x00' * 1600)
+            audio.segments = 1
+            audio.offset = audio.wav.tell()
+            audio.wav.write(b'\x02\x00' * 999)  # broken second segment
+            audio.abort_segment()
+            self.assertEqual((audio.size, audio.segments), (3200, 1))
+        finally:
+            audio.close()
+
+    def test_gpu_failure_is_retried_on_the_cpu(self):
+        audio = backend.Audio(backend.runtime_dir())
+        commands = []
+        def fake_spawn(cmd, **_kw):
+            commands.append(cmd)
+            proc = Mock()
+            proc.poll.return_value = 1 if len(commands) == 1 else 0
+            proc.stderr.fileno.return_value = os.open('/dev/null', os.O_RDONLY)
+            return proc
+        try:
+            audio.wav.write(b'\x01\x00' * 1600)
+            audio.segments = 1
+            options = {'model': 'ggml-small.bin', 'threads': 4, 'gpu': True}
+            gpu = (Path('/dev/dri/renderD128'), Path('/sys/devices/x'))
+            with patch('backend.spawn', side_effect=fake_spawn), patch('backend.gpu_device', return_value=gpu), \
+                    patch('backend.kill'):
+                audio.transcribe('de', options)
+                self.assertIsNone(audio.transcript())  # GPU run failed -> CPU retry started
+                audio.out.write(b'Hallo Welt')
+                self.assertEqual(audio.transcript(), 'Hallo Welt')
+            self.assertNotIn('-ng', commands[0])
+            self.assertIn('-ng', commands[1])
+            for cmd in commands:
+                self.assertEqual(cmd[:2], ['/usr/bin/prlimit', f'--fsize={backend.ENGINE_FILE_LIMIT}'])
+        finally:
+            audio.proc = None
+            audio.close()
+
+    def test_recorder_runs_with_file_size_limit(self):
+        audio = backend.Audio(backend.runtime_dir())
+        try:
+            with patch('backend.spawn') as spawn:
+                spawn.return_value.stdin = Mock()
+                audio.start('alsa_input.test')
+            cmd = spawn.call_args[0][0]
+            self.assertEqual(cmd[:2], ['/usr/bin/prlimit', f'--fsize={backend.RECORDER_FILE_LIMIT}'])
+            self.assertIn('--target=alsa_input.test', cmd)
+        finally:
+            audio.proc = audio.control = None
+            audio.close()
+
+    def test_missing_model_gives_a_clear_message(self):
+        with patch.object(Path, 'is_file', return_value=False), \
+                self.assertRaisesRegex(backend.VoiceError, 'Kein Erkennungsmodell'):
+            backend.transcriber_command('de', {'model': 'ggml-small.bin', 'threads': 4, 'gpu': False})
+
+    def test_engine_options_reject_unknown_values(self):
+        bad = {'model': '../../etc/passwd', 'threads': True, 'gpu': 'yes'}
+        with patch.object(Path, 'is_file', return_value=True):  # also on a PC without models yet
+            self.assertEqual(backend.engine_options(bad), backend.DEFAULT_ENGINE)
+        self.assertEqual(backend.engine_options({'threads': 99})['threads'], backend.DEFAULT_ENGINE['threads'])
+
+    def test_gpu_sandbox_exposes_only_render_node(self):
+        model = backend.MODELS / 'ggml-small.bin'
+        gpu = (Path('/dev/dri/renderD128'), Path('/sys/devices/x'))
+        cmd = backend.whisper_command('de', 4, model, gpu=gpu)
+        pk = backend.parakeet_command(4, model, gpu=gpu)
+        for args in (cmd, pk):
+            devices = [args[i + 2] for i, a in enumerate(args) if a == '--dev-bind']
+            self.assertEqual(devices, ['/dev/dri/renderD128'])
+            self.assertNotIn('-ng', args)
+            self.assertIn('--unshare-all', args)
+            self.assertNotIn('--share-net', args)
+        self.assertIn('-ng', backend.parakeet_command(4, model, gpu=None))
+        self.assertIn('--new-session', cmd)
+
+    def test_gpu_choice_prefers_amd_card_with_most_vram(self):
+        root = Path(backend.runtime_dir()) / f'herdr-voice-gputest-{os.getpid()}'
+        self.addCleanup(subprocess.run, ['/usr/bin/rm', '-r', '--', str(root)], check=False)
+        cards = {'renderD128': ('0x1002', '536870912'),     # laptop iGPU (512 MB)
+                 'renderD129': ('0x1002', '17163091968'),   # dedicated card (16 GB)
+                 'renderD130': ('0x10de', '25769803776'),   # NVIDIA: not supported by the RADV sandbox
+                 'renderD131': ('0x1002', 'garbage')}       # unreadable value is skipped
+        candidates = []
+        for name, (vendor, vram) in cards.items():
+            (root / name).mkdir(parents=True)
+            (root / name / 'vendor').write_text(vendor)
+            (root / name / 'mem_info_vram_total').write_text(vram)
+            candidates.append((Path('/dev/dri') / name, root / name))
+        self.assertEqual(backend.pick_gpu(candidates)[0].name, 'renderD129')
+        self.assertEqual(backend.pick_gpu(candidates[:1])[0].name, 'renderD128')
+        self.assertIsNone(backend.pick_gpu(candidates[2:3]))
+
+    def test_gpu_falls_back_to_cpu_when_missing(self):
+        with patch('backend.gpu_device', return_value=None):
+            cmd = backend.transcriber_command('de', {'model': 'ggml-small.bin', 'threads': 4, 'gpu': True})
+        self.assertIn('-ng', cmd)
+        self.assertNotIn('--dev-bind', cmd)
+
+    def test_whisper_failure(self):
+        audio = backend.Audio(backend.runtime_dir())
+        audio.proc = Mock()
+        audio.proc.poll.return_value = 2
+        try:
+            with self.assertRaisesRegex(backend.VoiceError, 'Sandbox'):
+                audio.transcript()
+        finally:
+            audio.close()
+
+    @unittest.skipUnless(os.environ.get('VOICE_INTEGRATION') == '1', 'optional: uses installed model and synthetic speech')
+    def test_offline_whisper(self):
+        source = subprocess.check_output(['/usr/bin/espeak-ng', '-v', 'de', '--stdout', 'Die blaue Lampe steht neben dem Fenster.'])
+        pcm = subprocess.check_output(['/usr/bin/ffmpeg', '-v', 'error', '-i', '-', '-f', 's16le', '-ar', '16000', '-ac', '1', '-'], input=source)
+        cmd = backend.whisper_command('de', 4, backend.MODELS / 'ggml-small.bin')
+        reader, writer = os.pipe()
+        try:
+            p = subprocess.Popen(cmd[:1] + ['--info-fd', str(writer)] + cmd[1:],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 env={}, pass_fds=(writer,))
+        finally:
+            os.close(writer)
+        with os.fdopen(reader, 'rb') as f:
+            info = json.load(f)
+        try:
+            stdout, stderr = p.communicate(backend.wave_header(len(pcm)) + pcm, timeout=30)
+        finally:
+            backend.kill(p)
+        host_net = Path('/proc/self/ns/net').stat().st_ino
+        self.assertNotEqual(host_net, info['net-namespace'])
+        self.assertEqual(p.returncode, 0)
+        self.assertIn('Lampe', backend.clean_text(stdout))
+        self.assertEqual(backend.ProgressReader().feed(stderr), 100)
+        self.assertNotIn(b'Lampe', stderr)
+
+
+@unittest.skipUnless(os.environ.get('VOICE_INTEGRATION') == '1', 'optional: uses installed models and synthetic speech')
+class EngineIntegrationTests(unittest.TestCase):
+    """The default path (Parakeet, GPU if available) through the real sandbox, prlimit and model."""
+
+    def speech(self):
+        source = subprocess.check_output(['/usr/bin/espeak-ng', '-v', 'de', '--stdout',
+                                          'Die blaue Lampe steht neben dem Fenster.'])
+        pcm = subprocess.check_output(['/usr/bin/ffmpeg', '-v', 'error', '-i', '-', '-f', 's16le', '-ar', '16000',
+                                       '-ac', '1', '-'], input=source)
+        return backend.wave_header(len(pcm)) + pcm
+
+    def run_engine(self, gpu):
+        options = {'model': 'ggml-parakeet-tdt-0.6b-v3-q4_k.bin', 'threads': 4, 'gpu': gpu}
+        if not (backend.MODELS / options['model']).is_file():
+            self.skipTest('Parakeet q4_k not installed')
+        cmd = backend.limited(backend.transcriber_command('de', options), backend.ENGINE_FILE_LIMIT)
+        result = subprocess.run(cmd, input=self.speech(), capture_output=True, env={}, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr[-400:])
+        self.assertIn('Lampe', backend.clean_text(result.stdout))
+        return cmd
+
+    def test_parakeet_cpu(self):
+        self.assertIn('-ng', self.run_engine(False))
+
+    def test_parakeet_gpu(self):
+        if backend.gpu_device() is None:
+            self.skipTest('no AMD GPU / Vulkan build')
+        cmd = self.run_engine(True)
+        self.assertNotIn('-ng', cmd)
+        self.assertIn('MESA_SHADER_CACHE_DISABLE', cmd)
+
+
+class KeyStateTests(unittest.TestCase):
+    def setUp(self):
+        self.w = voice.VoiceWindow.__new__(voice.VoiceWindow)
+        self.w.args = SimpleNamespace(host='Pi', language='de')
+        self.w.held = set()
+        self.w.pending_action = None
+        self.w.space_mode = 'tap'
+        self.w.mode_selector = Mock()
+        self.w.record_key = None
+        self.w.payload = None
+        self.w.deadline = None
+        self.w.state = 'pause'
+        self.w.active_once = True
+        self.w.activated_at = 0.0
+        self.w.window, self.w.audio, self.w.status, self.w.loop = (Mock() for _ in range(4))
+        self.w.audio.segments = 0
+        self.w.audio.size = 0
+        self.w.progress, self.w.detail, self.w.elapsed = Mock(), Mock(), Mock()
+        self.w.present_state = Mock()
+        self.w.meter = voice.LevelMeter()
+        self.w.wave = Mock()
+        self.w.audio.levels.return_value = [-20.0, -20.0]
+        self.w.settings_button, self.w.hint = Mock(), Mock()
+        self.w.microphone = Mock(return_value='test-mic')
+        self.w.quiet_ticks, self.w.recording_hint, self.w.capture_live = 0, '', False
+        self.w.microphone_note, self.w.reset_armed_at = None, 0.0
+        self.w.update_progress = Mock()
+        self.w.parent_alive = Mock(return_value=True)
+        self.w.dots, self.w.dot_mode = [], 'idle'
+        self.w.layered, self.w.margin, self.w.drag_offset = False, None, None
+        self.w.studio_record = Mock()
+        self.w.shown_at = 0.0
+        self.w.view, self.w.warned, self.w.dot_ticks = 'studio', set(), set()
+
+    def down(self, key):
+        self.w.press(None, key, key, 0)
+
+    def up(self, key):
+        self.w.release(None, key, key, 0)
+
+    def test_idle_window_does_not_record_or_time_out(self):
+        for _ in range(3):
+            self.assertTrue(self.w.tick())
+        self.w.audio.start.assert_not_called()
+        self.assertEqual(self.w.state, 'pause')
+
+    def test_hold_mode_repeats_only_one_segment_and_allows_second(self):
+        self.w.space_mode = 'hold'
+        space = voice.Gdk.KEY_space
+        self.down(space)
+        self.down(space)
+        self.assertEqual(self.w.state, 'record')
+        self.w.audio.start.assert_called_once()
+        self.up(space)
+        self.w.audio.stop.assert_called_once()
+        self.assertEqual(self.w.state, 'pause')
+        self.down(space)
+        self.assertEqual(self.w.audio.start.call_count, 2)
+
+    def test_tap_space_starts_on_press_and_stops_without_hold(self):
+        space = voice.Gdk.KEY_space
+        self.up(space)  # orphaned release from the invoking terminal does nothing
+        self.w.audio.start.assert_not_called()
+        self.down(space)
+        self.w.audio.start.assert_called_once()  # key-down: no first syllable lost
+        self.down(space)  # autorepeat
+        self.up(space)
+        self.w.audio.start.assert_called_once()
+        self.w.audio.stop.assert_not_called()
+        self.assertEqual(self.w.state, 'record')
+        self.w.audio.segments = 1
+        self.down(space)
+        self.down(space)
+        self.w.audio.stop.assert_called_once()
+        self.w.audio.transcribe.assert_not_called()
+        self.assertEqual(self.w.state, 'pause')
+        self.up(space)
+        self.w.audio.transcribe.assert_called_once_with('de', voice.engine_options({}))
+        self.assertEqual(self.w.state, 'transcribe')
+
+    def test_changed_mode_updates_hint_without_starting_recording(self):
+        self.w.space_hint = Mock()
+        with patch('voice.save_settings'):
+            self.w.on_space_mode(Mock(), 'hold')
+        self.assertEqual(self.w.space_mode, 'hold')
+        self.w.space_hint.set_text.assert_called_once_with(i18n.t('hint.hold'))
+        self.w.audio.start.assert_not_called()
+
+    def test_enter_cannot_repeat_into_pi_during_handoff(self):
+        enter = voice.Gdk.KEY_Return
+        self.w.audio.segments = 1
+        self.down(enter)
+        self.up(enter)
+        self.w.audio.transcribe.assert_called_once_with('de', voice.engine_options({}))
+        self.down(enter)
+        self.w.audio.transcript.return_value = 'Lokaler Entwurf'
+        self.assertTrue(self.w.tick())
+        self.assertEqual(self.w.state, 'transcribe')
+        self.down(enter)  # autorepeat
+        self.up(enter)
+        self.assertFalse(self.w.tick())
+        self.assertEqual(self.w.exit_code, 0)
+        self.w.audio.transcript.assert_called_once()
+
+    def test_enter_starts_on_press_and_stops_on_next_press(self):
+        enter = voice.Gdk.KEY_Return
+        self.up(enter)  # orphaned release from the invoking terminal must not start
+        self.w.audio.start.assert_not_called()
+        self.down(enter)
+        self.w.audio.start.assert_called_once()  # key-down: no first syllable lost
+        self.down(enter)  # autorepeat
+        self.up(enter)
+        self.w.audio.start.assert_called_once()
+        self.assertEqual(self.w.state, 'record')
+        self.assertIsNone(self.w.record_key)
+        self.w.audio.segments = 1
+        self.down(enter)
+        self.down(enter)
+        self.w.audio.stop.assert_called_once()
+        self.w.audio.transcribe.assert_not_called()
+        self.up(enter)
+        self.w.audio.transcribe.assert_called_once_with('de', voice.engine_options({}))
+        self.assertEqual(self.w.state, 'transcribe')
+
+    def test_focus_loss_keeps_transcription_and_delivers_draft(self):
+        self.w.state = 'transcribe'
+        self.w.held = {voice.Gdk.KEY_Return}
+        self.w.window.is_active.return_value = False
+        self.w.focus_changed()
+        self.assertEqual(self.w.state, 'transcribe')
+        self.assertEqual(self.w.held, set())
+        self.w.audio.transcript.return_value = 'Lokaler Entwurf'
+        self.assertFalse(self.w.tick())
+        self.assertEqual((self.w.exit_code, self.w.payload), (0, 'Lokaler Entwurf'))
+
+    def test_focus_loss_keeps_recording(self):
+        self.w.state = 'record'
+        self.w.audio.started = voice.time.monotonic()
+        self.w.audio.size_since_start = 3200
+        self.w.window.is_active.return_value = False
+        self.w.focus_changed()
+        self.assertTrue(self.w.tick())
+        self.assertEqual(self.w.state, 'record')
+        self.w.audio.stop.assert_not_called()
+        self.assertEqual(list(self.w.meter.history), [-20.0, -20.0])  # meter keeps sampling in the background
+
+    def test_focus_loss_drops_half_finished_key_action(self):
+        self.w.pending_action = (65, 'start', voice.Gdk.KEY_space)
+        self.w.held = {65}
+        self.w.window.is_active.return_value = False
+        self.w.focus_changed()
+        self.assertIsNone(self.w.pending_action)
+        self.w.window.is_active.return_value = True
+        self.down(voice.Gdk.KEY_space)  # not mistaken for autorepeat after returning
+        self.assertEqual(self.w.state, 'record')
+        self.w.audio.start.assert_called_once()
+
+    def test_pause_mode_space_pauses_and_only_enter_transcribes(self):
+        self.w.space_mode = 'pause'
+        space, enter = voice.Gdk.KEY_space, voice.Gdk.KEY_Return
+        self.down(space)
+        self.up(space)
+        self.assertEqual(self.w.state, 'record')
+        self.w.audio.segments = 1
+        self.down(space)
+        self.up(space)
+        self.assertEqual(self.w.state, 'pause')
+        self.w.audio.transcribe.assert_not_called()
+        self.down(space)
+        self.up(space)
+        self.assertEqual((self.w.state, self.w.audio.start.call_count), ('record', 2))
+        self.w.audio.segments = 2
+        self.down(enter)
+        self.up(enter)
+        self.w.audio.transcribe.assert_called_once_with('de', voice.engine_options({}))
+        self.assertEqual(self.w.state, 'transcribe')
+
+    def test_reset_discards_audio_and_returns_to_ready(self):
+        self.w.runtime = Path('/run/test')
+        old = self.w.audio
+        self.w.state = 'record'
+        with patch('voice.Audio') as audio:
+            self.down(voice.Gdk.KEY_BackSpace)
+        old.close.assert_called_once()
+        audio.assert_called_once_with(Path('/run/test'))
+        self.assertEqual((self.w.state, self.w.payload, self.w.audio), ('pause', None, audio.return_value))
+
+    def test_reset_is_ignored_in_preview(self):
+        self.w.runtime = Path('/run/test')
+        self.w.state = 'preview'
+        with patch('voice.Audio') as audio:
+            self.w.reset()
+        audio.assert_not_called()
+
+    def wave_run(self, silence_db, speech_dbs, seed=1):
+        import random
+        rnd = random.Random(seed)
+        meter = voice.LevelMeter()
+        silence = [meter.push(silence_db + rnd.uniform(-3, 3)) for _ in range(40)]
+        # Words with short gaps back to the room level, like counting to ten.
+        speech = [meter.push(rnd.choice(speech_dbs) if (i // 4) % 3 else silence_db) for i in range(120)]
+        return silence, speech
+
+    def test_wave_hides_room_noise_and_follows_speech(self):
+        # Two real USB microphone measurements: low gain (-50/-37/-7) and high gain (-38/-20/-9 dBFS).
+        for silence_db, speech_dbs in ((-50.5, (-42, -36, -30, -24, -7)), (-37.6, (-30, -24, -20, -14, -9))):
+            with self.subTest(silence=silence_db):
+                silence, speech = self.wave_run(silence_db, speech_dbs)
+                self.assertLess(max(silence[10:]), 0.25)  # room noise after 0.5 s
+                self.assertGreater(max(speech), 0.95)
+                self.assertGreater(sum(v > 0.3 for v in speech) / len(speech), 0.35)  # visibly moving
+                self.assertLess(sum(v > 0.95 for v in speech) / len(speech), 0.35)  # not stuck at full
+
+    def test_recording_state_turns_live_with_first_audio(self):
+        self.w.space_mode = 'pause'
+        self.w.audio.started = voice.time.monotonic()
+        self.w.audio.size_since_start = 0
+        self.down(voice.Gdk.KEY_space)
+        self.assertFalse(self.w.capture_live)
+        self.assertTrue(self.w.tick())
+        self.assertFalse(self.w.capture_live)
+        self.w.audio.size_since_start = 3200
+        self.assertTrue(self.w.tick())
+        self.assertTrue(self.w.capture_live)
+        self.w.status.set_text.assert_called_with('')  # the pulsing live dot replaces the words
+        self.assertEqual(self.w.dot_mode, 'live')
+
+    def test_muted_microphone_is_reported_and_cleared(self):
+        self.w.detail = Mock()
+        self.w.quiet_ticks, self.w.recording_hint = 0, 'Space pausiert'
+        for _ in range(voice.MUTED_TICKS):
+            self.w.check_muted(-84.0)
+        self.assertIn('stummgeschaltet', self.w.detail.set_text.call_args[0][0])
+        self.w.detail.get_text.return_value = 'Kaum Signal · Mikrofon stummgeschaltet oder Gain auf null?'
+        self.w.check_muted(-30.0)
+        self.w.detail.set_text.assert_called_with('Space pausiert')
+
+    def test_push_to_talk_pauses_when_focus_is_lost(self):
+        self.w.space_mode = 'hold'
+        self.w.audio.stop.return_value = True
+        self.w.audio.segments = 1
+        self.down(voice.Gdk.KEY_space)
+        self.assertEqual(self.w.state, 'record')
+        self.w.window.is_active.return_value = False
+        self.w.focus_changed()
+        self.w.audio.stop.assert_called_once()
+        self.assertEqual(self.w.state, 'pause')  # microphone off, recorded part kept
+
+    def test_keys_right_after_the_window_appears_are_ignored(self):
+        self.w.active_once = False
+        self.w.window.is_active.return_value = True
+        self.w.focus_changed()
+        self.down(voice.Gdk.KEY_space)  # still typing into the terminal
+        self.w.audio.start.assert_not_called()
+        self.w.activated_at -= voice.ACTIVATION_GRACE
+        self.up(voice.Gdk.KEY_space)
+        self.down(voice.Gdk.KEY_space)
+        self.w.audio.start.assert_called_once()
+
+    def test_unexpected_error_stops_audio_instead_of_killing_the_watchdog(self):
+        self.w.state = 'record'
+        self.w.audio.started = voice.time.monotonic()
+        self.w.audio.check_capture.side_effect = TypeError('boom')
+        self.w.hint = Mock()
+        self.assertTrue(self.w.tick())  # timer keeps running
+        self.assertEqual(self.w.state, 'error')
+        self.assertIsNone(self.w.audio)  # recorder closed
+
+    def test_child_processes_get_a_file_size_limit(self):
+        cmd = backend.limited(['/usr/bin/bwrap', 'x'], backend.ENGINE_FILE_LIMIT)
+        self.assertEqual(cmd[:3], ['/usr/bin/prlimit', f'--fsize={backend.ENGINE_FILE_LIMIT}', '--'])
+
+    def test_device_names_cannot_spoof_with_control_or_bidi_characters(self):
+        self.assertEqual(backend.display_text('Evil\u202eBSU · tsaCdauQ\x07'), 'EvilBSU · tsaCdauQ')
+        self.assertEqual(backend.display_text(None), '')
+        self.assertEqual(len(backend.display_text('x' * 500)), 120)
+
+    def test_failing_segment_keeps_earlier_segments(self):
+        self.w.space_mode = 'pause'
+        self.w.audio.segments = 2
+        self.w.audio.size = 32000 * 20
+        self.down(voice.Gdk.KEY_space)
+        self.w.audio.started = voice.time.monotonic()
+        self.w.audio.check_capture.side_effect = backend.VoiceError('Mikrofon liefert keine Daten mehr (getrennt?).')
+        self.assertTrue(self.w.tick())
+        self.w.audio.abort_segment.assert_called_once()
+        self.assertEqual(self.w.state, 'pause')  # not 'error': 20 s of earlier dictation survive
+        self.w.audio.check_capture.side_effect = None
+        self.down(voice.Gdk.KEY_Return)
+        self.up(voice.Gdk.KEY_Return)
+        self.w.audio.transcribe.assert_called_once()
+
+    def test_limit_pauses_instead_of_discarding(self):
+        self.w.state = 'record'
+        self.w.audio.segments = 3
+        self.w.audio.stop.return_value = True
+        self.w.audio.size = backend.MAX_AUDIO
+        self.assertTrue(self.w.tick())
+        self.assertEqual(self.w.state, 'pause')
+        self.w.audio.close.assert_not_called()
+        self.assertIsNone(self.w.deadline)  # paused work is never dropped by a timeout
+
+    def test_backspace_asks_before_discarding_long_recordings(self):
+        self.w.runtime = Path('/run/test')
+        self.w.audio.size = 32000 * 45  # 45 s
+        old = self.w.audio
+        with patch('voice.Audio'):
+            self.down(voice.Gdk.KEY_BackSpace)
+            self.up(voice.Gdk.KEY_BackSpace)
+            old.close.assert_not_called()
+            self.assertIn('noch einmal', self.w.detail.set_text.call_args[0][0])
+            self.down(voice.Gdk.KEY_BackSpace)
+        old.close.assert_called_once()
+
+    def test_fallback_microphone_is_shown_in_the_recording_card(self):
+        self.w.space_mode = 'pause'
+        def mic():
+            self.w.microphone_note = 'Gewähltes Mikrofon nicht verbunden · Systemstandard wird genutzt: Laptop · Intern'
+            return 'alsa_input.laptop'
+        self.w.microphone = mic
+        self.down(voice.Gdk.KEY_space)
+        self.assertIn('nicht verbunden', self.w.recording_hint)
+
+    def test_recording_uses_resolved_microphone(self):
+        self.w.space_mode = 'pause'
+        self.down(voice.Gdk.KEY_space)
+        self.w.audio.start.assert_called_once_with('test-mic')
+
+    @staticmethod
+    def pipewire(default='alsa_input.usb-microphone', bluetooth_source=False, bluetooth_idle=False):
+        """Shape of real `pw-dump` output (trimmed to the fields VOX reads)."""
+        objects = [
+            {'id': 45, 'type': 'PipeWire:Interface:Device', 'info': {'props': {
+                'device.description': 'Ryzen HD Audio Controller', 'device.bus': 'pci', 'device.api': 'alsa'}}},
+            {'id': 107, 'type': 'PipeWire:Interface:Device', 'info': {'props': {
+                'device.description': 'Generic USB Microphone', 'device.bus': 'usb', 'device.api': 'alsa'}}},
+            {'id': 60, 'type': 'PipeWire:Interface:Node', 'info': {'props': {
+                'media.class': 'Audio/Source', 'node.name': 'alsa_input.pci-mic1', 'device.id': 45,
+                'node.description': 'Ryzen HD Audio Controller Digital Microphone', 'priority.session': 2000}}},
+            {'id': 111, 'type': 'PipeWire:Interface:Node', 'info': {'props': {
+                'media.class': 'Audio/Source', 'node.name': 'alsa_input.usb-microphone', 'device.id': 107,
+                'node.description': 'Generic USB Microphone Analoges Stereo', 'priority.session': 2109}}},
+            {'id': 70, 'type': 'PipeWire:Interface:Node', 'info': {'props': {
+                'media.class': 'Audio/Sink', 'node.name': 'alsa_output.hdmi', 'node.description': 'HDMI'}}},
+            {'id': 0, 'type': 'PipeWire:Interface:Metadata', 'props': {'metadata.name': 'default'},
+             'metadata': [{'key': 'default.audio.source', 'value': {'name': default}}]},
+        ]
+        if bluetooth_source or bluetooth_idle:
+            objects.append({'id': 200, 'type': 'PipeWire:Interface:Device', 'info': {
+                'props': {'device.description': 'BT Headphones', 'device.api': 'bluez5', 'device.bus': 'bluetooth'},
+                'params': {'EnumProfile': [{'name': 'a2dp-sink', 'available': 'yes'},
+                                           {'name': 'headset-head-unit', 'available': 'yes'}]}}})
+        if bluetooth_source:
+            objects.append({'id': 201, 'type': 'PipeWire:Interface:Node', 'info': {'props': {
+                'media.class': 'Audio/Source', 'node.name': 'bluez_input.02_00_00_00_00_01.0', 'device.id': 200,
+                'node.description': 'BT Headphones', 'priority.session': 2010}}})
+        return objects
+
+    def test_inventory_uses_system_names_and_connection_type(self):
+        inv = backend.parse_inventory(self.pipewire())
+        self.assertEqual([m.title for m in inv.microphones],
+                         ['Generic USB Microphone Analoges Stereo · USB', 'Ryzen HD Audio Controller Digital Microphone · Intern'])
+        self.assertEqual(inv.default, 'alsa_input.usb-microphone')
+        self.assertEqual(inv.idle_headsets, [])
+
+    def test_bluetooth_headset_is_detected_with_and_without_active_microphone(self):
+        active = backend.parse_inventory(self.pipewire(bluetooth_source=True))
+        self.assertIn('BT Headphones · Bluetooth', [m.title for m in active.microphones])
+        self.assertEqual(active.idle_headsets, [])
+        idle = backend.parse_inventory(self.pipewire(bluetooth_idle=True))
+        self.assertNotIn('bluetooth', [m.kind for m in idle.microphones])
+        self.assertEqual(len(idle.idle_headsets), 1)
+        self.assertIn('Profil „Headset“', idle.idle_headsets[0])
+
+    def test_bluetooth_headset_with_voice_profile_disabled_in_system(self):
+        # Real Bluetooth headphones: WirePlumber allows only A2DP (bluez5.roles), no HFP/HSP.
+        objects = self.pipewire() + [{'id': 139, 'type': 'PipeWire:Interface:Device', 'info': {
+            'props': {'device.description': 'BT Headphones', 'device.api': 'bluez5', 'device.bus': 'bluetooth',
+                      'device.form-factor': 'headset'},
+            'params': {'EnumProfile': [{'name': 'off', 'available': 'yes'}, {'name': 'a2dp-sink', 'available': 'yes'}]}}}]
+        inv = backend.parse_inventory(objects)
+        self.assertNotIn('bluetooth', [m.kind for m in inv.microphones])
+        self.assertEqual(len(inv.idle_headsets), 1)
+        self.assertIn('im System deaktiviert', inv.idle_headsets[0])
+
+    def test_auto_follows_system_default_then_priority(self):
+        inv = backend.parse_inventory(self.pipewire(default='alsa_input.pci-mic1'))
+        self.assertEqual(backend.resolve_microphone('auto', inv)[0].name, 'alsa_input.pci-mic1')
+        unplugged = backend.parse_inventory(self.pipewire(default='alsa_input.gone'))
+        self.assertEqual(backend.resolve_microphone('auto', unplugged)[0].name, 'alsa_input.usb-microphone')
+
+    def test_fixed_microphone_falls_back_when_disconnected(self):
+        inv = backend.parse_inventory(self.pipewire(default='alsa_input.pci-mic1'))
+        self.assertEqual(backend.resolve_microphone('alsa_input.usb-microphone', inv),
+                         (inv.find('alsa_input.usb-microphone'), None))
+        mic, note = backend.resolve_microphone('bluez_input.gone', inv)
+        self.assertEqual(mic.name, 'alsa_input.pci-mic1')
+        self.assertIn('nicht verbunden', note)
+        with self.assertRaisesRegex(backend.VoiceError, 'Kein Mikrofon'):
+            backend.resolve_microphone('auto', backend.AudioInventory())
+
+    def test_inventory_rejects_hostile_or_malformed_data(self):
+        hostile = self.pipewire() + [
+            {'id': 300, 'type': 'PipeWire:Interface:Node', 'info': {'props': {
+                'media.class': 'Audio/Source', 'node.name': 'evil; rm -rf ~', 'node.description': 'x'}}},
+            {'id': 301, 'type': 'PipeWire:Interface:Node', 'info': {'props': {
+                'media.class': 'Audio/Source', 'node.name': 'alsa_input.long', 'node.description': 'A\n' * 500}}},
+            'garbage', {'type': 'PipeWire:Interface:Node', 'info': 'x'},
+        ]
+        inv = backend.parse_inventory(hostile)
+        self.assertNotIn('evil; rm -rf ~', [m.name for m in inv.microphones])
+        self.assertLessEqual(max(len(m.label) for m in inv.microphones), 120)
+        self.assertNotIn('\n', ''.join(m.label for m in inv.microphones))
+        self.assertEqual(backend.parse_inventory({'not': 'a list'}).microphones, [])
+        with patch('backend.subprocess.check_output', side_effect=OSError):
+            self.assertEqual(backend.audio_inventory().microphones, [])
+        with self.assertRaisesRegex(backend.VoiceError, 'Mikrofonname'):
+            backend.Audio.start(Mock(proc=None, out=None), 'bad name')
+
+    def test_mic_test_traffic_light(self):
+        import settings_window
+        v = settings_window.verdict
+        self.assertEqual(v(-84, -90)[1], 'red')       # muted
+        self.assertEqual(v(-48, -50)[1], 'idle')      # only room noise
+        self.assertEqual(v(-44, -60)[1], 'amber')     # speech, but quiet
+        self.assertEqual(v(-12, -50)[1], 'green')
+        self.assertEqual(v(-2, -50)[1], 'green')      # loud plosive is not clipping
+        self.assertEqual(v(-0.2, -50)[1], 'red')      # real clipping
+
+    def test_space_mode_is_saved(self):
+        self.w.space_hint = Mock()
+        with patch('voice.save_settings') as save:
+            self.w.on_space_mode(Mock(), 'pause')
+        save.assert_called_once_with(space_mode='pause')
+        self.w.space_hint.set_text.assert_called_once_with(i18n.t('hint.pause'))
+
+    def test_fertig_button_stops_and_transcribes_like_enter(self):
+        self.w.space_mode = 'pause'
+        self.w.transcribe = Mock()
+        self.down(voice.Gdk.KEY_space)
+        self.up(voice.Gdk.KEY_space)
+        self.assertEqual(self.w.state, 'record')
+        self.w.audio.stop.return_value = True
+        self.w.audio.segments = 1
+        self.w.click_done()
+        self.w.audio.stop.assert_called_once()
+        self.w.transcribe.assert_called_once()
+
+    def test_fertig_button_without_audio_does_nothing(self):
+        self.w.transcribe = Mock()
+        self.w.click_done()
+        self.w.transcribe.assert_not_called()
+        self.w.audio.start.assert_not_called()
+
+    def test_pill_record_button_toggles_and_respects_pending_keys(self):
+        self.w.click_record()
+        self.assertEqual(self.w.state, 'record')
+        self.w.audio.start.assert_called_once_with('test-mic')
+        self.w.click_record()
+        self.assertEqual(self.w.state, 'pause')
+        self.w.pending_action = (1, 'start', voice.Gdk.KEY_space)
+        self.w.click_record()
+        self.assertEqual(self.w.state, 'pause')  # a key action in flight wins over the mouse
+
+    def test_p_toggles_view_in_every_state_but_never_starts_audio(self):
+        self.w.toggle_view = Mock()
+        self.w.state = 'transcribe'
+        self.down(voice.Gdk.KEY_p)
+        self.w.toggle_view.assert_called_once_with()
+        self.w.audio.start.assert_not_called()
+
+    def test_layer_position_stays_on_screen(self):
+        self.assertEqual(voice.layer_margin(0.5, 2560, 600), 980)
+        self.assertEqual(voice.layer_margin(0.0, 2560, 600), voice.LAYER_EDGE)
+        self.assertEqual(voice.layer_margin(1.0, 2560, 600), 2560 - 600 - voice.LAYER_EDGE)
+        self.assertEqual(voice.layer_margin(0.5, 500, 600), 0)  # wider than the screen: no negative margin
+        self.assertEqual(voice.drag_margin(400, 120, 2560, 600), 520)
+        self.assertEqual(voice.drag_margin(400, -900, 2560, 600), voice.LAYER_EDGE)
+        self.assertEqual(voice.drag_margin(1900, 500, 2560, 600), 2560 - 600 - voice.LAYER_EDGE)
+
+    def test_saved_position_is_validated(self):
+        for saved, expected in ((0.25, 0.25), ('x', 0.5), (7, 0.5), (None, 0.5), (True, 0.5)):
+            with patch('voice.load_settings', return_value={'position': saved}):
+                w = voice.VoiceWindow(SimpleNamespace(host='Pi', language='de'))
+            self.assertEqual(w.position, expected, saved)
+            w.window.destroy()
+
+    def test_input_is_ignored_until_the_layer_is_visible(self):
+        self.w.shown_at = None
+        self.down(voice.Gdk.KEY_space)
+        self.w.click_record()
+        self.w.audio.start.assert_not_called()
+        self.w.shown_at = voice.time.monotonic()  # just appeared: grace period
+        self.w.click_record()
+        self.w.audio.start.assert_not_called()
+
+    def test_hold_mode_recording_started_by_click_stops_on_space_and_focus_loss(self):
+        self.w.space_mode = 'hold'
+        self.w.click_record()
+        self.assertEqual(self.w.state, 'record')
+        self.down(voice.Gdk.KEY_space)
+        self.assertEqual(self.w.state, 'pause')
+        self.up(voice.Gdk.KEY_space)
+        self.w.click_record()
+        self.w.window.is_active.return_value = False
+        self.w.focus_changed()
+        self.assertEqual(self.w.state, 'pause')
+
+    def test_escape_and_parent_eof(self):
+        self.down(voice.Gdk.KEY_Escape)
+        self.assertEqual(self.w.exit_code, 1)
+        self.w.state = 'record'
+        self.w.parent_alive.return_value = False
+        self.assertFalse(self.w.tick())
+        self.assertEqual(self.w.exit_code, 1)
+
+
+
+class UiTests(unittest.TestCase):
+    """Real GTK widgets (fallback window, no layer shell, no microphone)."""
+
+    def setUp(self):
+        with patch('voice.load_settings', return_value={}):
+            self.w = voice.VoiceWindow(SimpleNamespace(host='Pi', language='de'))
+        self.w.audio = SimpleNamespace(segments=0, size=0)
+
+    def tearDown(self):
+        self.w.window.destroy()
+
+    def test_ready_state_runs_no_frame_clock_callbacks(self):
+        self.w.present_state('Bereit', '', '')
+        self.assertEqual(self.w.meter.drawn, {})
+        self.assertEqual(self.w.dot_ticks, set())
+        self.w.meter.push(-20.0)
+        self.assertEqual(set(self.w.meter.drawn), {self.w.wave, self.w.pill_wave})
+
+    def test_state_matrix(self):
+        w = self.w
+        w.state = 'pause'
+        w.present_state('Bereit', '', '')
+        self.assertFalse(w.done_button.get_sensitive())  # nothing recorded yet
+        self.assertTrue(w.settings_button.get_sensitive())
+        self.assertEqual(w.dot_mode, 'idle')
+        w.state, w.capture_live, w.audio.segments = 'record', True, 1
+        w.present_state('Aufnahme', '', '', 'recording')
+        self.assertTrue(w.done_button.get_sensitive())
+        self.assertTrue(w.pill_done.get_sensitive())
+        self.assertFalse(w.settings_button.get_sensitive())
+        self.assertFalse(w.mode_selector.get_sensitive())
+        self.assertEqual(w.dot_mode, 'live')
+        self.assertEqual(w.record_button.get_icon_name(), 'media-playback-pause-symbolic')
+        w.state = 'transcribe'
+        w.present_state('Verarbeitung', 'Wird transkribiert', '', 'processing')
+        self.assertFalse(w.done_button.get_sensitive())
+        self.assertFalse(w.record_button.get_sensitive())
+        self.assertEqual(w.wave_stack.get_visible_child_name(), 'progress')
+        self.assertEqual(w.dot_mode, 'processing')
+
+    def test_view_toggle_and_its_limits(self):
+        w = self.w
+        w.toggle_view()
+        self.assertEqual(w.views.get_visible_child_name(), 'pill')
+        self.assertTrue(w.window.has_css_class('pill'))
+        w.state = 'error'
+        w.present_state('Fehler', 'Nichts eingefügt', 'x', 'failed')
+        self.assertEqual(w.view, 'studio')  # details only fit the studio
+        self.assertFalse(w.window.has_css_class('pill'))
+        w.state = 'preview'
+        w.toggle_view()
+        self.assertEqual(w.view, 'studio')
+
+    def test_warnings_leave_the_pill_once_per_kind(self):
+        w = self.w
+        w.toggle_view('pill')
+        w.warn('Noch 00:59 bis zur Maximallänge', 'limit')
+        self.assertEqual(w.view, 'studio')
+        w.toggle_view('pill')
+        w.warn('Noch 00:58 bis zur Maximallänge', 'limit')
+        self.assertEqual(w.view, 'pill')  # the user went back on purpose
+        w.warn('', 'microphone')
+        self.assertEqual(w.view, 'pill')  # no text, no jump
+
+    def test_p_is_ignored_in_preview(self):
+        self.w.state, self.w.shown_at = 'preview', 0.0
+        self.w.toggle_view = Mock()
+        self.w.press(None, voice.Gdk.KEY_p, 33, 0)
+        self.w.toggle_view.assert_not_called()
+
+    def test_drag_saves_only_after_movement(self):
+        w = self.w
+        w.margin, w.span = (400, 28), (2560, 1396)
+        with patch('voice.save_settings') as save, patch.object(w, 'layer_size', return_value=(600, 400)):
+            w.drag_begin(None, 0, 0)
+            w.drag_end()
+            save.assert_not_called()
+            w.drag_begin(None, 0, 0)
+            w.margin = (520, 300)
+            w.drag_end()
+            save.assert_called_once_with(position=round(820 / 2560, 4), lift=round(300 / 1396, 4))
+
+    def test_drag_moves_freely_in_both_directions_and_stays_on_screen(self):
+        w = self.w
+        w.span, w.committed, w.margin = (2560, 1396), (400, 28), (400, 28)
+        with patch.object(w, 'layer_size', return_value=(600, 400)), \
+                patch.object(voice, 'LayerShell', Mock()):
+            w.drag_update(None, 100, -300)  # right and up
+            self.assertEqual(w.margin, (500, 328))
+            w.drag_update(None, -5000, 5000)  # far left and down: clamped
+            self.assertEqual(w.margin, (voice.LAYER_EDGE, voice.LAYER_EDGE))
+            w.drag_update(None, 0, -5000)  # far up: below the top edge
+            self.assertEqual(w.margin[1], 1396 - 400 - voice.LAYER_EDGE)
+
+    def test_saved_vertical_position_is_validated(self):
+        for saved, expected in ((0.3, 0.3), (2, None), ('x', None), (False, None)):
+            with patch('voice.load_settings', return_value={'lift': saved}):
+                w = voice.VoiceWindow(SimpleNamespace(host='Pi', language='de'))
+            self.assertEqual(w.lift, expected, saved)
+            w.window.destroy()
+
+    def test_first_placement_gives_up_and_shows(self):
+        w = self.w
+        w.layered = True
+        w.window.set_opacity(0)
+        with patch.object(w, 'place', return_value=False):
+            results = [w.place_first() for _ in range(voice.PLACE_TRIES)]
+        self.assertTrue(all(results[:-1]))
+        self.assertFalse(results[-1])
+        self.assertEqual(w.window.get_opacity(), 1)
+        self.assertIsNotNone(w.shown_at)
+
+    def test_language_switch_is_live(self):
+        w = self.w
+        w.state = 'pause'
+        try:
+            with patch.object(w, 'microphone'):
+                w.set_language('en')
+            self.assertEqual(w.mode_buttons['tap'].get_label(), 'Space finishes')
+            self.assertEqual(w.kicker.get_text(), 'READY')
+            self.assertEqual(w.done_button.get_tooltip_text(), 'Done (Enter)')
+        finally:
+            i18n.set_language('de')
+
+    def test_css_follows_the_system_colour_scheme(self):
+        provider = voice.STYLE[0]
+        settings = voice.Gtk.Settings.get_default()
+        before = settings.props.gtk_interface_color_scheme
+        try:
+            settings.props.gtk_interface_color_scheme = voice.Gtk.InterfaceColorScheme.LIGHT
+            self.assertEqual(provider.props.prefers_color_scheme, voice.Gtk.InterfaceColorScheme.LIGHT)
+            self.assertEqual(voice.theme(), 'light')
+            settings.props.gtk_interface_color_scheme = voice.Gtk.InterfaceColorScheme.DARK
+            self.assertEqual(provider.props.prefers_color_scheme, voice.Gtk.InterfaceColorScheme.DARK)
+            self.assertEqual(voice.theme(), 'dark')
+        finally:
+            settings.props.gtk_interface_color_scheme = before
+
+
+def load_claude_editor():
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_loader
+    loader = SourceFileLoader('claude_editor', str(Path(__file__).with_name('claude-editor')))
+    module = module_from_spec(spec_from_loader('claude_editor', loader))
+    loader.exec_module(module)
+    return module
+
+
+class LanguageTests(unittest.TestCase):
+    def tearDown(self):
+        i18n.set_language('de')
+
+    def test_every_text_exists_in_both_languages(self):
+        for key, texts in i18n.STRINGS.items():
+            self.assertEqual(set(texts), set(i18n.LANGUAGES), key)
+            self.assertTrue(all(texts.values()), key)
+
+    def test_switch_changes_texts_and_errors(self):
+        i18n.set_language('en')
+        self.assertEqual(i18n.t('mode.pause'), 'Space pauses')
+        with self.assertRaises(backend.VoiceError) as caught:
+            backend.clean_text(b'   ')
+        self.assertIn('nothing sent', str(caught.exception))
+        self.assertEqual(backend.clean_text(b'/help'), 'Dictation: /help')
+        i18n.set_language('de')
+        self.assertEqual(backend.clean_text(b'/help'), 'Diktat: /help')
+
+    def test_unknown_language_falls_back_to_english(self):
+        i18n.set_language('fr')
+        self.assertEqual(i18n.language(), 'en')
+
+    def test_system_language_ignores_the_c_locale_of_harnesses(self):
+        with patch.dict(os.environ, {'LANG': 'C.UTF-8', 'LC_ALL': '', 'LC_MESSAGES': '', 'LANGUAGE': ''}), \
+                patch.object(i18n.Path, 'read_text', return_value='[Formats]\nLANG=de_DE.UTF-8\n'):
+            self.assertEqual(i18n.system_language(), 'de')
+        with patch.dict(os.environ, {'LANG': 'en_GB.UTF-8'}):
+            self.assertEqual(i18n.system_language(), 'en')
+
+    def test_choice_from_settings_is_validated(self):
+        for saved, expected in (('de', 'de'), ('en', 'en'), ('auto', 'auto'), ('xx', 'auto'), (3, 'auto')):
+            with patch('builtins.open', unittest.mock.mock_open(read_data=json.dumps({'ui_language': saved}))):
+                self.assertEqual(i18n.configured(), expected, saved)
+
+    def test_mode_names_say_what_space_does(self):
+        i18n.set_language('en')
+        self.assertEqual([i18n.t(k) for k in voice.MODES.values()], ['Space pauses', 'Space finishes', 'Hold Space'])
+        i18n.set_language('de')
+        self.assertEqual([i18n.t(k) for k in voice.MODES.values()], ['Space pausiert', 'Space beendet', 'Space halten'])
+
+class ConversationViewTests(unittest.TestCase):
+    """Classic Claude: the conversation stays visible during dictation; fullscreen Claude is left alone."""
+
+    def run_view(self, tui, fail=False):
+        editor = load_claude_editor()
+        written = []
+        with patch.object(editor, 'claude_tui', return_value=tui), \
+                patch.object(editor.os, 'open', return_value=99) as opened, \
+                patch.object(editor.os, 'write', side_effect=lambda fd, data: written.append(data) or len(data)), \
+                patch.object(editor.os, 'close'):
+            try:
+                with editor.ConversationView():
+                    if fail:
+                        raise RuntimeError
+            except RuntimeError:
+                pass
+        return written, opened
+
+    def test_classic_mode_shows_the_conversation_and_switches_back(self):
+        self.assertEqual(self.run_view('default')[0], [b'\x1b[?1049l', b'\x1b[?1049h'])
+
+    def test_switch_back_happens_even_on_errors(self):
+        self.assertEqual(self.run_view('default', fail=True)[0][-1], b'\x1b[?1049h')
+
+    def test_fullscreen_mode_is_left_alone(self):
+        written, opened = self.run_view('fullscreen')
+        self.assertEqual(written, [])
+        opened.assert_not_called()
+
+    def test_tui_setting_is_read_like_claude(self):
+        import tempfile
+        editor = load_claude_editor()
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as project:
+            Path(home, '.claude').mkdir()
+            Path(home, '.claude/settings.json').write_text(json.dumps({'tui': 'fullscreen'}))
+            with patch.object(editor.Path, 'home', return_value=Path(home)), \
+                    patch.object(editor.Path, 'cwd', return_value=Path(project)):
+                self.assertEqual(editor.claude_tui(), 'fullscreen')
+                Path(project, '.claude').mkdir()
+                Path(project, '.claude/settings.local.json').write_text(json.dumps({'tui': 'default'}))
+                self.assertEqual(editor.claude_tui(), 'default')  # project setting wins
+
+
+class ClaudeOverlayTests(unittest.TestCase):
+    """Strg+Alt+V via Herdr: Claude stays visible, the finished text is handed over through a private file."""
+
+    def setUp(self):
+        import tempfile
+        self.editor = load_claude_editor()
+        self.runtime = Path(tempfile.mkdtemp())
+        self.root = self.runtime / 'herdr-voice-claude.test'
+        self.root.mkdir(mode=0o700)
+        self.env = patch.dict(os.environ, {'HERDR_VOICE_CLAUDE_TMP': str(self.root)})
+        self.env.start()
+        self.runtime_patch = patch.object(self.editor, 'runtime_dir', return_value=self.runtime)
+        self.runtime_patch.start()
+
+    def tearDown(self):
+        import shutil
+        self.env.stop()
+        self.runtime_patch.stop()
+        shutil.rmtree(self.runtime)
+
+    def pending(self, text='Hallo Claude', mode=0o600, age=0):
+        path = self.editor.pending_path(self.root, create=True)
+        path.write_text(json.dumps({'version': 1, 'text': text}))
+        path.chmod(mode)
+        if age:
+            os.utime(path, (time_now() - age, time_now() - age))
+        return path
+
+    def test_pending_text_is_taken_once(self):
+        path = self.pending()
+        self.assertEqual(self.editor.take_pending(), b'Hallo Claude')
+        self.assertFalse(path.exists())
+        self.assertIsNone(self.editor.take_pending())
+
+    def test_pending_text_lives_outside_claudes_tmpdir(self):
+        self.assertNotEqual(self.editor.pending_path(self.root, create=True).parent, self.root)
+        self.assertEqual(oct(self.editor.pending_path(self.root).parent.stat().st_mode & 0o777), '0o700')
+        (self.root / 'whisptastic-pending.json').write_text(json.dumps({'version': 1, 'text': 'untergeschoben'}))
+        self.assertIsNone(self.editor.take_pending())  # a file in Claude's TMPDIR is never read
+
+    def test_text_not_requested_just_now_is_left_alone(self):
+        path = self.pending(age=self.editor.TAKE_SECONDS + 5)
+        self.assertIsNone(self.editor.take_pending())
+        self.assertTrue(path.exists())  # overlay() delivers it again on the next Ctrl+Alt+V
+
+    def test_exposed_pending_text_is_dropped(self):
+        path = self.pending(mode=0o644)
+        self.assertIsNone(self.editor.take_pending())
+        self.assertFalse(path.exists())
+
+    def test_pending_text_is_cleaned_like_a_dictation(self):
+        self.pending('/clear alles')
+        self.assertEqual(self.editor.take_pending(), b'Diktat: /clear alles')
+
+    def test_write_is_atomic_and_private(self):
+        path = self.editor.pending_path(self.root, create=True)
+        self.editor.write_pending(path, b'Hallo')
+        self.assertEqual(oct(path.stat().st_mode & 0o777), '0o600')
+        self.assertEqual(sorted(p.name for p in path.parent.iterdir()), [path.name])  # no temp file left
+
+    def test_only_the_topmost_running_claude_process_counts(self):
+        env = {b'VISUAL': str(self.editor.EDITOR).encode(), b'HERDR_VOICE_CLAUDE_TMP': str(self.root).encode()}
+        replies = {('pane', 'get', 'wH:p1'): {'result': {'pane': {'agent_session': {'agent': 'claude'}}}},
+                   ('pane', 'process-info', '--pane', 'wH:p1'): {'result': {'process_info': {
+                       'foreground_processes': [{'pid': 300}, {'pid': 200}, {'pid': 100}]}}}}
+        tree = {100: (1, 'S'), 200: (100, 'S'), 300: (200, 'S')}  # wrapper -> claude -> MCP server
+        envs = {100: {}, 200: env, 300: env}  # the wrapper exports VISUAL only after its own start
+        with patch.object(self.editor, 'herdr', side_effect=lambda *a: replies[a]), \
+                patch.object(self.editor, 'process_info', side_effect=lambda pid: tree[pid]), \
+                patch.object(self.editor, 'process_env', side_effect=lambda pid: envs[pid]):
+            self.assertEqual(self.editor.claude_in_pane('wH:p1'), (200, self.root))
+            tree[200] = (100, 'T')  # Ctrl+Z: stopped
+            self.assertIsNone(self.editor.claude_in_pane('wH:p1'))
+
+    def test_nothing_is_sent_when_claude_left_the_pane_during_dictation(self):
+        answers = iter([(os.getpid(), self.root), None])
+        with patch.dict(os.environ, {'HERDR_ACTIVE_PANE_ID': 'wH:p1'}), \
+                patch.object(self.editor, 'claude_in_pane', side_effect=lambda pane: next(answers)), \
+                patch.object(self.editor, 'herdr') as herdr, \
+                patch.object(self.editor, 'notify') as notify, \
+                patch.object(self.editor, 'dictate', return_value=b'Hallo'):
+            self.assertEqual(self.editor.overlay(), 0)
+        herdr.assert_not_called()
+        notify.assert_called_once()
+
+    def test_other_panes_get_the_key_unchanged(self):
+        calls = []
+        with patch.dict(os.environ, {'HERDR_ACTIVE_PANE_ID': 'wH:p9'}), \
+                patch.object(self.editor, 'claude_in_pane', return_value=None), \
+                patch.object(self.editor, 'herdr', side_effect=lambda *a: calls.append(a) or {}), \
+                patch.object(self.editor, 'dictate') as dictate:
+            self.assertEqual(self.editor.overlay(), 0)
+        self.assertEqual(calls, [('pane', 'send-keys', 'wH:p9', 'ctrl+alt+v')])
+        dictate.assert_not_called()
+
+    def test_claude_pane_gets_only_ctrl_g_after_the_text_is_ready(self):
+        calls = []
+
+        def herdr(*args):
+            calls.append(args)
+            if args[:2] == ('pane', 'send-keys'):
+                self.assertEqual(self.editor.take_pending(), b'Hallo')  # Claude's editor takes it
+            return {}
+
+        with patch.dict(os.environ, {'HERDR_ACTIVE_PANE_ID': 'wH:p1'}), \
+                patch.object(self.editor, 'claude_in_pane', return_value=(os.getpid(), self.root)), \
+                patch.object(self.editor, 'herdr', side_effect=herdr), \
+                patch.object(self.editor, 'dictate', return_value=b'Hallo'):
+            self.assertEqual(self.editor.overlay(), 0)
+        self.assertEqual(calls, [('pane', 'send-keys', 'wH:p1', 'ctrl+g')])  # no text, no Enter
+
+    def test_cancelled_dictation_sends_nothing(self):
+        with patch.dict(os.environ, {'HERDR_ACTIVE_PANE_ID': 'wH:p1'}), \
+                patch.object(self.editor, 'claude_in_pane', return_value=(os.getpid(), self.root)), \
+                patch.object(self.editor, 'herdr') as herdr, \
+                patch.object(self.editor, 'dictate', return_value=None):
+            self.assertEqual(self.editor.overlay(), 0)
+        herdr.assert_not_called()
+
+    def test_bad_pane_ids_are_rejected(self):
+        for bad in ('wH:p1; rm -rf ~', '--help', ''):
+            with patch.dict(os.environ, {'HERDR_ACTIVE_PANE_ID': bad}), \
+                    patch.object(self.editor, 'herdr') as herdr:
+                self.assertEqual(self.editor.overlay(), 1, bad)
+        herdr.assert_not_called()
+
+
+def time_now():
+    import time
+    return time.time()
+
+if __name__ == '__main__':
+    unittest.main()

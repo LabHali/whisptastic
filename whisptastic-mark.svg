@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Whisptastic mark without tile, for the UI header and the wordmark lockup. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="210" height="128" viewBox="20 58 210 128">
+  <defs>
+    <linearGradient id="band" gradientUnits="userSpaceOnUse" x1="34" y1="0" x2="214" y2="0">
+      <stop offset="0" stop-color="#bd93f9"/><stop offset="0.55" stop-color="#6f8dff"/><stop offset="1" stop-color="#00b4ff"/>
+    </linearGradient>
+  </defs>
+  <path d="M30 130 l10 -12 l10 24 l11 -40 l11 52 l10 -24 C94 112 96 86 106 86 C116 86 118 176 131 176 C143 176 141 112 151 112 C161 112 159 176 173 176 C187 176 191 86 205 86"
+        fill="none" stroke="url(#band)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="215" cy="74" r="10" fill="#00d1c1"/>
+</svg>

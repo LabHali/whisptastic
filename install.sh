@@ -1,0 +1,234 @@
+#!/usr/bin/bash
+# Whisptastic installer: sets up or verifies the local dictation tool on this machine (Fedora, KDE Wayland).
+#
+#   ./install.sh --check   only report what is missing or different, change nothing
+#   ./install.sh           install / repair (idempotent: safe to run again)
+#   ./install.sh --herdr   additionally bind Strg+Alt+V in Herdr, so Claude stays visible while dictating
+#
+# What it does: checks system packages, builds whisper.cpp v1.9.5 (CPU and, if possible, Vulkan),
+# downloads the Parakeet model and verifies its SHA256 before first use, installs launchers, icon,
+# start menu entry and the Pi/OMP extensions with this machine's paths, then runs the tests.
+# It never overwrites ~/.claude/keybindings.json, the WezTerm config or WirePlumber settings; it
+# prints what to merge by hand. No audio is recorded.
+set -euo pipefail
+umask 077
+
+HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+TARGET="$HOME/.local/share/herdr-voice"
+WHISPER="$HOME/.local/src/whisper.cpp"
+WHISPER_TAG=v1.9.5
+CHECK=0
+HERDR_BIND=0  # --herdr: add the Strg+Alt+V binding to ~/.config/herdr/config.toml (backup first)
+for arg in "$@"; do
+  case $arg in
+    --check) CHECK=1 ;;
+    --herdr) HERDR_BIND=1 ;;
+    *) printf 'Unbekannte Option: %s (erlaubt: --check, --herdr)\n' "$arg" >&2; exit 2 ;;
+  esac
+done
+
+# Verified model files (SHA256 from Hugging Face LFS; size in bytes). Only these are installed.
+declare -A MODEL_URL=(
+  [ggml-parakeet-tdt-0.6b-v3-q4_k.bin]=https://huggingface.co/ggml-org/parakeet-GGUF/resolve/main/ggml-parakeet-tdt-0.6b-v3-q4_k.bin
+  [ggml-parakeet-tdt-0.6b-v3-q8_0.bin]=https://huggingface.co/ggml-org/parakeet-GGUF/resolve/main/ggml-parakeet-tdt-0.6b-v3-q8_0.bin
+)
+declare -A MODEL_SHA=(
+  [ggml-parakeet-tdt-0.6b-v3-q4_k.bin]=8b205b8b39c6535e153de6fb11c51db46125d45c4f16ba496fe41a0fe71b885e
+  [ggml-parakeet-tdt-0.6b-v3-q8_0.bin]=4d64e9e96c2792186d072fde0034df0ad670cf680a2f53069052ead827fd600e
+)
+REQUIRED_MODEL=ggml-parakeet-tdt-0.6b-v3-q4_k.bin
+
+ok()   { printf '  ok    %s\n' "$*"; }
+todo() { printf '  TODO  %s\n' "$*"; TODOS=$((TODOS + 1)); }
+fail() { printf '  FEHLER %s\n' "$*" >&2; exit 1; }
+step() { printf '\n== %s\n' "$*"; }
+TODOS=0
+
+# Write a file only if its content differs (so --check can report and reruns change nothing).
+put() {  # put <mode> <path>  (content on stdin)
+  local mode=$1 path=$2 tmp
+  tmp=$(mktemp)
+  cat > "$tmp"
+  if [[ -f "$path" ]] && cmp -s "$tmp" "$path"; then
+    ok "$path"
+    rm -f -- "$tmp"
+  elif ((CHECK)); then
+    todo "$path fehlt oder weicht ab"
+    rm -f -- "$tmp"
+  else
+    mkdir -p -- "$(dirname -- "$path")"
+    install -m "$mode" -- "$tmp" "$path"
+    rm -f -- "$tmp"
+    ok "$path geschrieben"
+  fi
+}
+
+step "1. Systempakete"
+missing=()
+for cmd in python3 bwrap pw-record pw-dump prlimit flock findmnt sha256sum curl git cmake g++; do
+  command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
+done
+/usr/bin/python3 -c 'import gi; gi.require_version("Gtk", "4.0"); from gi.repository import Gtk' 2>/dev/null \
+  || missing+=("python3-gobject/gtk4")
+if ((${#missing[@]})); then
+  fail "Fehlt: ${missing[*]}
+        Installieren: sudo dnf install python3-gobject gtk4 bubblewrap pipewire-utils util-linux curl git cmake gcc-c++"
+fi
+ok "Python/GTK 4, bubblewrap, PipeWire-Werkzeuge, Build-Werkzeuge"
+if [[ -f /usr/lib64/libgtk4-layer-shell.so.0 ]]; then ok "gtk4-layer-shell (schwebende Ebene über dem Chat)"
+else todo "Für die schwebende Ebene: sudo dnf install gtk4-layer-shell (ohne: normales Fenster)"; fi
+VULKAN_DEPS=1
+for pkg in vulkan-headers vulkan-loader-devel glslc spirv-headers-devel mesa-vulkan-drivers; do
+  rpm -q "$pkg" >/dev/null 2>&1 || VULKAN_DEPS=0
+done
+if ((VULKAN_DEPS)); then ok "Vulkan-Build-Pakete"; else
+  todo "Für Grafikkarte (optional): sudo dnf install vulkan-headers vulkan-loader-devel glslc spirv-headers-devel mesa-vulkan-drivers"
+fi
+
+step "2. Programmdateien in $TARGET"
+if [[ "$HERE" != "$TARGET" ]]; then
+  for f in backend.py i18n.py voice.py settings_window.py voice.css harness.mjs claude-editor whisptastic.svg whisptastic-mark.svg test_voice.py README.md install.sh; do
+    mode=600; [[ $f == claude-editor || $f == install.sh ]] && mode=700
+    put "$mode" "$TARGET/$f" < "$HERE/$f"
+  done
+  for f in herdr-voice claude-voice; do put 700 "$TARGET/bin/$f" < "$HERE/bin/$f"; done
+else
+  ok "läuft bereits aus $TARGET"
+fi
+[[ -d "$TARGET" ]] && ! ((CHECK)) && chmod 700 "$TARGET"
+
+step "3. whisper.cpp $WHISPER_TAG"
+if [[ ! -d "$WHISPER/.git" ]]; then
+  if ((CHECK)); then todo "whisper.cpp fehlt in $WHISPER"; else
+    git clone --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp.git "$WHISPER"
+  fi
+fi
+if [[ -d "$WHISPER/.git" ]]; then
+  tag=$(git -C "$WHISPER" describe --tags 2>/dev/null || echo unbekannt)
+  [[ $tag == "$WHISPER_TAG" ]] && ok "Quelltext $tag" || todo "whisper.cpp steht auf $tag statt $WHISPER_TAG"
+  if [[ -x "$WHISPER/build/bin/parakeet-cli" && -x "$WHISPER/build/bin/whisper-cli" ]]; then ok "CPU-Build"
+  elif ((CHECK)); then todo "CPU-Build fehlt"
+  else
+    cmake -S "$WHISPER" -B "$WHISPER/build" -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF >/dev/null
+    cmake --build "$WHISPER/build" --target whisper-cli parakeet-cli -j "$(nproc)" >/dev/null
+    ok "CPU-Build erstellt"
+  fi
+  if [[ -f "$WHISPER/build-vulkan/bin/libggml-vulkan.so.0" ]]; then ok "Vulkan-Build (Grafikkarte)"
+  elif ((CHECK || ! VULKAN_DEPS)); then todo "Vulkan-Build fehlt (ohne ihn rechnet Whisptastic auf dem Prozessor)"
+  else
+    cmake -S "$WHISPER" -B "$WHISPER/build-vulkan" -DGGML_VULKAN=ON -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF >/dev/null
+    cmake --build "$WHISPER/build-vulkan" --target whisper-cli parakeet-cli -j "$(nproc)" >/dev/null
+    ok "Vulkan-Build erstellt"
+  fi
+fi
+
+step "4. Modelle (Download nur mit Prüfsumme)"
+for model in "${!MODEL_URL[@]}"; do
+  path="$WHISPER/models/$model"
+  if [[ -f "$path" ]]; then
+    if [[ $(sha256sum -- "$path" | cut -d' ' -f1) == "${MODEL_SHA[$model]}" ]]; then ok "$model (SHA256 geprüft)"
+    else fail "$model: Prüfsumme falsch. Datei nicht verwenden, löschen und neu laden: rm -f '$path'"; fi
+  elif [[ $model != "$REQUIRED_MODEL" ]]; then
+    ok "$model optional, nicht installiert"
+  elif ((CHECK)); then todo "$model fehlt"
+  else
+    dir=$(mktemp -d)  # untrusted download: own empty directory, verified before it is moved in place
+    curl -sSL --fail -o "$dir/$model" "${MODEL_URL[$model]}"
+    if [[ $(sha256sum -- "$dir/$model" | cut -d' ' -f1) != "${MODEL_SHA[$model]}" ]]; then
+      rm -rf -- "$dir"; fail "$model: Prüfsumme stimmt nicht, Download verworfen."
+    fi
+    mkdir -p "$WHISPER/models"; mv -- "$dir/$model" "$path"; chmod 444 -- "$path"; rmdir -- "$dir"
+    ok "$model geladen und geprüft"
+  fi
+done
+
+step "5. Starter, Icon, Startmenü"
+put 755 "$HOME/.local/bin/herdr-voice" < "$HERE/bin/herdr-voice"
+put 755 "$HOME/.local/bin/claude-voice" < "$HERE/bin/claude-voice"
+put 644 "$HOME/.local/share/icons/hicolor/scalable/apps/whisptastic.svg" < "$HERE/whisptastic.svg"
+put 644 "$HOME/.local/share/applications/whisptastic.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Whisptastic
+GenericName=Lokales Diktat
+Comment=Lokales Diktat mit Parakeet, Audio bleibt auf dem Rechner
+Exec=$HOME/.local/bin/herdr-voice
+Icon=whisptastic
+Terminal=false
+Categories=Utility;
+StartupWMClass=whisptastic
+EOF
+# Entries of the earlier name VOX: removed only if they are exactly ours.
+for old in "$HOME/.local/share/applications/herdr-voice.desktop" "$HOME/.local/share/icons/hicolor/scalable/apps/vox.svg"; do
+  [[ -f $old && ! -L $old ]] || continue
+  if [[ $old == *.desktop ]] && ! grep -qx "Exec=$HOME/.local/bin/herdr-voice" "$old"; then continue; fi
+  if ((CHECK)); then todo "Alter VOX-Eintrag $old (wird beim Installieren entfernt)"; else rm -f -- "$old"; ok "$old entfernt"; fi
+done
+if ! ((CHECK)); then
+  gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+  command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
+fi
+
+step "6. Harness-Anbindungen"
+if [[ -d "$HOME/.pi/agent" ]]; then
+  put 644 "$HOME/.pi/agent/extensions/herdr-voice.ts" <<EOF
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
+import { registerVoice } from "$TARGET/harness.mjs";
+
+export default function (pi: ExtensionAPI) {
+  registerVoice(pi, "Pi", matchesKey, truncateToWidth);
+}
+EOF
+else ok "Pi nicht installiert, übersprungen"; fi
+if [[ -d "$HOME/.omp/agent" ]]; then
+  put 644 "$HOME/.omp/agent/extensions/herdr-voice.ts" <<EOF
+import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import { matchesKey, truncateToWidth } from "@oh-my-pi/pi-tui";
+import { registerVoice } from "$TARGET/harness.mjs";
+
+export default function (omp: ExtensionAPI) {
+  registerVoice(omp, "OMP", matchesKey, truncateToWidth, "voice-local");
+}
+EOF
+else ok "OMP nicht installiert, übersprungen"; fi
+HERDR_CONFIG="$HOME/.config/herdr/config.toml"
+if ! command -v herdr >/dev/null 2>&1 && [[ ! -x "$HOME/.local/bin/herdr" ]]; then
+  ok "Herdr nicht installiert: Claude nutzt den klassischen Weg (Strg+G bzw. Strg+Alt+V über Claude)"
+elif grep -qs 'claude-editor --overlay' "$HERDR_CONFIG"; then
+  ok "Herdr-Taste Strg+Alt+V (Claude bleibt sichtbar)"
+elif ((HERDR_BIND && ! CHECK)); then
+  mkdir -p -- "$(dirname -- "$HERDR_CONFIG")"
+  [[ -f $HERDR_CONFIG ]] && cp -p -- "$HERDR_CONFIG" "$HERDR_CONFIG.vor-whisptastic.$(date +%Y%m%d%H%M%S)"
+  cat >> "$HERDR_CONFIG" <<EOF
+
+# Whisptastic: Strg+Alt+V opens dictation while Claude stays visible; other panes get the key unchanged.
+[[keys.command]]
+key = "ctrl+alt+v"
+type = "shell"
+command = "$TARGET/claude-editor --overlay"
+description = "Whisptastic"
+EOF
+  if herdr config check >/dev/null 2>&1; then
+    herdr server reload-config >/dev/null 2>&1 || true
+    ok "Herdr-Taste eingetragen und Konfiguration neu geladen (Sicherung: $HERDR_CONFIG.vor-whisptastic.*)"
+  else
+    todo "Herdr meldet einen Konfigurationsfehler: herdr config check"
+  fi
+else
+  todo "Herdr: ./install.sh --herdr ausführen, damit Claude beim Diktat sichtbar bleibt (trägt Strg+Alt+V ein, mit Sicherung)"
+fi
+if grep -qs '"ctrl+alt+v": "chat:externalEditor"' "$HOME/.claude/keybindings.json"; then ok "Claude-Tastenbelegung"
+else todo "Claude: in ~/.claude/keybindings.json im Kontext \"Chat\" ergänzen: \"ctrl+alt+v\": \"chat:externalEditor\" (README, Abschnitt Installation)"; fi
+if grep -qs "118;7u" "$HOME/.config/wezterm/wezterm.lua" "$HOME/.wezterm.lua"; then ok "WezTerm-Tastenkombination"
+else todo "WezTerm: Zeile aus README (Abschnitt Installation) in die keys-Liste übernehmen"; fi
+
+step "7. Selbsttest"
+if [[ -f "$TARGET/test_voice.py" ]]; then
+  if (cd "$TARGET" && /usr/bin/python3 -B -m unittest 2>&1 | tail -1 | grep -q '^OK'); then ok "Unit-Tests grün"
+  else todo "Unit-Tests rot: cd $TARGET && /usr/bin/python3 -B -m unittest -v"; fi
+fi
+
+printf '\n'
+if ((TODOS)); then printf '%d offene Punkte (siehe TODO oben).\n' "$TODOS"; else printf 'Whisptastic ist vollständig eingerichtet.\n'; fi
+if ! ((CHECK)); then printf 'Danach: Pi einmal /reload, OMP und Claude (mit claude-voice) neu starten.\n'; fi

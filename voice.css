@@ -1,0 +1,212 @@
+/* Whisptastic – scoped to the dictation and settings windows.
+   Light and dark follow the system (GTK 4.20+ prefers-color-scheme, read from the desktop portal).
+   Metrics: controls 30 px high, radius 8 px; groups 12 px; surfaces 16 px; pill fully round.
+   The window itself is transparent: .voice-surface draws the card, so the floating layer has
+   real rounded corners and a soft shadow. */
+
+window.voice-window {
+  --bg: #141821; --bg2: #10131a; --line: #252b37; --text: #eef2f8; --sub: #98a2b5; --soft: #1a1f2a;
+  --raised: #1f2532; --accent: #00b4ff; --accent-text: #ffffff; --accent-soft: rgba(0, 180, 255, 0.16);
+  --rec: #ff4d6d; --ok: #39d98a; --warn: #ffb547; --key: #1d2330; --keyline: #2e3646;
+  --shadow: rgba(0, 0, 0, 0.55); --edge: rgba(255, 255, 255, 0.04);
+  background: transparent;
+  color: var(--text);
+  font-family: Cantarell, "Noto Sans", sans-serif;
+}
+@media (prefers-color-scheme: light) {
+  window.voice-window {
+    --bg: #ffffff; --bg2: #f6f7f9; --line: #e3e6ec; --text: #141821; --sub: #5d6677; --soft: #f1f3f7;
+    --raised: #e9ecf2; --accent: #0a84ff; --accent-text: #ffffff; --accent-soft: rgba(10, 132, 255, 0.12);
+    --rec: #e5384f; --ok: #1fae63; --warn: #c77800; --key: #f2f4f8; --keyline: #d8dce4;
+    --shadow: rgba(20, 30, 50, 0.20); --edge: rgba(0, 0, 0, 0.06);
+  }
+}
+/* The card is the window's own CSD frame: GTK then knows the shadow size and leaves the shadow out of
+   the input region, so the transparent edge never blocks clicks on the chat or the panel behind. */
+window.voice-window.csd {
+  background-color: var(--bg);
+  background-image: linear-gradient(to bottom, var(--bg), var(--bg2));
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 8px 22px var(--shadow), 0 0 0 1px var(--edge);
+}
+window.voice-window.csd.pill { border-radius: 999px; background-image: none; }
+window.voice-window .voice-no-titlebar { min-height: 0; background: none; box-shadow: none; }
+
+
+/* Header */
+.voice-window .voice-header { padding: 14px 16px 0 20px; }
+.voice-window .voice-wordmark { font-size: 17px; font-weight: 600; color: var(--text); letter-spacing: 0.2px; }
+.voice-window .voice-dialog-title { font-size: 15px; font-weight: 700; color: var(--text); }
+
+/* Shared controls */
+.voice-window button {
+  min-height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  background-image: none;
+  color: var(--sub);
+  box-shadow: none;
+  text-shadow: none;
+  outline: none;
+  padding: 0 12px;
+}
+.voice-window button:hover { background: var(--raised); color: var(--text); }
+.voice-window button:disabled { background: var(--soft); color: var(--sub); border-color: var(--line); }
+.voice-window button:disabled image, .voice-window button:disabled label { opacity: 0.55; }
+.voice-window .voice-icon { min-width: 30px; padding: 0; }
+.voice-window .voice-icon image { -gtk-icon-size: 15px; }
+.voice-window .voice-close image { -gtk-icon-size: 13px; }
+.voice-window .voice-close:hover { background: rgba(255, 77, 109, 0.14); color: var(--rec); border-color: transparent; }
+.voice-window .voice-chip {
+  min-height: 26px; padding: 0 10px; border-radius: 999px; background: transparent;
+  font-size: 12px; font-weight: 400;
+}
+.voice-window .voice-chip image { -gtk-icon-size: 13px; }
+
+.voice-window .voice-modes {
+  border: 1px solid var(--line); border-radius: 9px; background: var(--soft); padding: 0;
+}
+.voice-window .voice-modes button {
+  min-height: 26px; padding: 0 11px; border: none; border-radius: 8px; background: transparent;
+  font-size: 12px; font-weight: 400; color: var(--sub);
+}
+.voice-window .voice-modes button:checked {
+  background: var(--bg); color: var(--text); box-shadow: 0 1px 2px var(--shadow);
+}
+.voice-window .voice-modes:disabled button:checked, .voice-window .voice-modes button:disabled { opacity: 0.55; }
+
+/* Live indicator and timer */
+.voice-window .voice-kicker {
+  font-family: "JetBrains Mono", monospace; font-size: 12px; font-weight: 700; letter-spacing: 1.6px;
+  color: var(--sub);
+}
+.voice-window .recording .voice-kicker { color: var(--rec); }
+.voice-window .processing .voice-kicker { color: var(--accent); }
+.voice-window .finished .voice-kicker { color: var(--ok); }
+.voice-window .failed .voice-kicker { color: var(--warn); }
+.voice-window .voice-timer {
+  font-family: "JetBrains Mono", monospace; font-size: 56px; font-weight: 600; letter-spacing: -1px;
+  font-feature-settings: "tnum"; color: var(--text);
+}
+.voice-window .voice-timer-limit {
+  font-family: "JetBrains Mono", monospace; font-size: 18px; color: var(--sub); font-feature-settings: "tnum";
+}
+.voice-window .voice-pill-timer {
+  font-family: "JetBrains Mono", monospace; font-size: 20px; font-weight: 600; font-feature-settings: "tnum";
+  color: var(--text);
+}
+.voice-window .voice-state { color: var(--text); font-size: 14px; font-weight: 600; }
+.voice-window .voice-detail { color: var(--sub); font-size: 12.5px; }
+.voice-window .failed .voice-state { color: var(--warn); }
+
+.voice-window progressbar trough { background: var(--soft); min-height: 6px; border: 0; border-radius: 999px; }
+.voice-window progressbar progress {
+  background-image: linear-gradient(to right, #bd93f9, var(--accent));
+  min-height: 6px; min-width: 0; margin: 0; border: 0; border-radius: 999px;
+}
+
+/* Footer */
+.voice-window .voice-footer {
+  padding: 12px 16px 12px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--soft);
+  border-radius: 0 0 15px 15px;
+}
+.voice-window .voice-hint { color: var(--sub); font-size: 12.5px; }
+.voice-window .voice-key {
+  font-family: "JetBrains Mono", monospace; font-size: 11px; font-weight: 600;
+  color: var(--text); background: var(--key);
+  border: 1px solid var(--keyline); border-bottom-width: 2px; border-radius: 6px; padding: 1px 7px;
+}
+.voice-window button.voice-primary {
+  min-height: 34px; padding: 0 8px 0 14px; border-radius: 9px; border-color: transparent;
+  background: var(--accent); color: var(--accent-text); font-weight: 700; font-size: 13px;
+}
+.voice-window button.voice-primary:disabled { background: var(--soft); color: var(--sub); border-color: var(--line); }
+.voice-window button.voice-primary:disabled .voice-key { background: var(--key); border-color: var(--keyline); color: var(--sub); }
+.voice-window button.voice-primary:hover { background: shade(var(--accent), 1.08); color: var(--accent-text); }
+.voice-window button.voice-primary .voice-key {
+  background: rgba(255, 255, 255, 0.18); border-color: rgba(255, 255, 255, 0.28); color: var(--accent-text);
+}
+
+/* Pill */
+.voice-window .voice-pill { min-height: 64px; padding: 0 10px 0 22px; }
+.voice-window button.voice-round {
+  min-width: 44px; min-height: 44px; padding: 0; border-radius: 999px;
+}
+.voice-window button.voice-round image { -gtk-icon-size: 18px; }
+.voice-window button.voice-round.voice-go { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+.voice-window button.voice-round.voice-go:hover { background: shade(var(--accent), 1.08); }
+.voice-window button.voice-flat { background: transparent; border-color: transparent; }
+.voice-window button.voice-flat:hover { background: var(--soft); }
+
+/* Standalone preview */
+.voice-window .voice-preview { border: 1px solid var(--line); border-radius: 10px; }
+.voice-window textview, .voice-window textview text { background: var(--soft); color: var(--text); }
+.voice-window textview text selection { background: var(--accent); color: var(--accent-text); }
+
+/* Settings, system-settings style */
+.voice-window .voice-group-title { font-size: 12px; font-weight: 700; color: var(--sub); margin: 4px 4px 0; }
+.voice-window .voice-group { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.voice-window .voice-row { padding: 11px 16px; min-height: 36px; border-top: 1px solid var(--line); }
+.voice-window .voice-row:first-child { border-top: none; }
+.voice-window .voice-row-title { font-size: 13.5px; font-weight: 600; color: var(--text); }
+.voice-window .voice-row-sub { font-size: 12px; color: var(--sub); }
+.voice-window dropdown > button { color: var(--text); font-size: 13px; font-weight: 400; padding: 0 10px; }
+.voice-window spinbutton {
+  min-height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--soft);
+  color: var(--text); box-shadow: none;
+}
+.voice-window spinbutton > button { border: none; background: transparent; min-height: 28px; }
+.voice-window switch {
+  min-width: 40px; min-height: 24px; border-radius: 999px; border: none; background: var(--raised);
+  padding: 0;
+}
+.voice-window switch:checked { background: var(--accent); }
+.voice-window switch > slider {
+  min-width: 18px; min-height: 18px; margin: 3px; border-radius: 999px; background: #ffffff;
+  border: none; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+.voice-window button.voice-test { background: transparent; }
+.voice-window button.voice-test:checked { background: var(--accent-soft); color: var(--accent); }
+popover.voice-info > contents {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+}
+popover.voice-info .voice-info-text { font-size: 12px; }
+.voice-window .voice-info-glyph { font-family: serif; font-style: italic; font-weight: 700; font-size: 14px; }
+.voice-window scrollbar slider { margin: 0; min-width: 6px; min-height: 6px; border-radius: 999px; }
+.voice-window button.voice-round.voice-go:disabled { background: var(--soft); color: var(--sub); border-color: var(--line); }
+/* No blue focus rings or accent frames: keyboard focus stays invisible, the window keeps one border colour
+   whether it is active or not. */
+.voice-window *:focus-visible, .voice-window *:focus { outline: none; }
+window.voice-window.csd:backdrop { border-color: var(--line); }
+.voice-window dropdown > button:focus-visible, .voice-window switch:focus-visible { box-shadow: none; }
+/* Drop-down menus: Whisptastic surface instead of the theme's square list with a blue selection frame. */
+.voice-window popover > contents, .voice-window popover.menu > contents {
+  background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+  padding: 4px; box-shadow: 0 8px 22px var(--shadow);
+}
+.voice-window popover > arrow { background: none; border: none; }
+.voice-window popover listview, .voice-window popover list, .voice-window popover scrolledwindow,
+.voice-window popover viewport { background: transparent; border: none; box-shadow: none; outline: none; }
+.voice-window popover row {
+  padding: 6px 10px; min-height: 26px; border-radius: 7px; border: none; outline: none;
+  background: transparent; color: var(--text); box-shadow: none;
+}
+.voice-window popover row:hover { background: var(--soft); }
+.voice-window popover row:selected, .voice-window popover row:selected:focus {
+  background: var(--accent-soft); color: var(--text); outline: none; box-shadow: none;
+}
+.voice-window popover row label { color: var(--text); }
+/* Breeze paints button:focus and button:hover with a blue frame; the settings window also gives the first
+   field keyboard focus on open. One neutral frame colour for every state instead. */
+.voice-window button:hover, .voice-window button:focus, .voice-window button:active, .voice-window button:checked,
+.voice-window button:focus:hover, .voice-window dropdown > button:focus, .voice-window dropdown > button:hover,
+.voice-window menubutton > button:focus, .voice-window spinbutton:focus, .voice-window spinbutton:focus-within,
+.voice-window spinbutton text:focus, .voice-window switch:focus, .voice-window switch:hover {
+  border-color: var(--line);
+  box-shadow: none;
+  outline: none;
+}

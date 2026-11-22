@@ -21,6 +21,7 @@ HOLD_SECONDS = 15 * 60  # watchdog for both push-to-talk and hands-free recordin
 MAX_AUDIO = RATE * 2 * HOLD_SECONDS
 MAX_TEXT = 96 * 1024
 TRANSCRIBE_SECONDS = 600
+STOP_SECONDS = 1.0  # recorder shutdown after EOF on its control pipe (prlimit, bwrap, bash, pw-record)
 STALL_SECONDS = 1.5  # no new audio for this long while recording = device lost
 FRAME_SAMPLES = RATE // 40  # 25 ms level frames
 FRAME_BYTES = FRAME_SAMPLES * 2
@@ -730,6 +731,8 @@ class Audio:
         self.seen_size = 44
         self.grew_at = 0.0
         self.attempt = None
+        self.closed_size = 0
+        self.first_data_at = None
 
     def start(self, target):
         assert self.proc is None and self.out is None
@@ -742,6 +745,7 @@ class Audio:
         self.started = time.monotonic()
         self.grew_at = self.started
         self.seen_size = self.offset
+        self.first_data_at = None
         try:
             self.diagnostics = anonymous_file(self.path)
             self.proc = spawn(limited(recorder_command(self.path, target), RECORDER_FILE_LIMIT), stdin=subprocess.PIPE,
@@ -753,6 +757,8 @@ class Audio:
 
     @property
     def size(self):
+        if self.wav.closed:
+            return self.closed_size  # the preview still shows the length after the transcript closed the file
         return os.fstat(self.wav.fileno()).st_size - 44
 
     @property
@@ -800,6 +806,8 @@ class Audio:
         now = time.monotonic()
         if size > self.seen_size:
             self.seen_size, self.grew_at = size, now
+            if self.first_data_at is None:
+                self.first_data_at = now  # slow devices (Bluetooth) need up to seconds for the first samples
         elif size > self.offset and now - self.grew_at > STALL_SECONDS:
             raise VoiceError(t('error.stalled'))
         if self.proc.poll() is not None:
@@ -819,8 +827,16 @@ class Audio:
                 self.wav.truncate(self.offset)
                 self.wav.seek(self.offset)
                 return False
+            captured_for = time.monotonic() - (self.first_data_at or self.started)
             self.control.close()
-            code = proc.wait(timeout=0.25)
+            try:
+                code = proc.wait(timeout=STOP_SECONDS)
+            except subprocess.TimeoutExpired:
+                kill(proc)  # slow shutdown under load: the samples written so far are still valid
+                code = 0
+                if (self.wav.tell() - self.offset) % 2:  # cut inside a sample: drop the half sample
+                    self.wav.truncate(self.wav.tell() - 1)
+                    self.wav.seek(0, os.SEEK_END)
             added = self.wav.tell() - self.offset
             self.diagnostics.seek(0)
             diagnostic = self.diagnostics.read(16384).lower()
@@ -829,7 +845,7 @@ class Audio:
                 return False
             # pw-cat 1.6.11 sets exit status 1 on intentional termination unless drained.
             if (failed or code not in (0, 1) or added <= 0 or added % 2
-                    or added / (RATE * 2) + 0.45 < elapsed):
+                    or added / (RATE * 2) + 0.45 < captured_for):
                 raise VoiceError(t('error.incomplete'))
             self.segments += 1
             return True
@@ -917,6 +933,8 @@ class Audio:
         try:
             self.close_process()
         finally:
+            if not self.wav.closed:
+                self.closed_size = os.fstat(self.wav.fileno()).st_size - 44
             self.wav.close()
             if self.out is not None:
                 self.out.close()

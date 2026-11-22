@@ -77,7 +77,8 @@ cd whisptastic
 ```
 
 Paketlisten für Fedora, Debian/Ubuntu und Arch: [docs/de/einrichtung.md](docs/de/einrichtung.md#pakete). `install.sh`
-darf beliebig oft laufen und ändert nie die Konfiguration deines Agenten oder Terminals.
+darf beliebig oft laufen. Es ändert nie die Einstellungen deines Agenten oder Terminals. Es legt nur eine eigene
+Erweiterungsdatei für Pi und OMP an und fasst die Herdr-Konfiguration nur für die eigene Taste an (`--herdr`).
 
 ### Benutzen
 
@@ -145,12 +146,12 @@ Ideen und Wünsche gern als Issue.
 - [docs/de/sicherheit.md](docs/de/sicherheit.md): Sandboxen, was wo bleibt, akzeptierte Restrisiken
 - [docs/de/fehlerhilfe.md](docs/de/fehlerhilfe.md): häufige Probleme und Lösungen
 - [docs/de/entwicklung.md](docs/de/entwicklung.md): Tests, Aufbau, weiteren Agenten anbinden
-- [CHANGELOG.md](CHANGELOG.md), [SECURITY.md](SECURITY.md), [THIRD_PARTY.md](THIRD_PARTY.md)
+- [CHANGELOG.md](CHANGELOG.md) (Englisch), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [THIRD_PARTY.md](THIRD_PARTY.md)
 
 ## Mitmachen
 
-Issues und Pull Requests sind willkommen. Bitte vorher die Tests laufen lassen, siehe
-[docs/de/entwicklung.md](docs/de/entwicklung.md). Sicherheitslücken bitte privat melden, siehe [SECURITY.md](SECURITY.md).
+Fehlerberichte, Ideen und Testberichte sind als Issue willkommen, in eigenen Worten. Code-Beiträge werden nicht
+angenommen, siehe [CONTRIBUTING.md](CONTRIBUTING.md#deutsch). Sicherheitslücken bitte privat melden, siehe [SECURITY.md](SECURITY.md).
 
 ## Lizenz
 

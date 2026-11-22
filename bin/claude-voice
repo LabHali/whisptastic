@@ -7,17 +7,34 @@ if [[ ! -d "$runtime" || -L "$runtime" || ! -O "$runtime" || $(stat -c %a -- "$r
   printf 'No private tmpfs runtime directory (XDG_RUNTIME_DIR) available.\n' >&2
   exit 1
 fi
+# Claude from PATH (native installer, npm or a package), never this script itself.
+self=$(readlink -f -- "${BASH_SOURCE[0]}")
+claude=
+IFS=: read -r -a dirs <<< "${PATH:-}"
+for dir in "${dirs[@]}" "$HOME/.local/bin"; do
+  candidate="$dir/claude"
+  [[ $dir == /* && -x $candidate && ! -d $candidate && $(readlink -f -- "$candidate") != "$self" ]] || continue
+  claude=$candidate
+  break
+done
+[[ -n $claude ]] || { printf 'claude not found in PATH.\n' >&2; exit 127; }
+pending="$runtime/whisptastic-pending"  # undelivered texts of the Herdr key, named after the draft folder
 # Remove draft folders left behind by a crashed session. Each folder holds a lock that Claude and all
-# its child processes inherit (fd 9); while any of them lives the lock is held and the folder stays.
-# Folders without a lock file (older versions) are never touched.
+# its child processes inherit (fd 9). While any of them lives the lock is held and the folder stays.
+# Folders without a lock file (older versions, or a launcher that has not taken its lock yet) are never touched.
 for old in "$runtime"/whisptastic-claude.* "$runtime"/herdr-voice-claude.*; do  # herdr-voice: name before 1.7.0
   [[ -d "$old" && ! -L "$old" && -O "$old" && -f "$old/.lock" && ! -L "$old/.lock" ]] || continue
-  flock -n "$old/.lock" rm -r -- "$old" || true  # only succeeds when no process holds the lock
+  # only succeeds when no process holds the lock
+  flock -n "$old/.lock" rm -rf -- "$old" "$pending/${old##*/}" || true
 done
 work=$(mktemp -d -- "$runtime/whisptastic-claude.XXXXXXXX")
-trap 'rm -r -- "$work"' EXIT
-exec 9>"$work/.lock"
+trap 'rm -rf -- "$work" "$pending/${work##*/}"' EXIT
+# Take the lock under a temporary name first: the clean-up above in a parallel launcher only looks at ".lock",
+# so it can never see this folder with a free lock.
+exec 9>"$work/.lock.new"
 flock -n 9
+mv -- "$work/.lock.new" "$work/.lock"
+# TMPDIR: Claude puts its draft file there. Its tools inherit it, so they write into the same private folder in RAM.
 export TMPDIR="$work" WHISPTASTIC_CLAUDE_TMP="$work"
 export VISUAL="$HOME/.local/share/whisptastic/claude-editor" EDITOR="$HOME/.local/share/whisptastic/claude-editor"
-"$HOME/.local/bin/claude" "$@"
+"$claude" "$@"

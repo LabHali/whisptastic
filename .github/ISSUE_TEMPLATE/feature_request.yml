@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest an idea, a new agent or a new model.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would it solve?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+  - type: markdown
+    attributes:
+      value: |
+        Describe the behaviour you want in words. Code and patches are not accepted, see CONTRIBUTING.md.
+        Out of scope: sending audio or text off the machine, pressing Enter for the user, telemetry.

@@ -236,7 +236,9 @@ def system_language():
     """'de' or 'en' from the desktop locale; harness processes run with LANG=C, so files count too."""
     candidates = [os.environ.get(name, '') for name in ('LC_ALL', 'LC_MESSAGES', 'LANG', 'LANGUAGE')]
     for path, keys in ((Path.home() / '.config/plasma-localerc', ('LANGUAGE=', 'LANG=')),
-                       (Path('/etc/locale.conf'), ('LANG=',))):
+                       (Path.home() / '.config/locale.conf', ('LANG=',)),  # systemd, per user (GNOME)
+                       (Path('/etc/locale.conf'), ('LANG=',)),  # systemd: Fedora, Arch
+                       (Path('/etc/default/locale'), ('LANG=',))):  # Debian, Ubuntu
         try:
             for line in path.read_text(encoding='utf-8', errors='replace').splitlines()[:50]:
                 if line.startswith(keys):

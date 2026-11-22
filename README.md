@@ -76,7 +76,8 @@ cd whisptastic
 ```
 
 Package lists for Fedora, Debian/Ubuntu and Arch: [docs/setup.md](docs/setup.md#packages). `install.sh` is safe to run
-again and never edits your agent or terminal config.
+again. It never changes your agent or terminal settings. It only adds its own extension file for Pi and OMP, and
+touches the Herdr config only for its own key (`--herdr`).
 
 ### Use it
 
@@ -144,12 +145,12 @@ Ideas and requests are welcome as issues.
 - [docs/security.md](docs/security.md): sandboxes, what stays where, accepted risks
 - [docs/troubleshooting.md](docs/troubleshooting.md): common problems and fixes
 - [docs/development.md](docs/development.md): tests, architecture, connecting another agent
-- [CHANGELOG.md](CHANGELOG.md) (German), [SECURITY.md](SECURITY.md), [THIRD_PARTY.md](THIRD_PARTY.md)
+- [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [THIRD_PARTY.md](THIRD_PARTY.md)
 
 ## Contributing
 
-Issues and pull requests are welcome. Please run the tests first, see [docs/development.md](docs/development.md).
-Security issues privately, see [SECURITY.md](SECURITY.md).
+Bug reports, ideas and test reports are welcome as issues, in plain words. Code contributions are not accepted, see
+[CONTRIBUTING.md](CONTRIBUTING.md). Security issues privately, see [SECURITY.md](SECURITY.md).
 
 ## License
 

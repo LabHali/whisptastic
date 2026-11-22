@@ -1,0 +1,64 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security issues: please do not report them here. Use **Security › Report a vulnerability** instead.
+        Describe the problem in words. Code and patches are not accepted, see CONTRIBUTING.md.
+        Remove user names, home paths, device names and Bluetooth addresses from everything you paste.
+  - type: input
+    id: version
+    attributes:
+      label: Whisptastic version
+      description: Content of the `VERSION` file.
+      placeholder: "1.9.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distribution and desktop
+      placeholder: "Fedora 44, KDE Plasma 6"
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      options:
+        - Claude Code
+        - Codex
+        - Pi
+        - OMP
+        - Standalone window
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: agent-version
+    attributes:
+      label: Agent version
+      placeholder: "claude --version, codex --version, ..."
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start `claude-voice`
+        2. Press Ctrl+G
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: Output of ./install.sh --check
+      render: text

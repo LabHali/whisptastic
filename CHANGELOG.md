@@ -9,6 +9,38 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-11-22
+
+### Fixed
+- Without an agent, a finished dictation showed an error instead of the text. The preview now opens as intended.
+- Backspace while Whisptastic waits for the keys to be released discards the text again, as documented.
+- Whisper models no longer assume German when they are started from Claude Code, Codex, the Pi/OMP key or the app
+  menu. Without `/voice de` or `/voice en` they detect the language themselves. Parakeet is unchanged.
+- Changing the microphone during the level test keeps exactly one recorder running, and Stop really stops it.
+- Microphones that need a moment for their first samples (Bluetooth) no longer lose the take, and a slow recorder
+  shutdown under load keeps the audio instead of discarding it.
+- `claude-voice` finds Claude Code wherever it is installed (native installer, npm, package), not only in
+  `~/.local/bin`.
+- The Herdr key finds `herdr` on `PATH` like the installer does, so it works when Herdr is not in `~/.local/bin`.
+- Two `claude-voice` starting at the same moment can no longer remove each other's draft folder.
+- An undelivered text of the Herdr key is deleted when its Claude session ends.
+- Updating straight from a version before 1.7.0 leaves the old editor path as a forwarder to the new one, so Claude
+  sessions started back then keep dictating.
+- A wrong type in `settings.json` (for example a list as Space mode) falls back to the default instead of stopping
+  the start.
+- The interface language follows the system locale on Debian, Ubuntu and GNOME too (`/etc/default/locale`,
+  `~/.config/locale.conf`).
+- Home folders with spaces work in the menu entry and the Herdr key. Paths with quotes, `$`, `` ` `` or `\` are
+  refused with a clear message.
+
+### Changed
+- `install.sh` checks that the whisper.cpp tag points to the expected commit before building it.
+- `install.sh --check` ends with exit status 1 while items are open.
+- `install.sh` removes partial model downloads of an interrupted run.
+- Docs: where an undelivered text waits, and that tools started inside `claude-voice` share its small temporary
+  folder in RAM.
+- New: `CONTRIBUTING.md`, issue forms. Ideas and bug reports are welcome as text, code contributions are not accepted.
+
 ## [1.8.0] - 2026-11-22
 
 First steps beyond Fedora. Debian 13, Ubuntu 24.04 and Arch Linux are tested in containers (installer, unit tests,

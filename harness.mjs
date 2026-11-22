@@ -37,7 +37,7 @@ function uiLanguage() {
   // Same order as i18n.system_language(): environment, then the Plasma and system locale files.
   const candidates = [process.env.LC_ALL, process.env.LC_MESSAGES, process.env.LANG, process.env.LANGUAGE];
   for (const [file, keys] of [[join(homedir(), '.config/plasma-localerc'), ['LANGUAGE=', 'LANG=']],
-    ['/etc/locale.conf', ['LANG=']]]) {
+    [join(homedir(), '.config/locale.conf'), ['LANG=']], ['/etc/locale.conf', ['LANG=']], ['/etc/default/locale', ['LANG=']]]) {
     try {
       for (const line of readFileSync(file, 'utf8').split('\n').slice(0, 50)) {
         if (keys.some((k) => line.startsWith(k))) candidates.push(line.split('=')[1].trim().replace(/"/g, ''));
@@ -146,7 +146,7 @@ export function registerVoice(pi, host, matchesKey, truncateToWidth, command = '
     ctx.ui.notify(T().inserted, 'info');
   }
 
-  pi.registerCommand(command, { description: T().desc, handler: (args, ctx) => dictate(args.trim() || 'de', ctx) });
+  pi.registerCommand(command, { description: T().desc, handler: (args, ctx) => dictate(args.trim() || 'auto', ctx) });
   pi.registerShortcut(SHORTCUT, {
     description: T().desc,
     handler: (ctx) => {
@@ -154,7 +154,7 @@ export function registerVoice(pi, host, matchesKey, truncateToWidth, command = '
         ctx.ui.notify(T().conflict(command), 'warning');
         return;
       }
-      return dictate('de', ctx);
+      return dictate('auto', ctx);
     },
   });
 }

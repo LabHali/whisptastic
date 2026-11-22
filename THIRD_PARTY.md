@@ -10,7 +10,7 @@ Betriebssystems. Es gelten die Lizenzen der jeweiligen Projekte.
 
 | Bestandteil | Woher | Lizenz | Nutzung |
 |---|---|---|---|
-| [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (mit ggml, `parakeet-cli`) | `install.sh` klont den festen Tag von GitHub und baut lokal | MIT | Spracherkennung |
+| [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (mit ggml, `parakeet-cli`) | `install.sh` klont den festen Tag von GitHub, prüft den Commit und baut lokal | MIT | Spracherkennung |
 | [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) von NVIDIA, ggml-Fassung von [ggml-org/parakeet-GGUF](https://huggingface.co/ggml-org/parakeet-GGUF) | `install.sh` lädt von Hugging Face, prüft SHA256 | CC-BY-4.0 (Gewichte © NVIDIA) | Standardmodell |
 | [Whisper](https://github.com/openai/whisper)-Modelle von OpenAI, ggml-Fassung von [ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) | nur auf Wunsch per `install.sh --model`, SHA256-geprüft | MIT | optionale Modelle |
 | GTK 4, PyGObject | Systempakete | LGPL-2.1-or-later | Oberfläche |

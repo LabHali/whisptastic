@@ -15,12 +15,18 @@
 # It never edits ~/.claude/keybindings.json, terminal configs or WirePlumber settings. No audio is recorded.
 set -euo pipefail
 umask 077
+case $HOME in
+  *[\'\"\`\$\\]* | *$'\n'*)
+    printf 'Your home folder path contains quotes, $, ` or \\. The desktop entry and Herdr key cannot hold it safely.\n' >&2
+    exit 1 ;;
+esac
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 TARGET="$HOME/.local/share/whisptastic"
 OLD_TARGET="$HOME/.local/share/herdr-voice"  # install folder before 1.7.0
 WHISPER="$HOME/.local/src/whisper.cpp"
 WHISPER_TAG=v1.9.5
+WHISPER_COMMIT=d1be6fde11ac6e0407606b4e42fe72d34add8037  # tags can be moved, the commit cannot
 CHECK=0
 HERDR_BIND=0  # --herdr: add the Ctrl+Alt+V binding to ~/.config/herdr/config.toml (backup first)
 LIST_MODELS=0
@@ -176,7 +182,12 @@ if [[ ! -d "$WHISPER/.git" ]]; then
 fi
 if [[ -d "$WHISPER/.git" ]]; then
   tag=$(git -C "$WHISPER" describe --tags 2>/dev/null || echo unknown)
-  [[ $tag == "$WHISPER_TAG" ]] && ok "source $tag" || todo "whisper.cpp is at $tag instead of $WHISPER_TAG"
+  commit=$(git -C "$WHISPER" rev-parse 'HEAD^{commit}' 2>/dev/null || echo unknown)
+  if [[ $commit != "$WHISPER_COMMIT" ]]; then
+    msg="whisper.cpp in $WHISPER is at $tag ($commit), expected $WHISPER_TAG ($WHISPER_COMMIT). Delete that folder and run ./install.sh again"
+    if ((CHECK)); then todo "$msg"; else printf '%s. Stopping before building it.\n' "$msg" >&2; exit 1; fi
+  fi
+  [[ $commit == "$WHISPER_COMMIT" ]] && ok "source $tag ($WHISPER_COMMIT)"
   if [[ -x "$WHISPER/build/bin/parakeet-cli" && -x "$WHISPER/build/bin/whisper-cli" ]]; then ok "CPU build"
   elif ((CHECK)); then todo "CPU build missing"
   else
@@ -211,6 +222,7 @@ for id in "${MODEL_IDS[@]}"; do
     # Untrusted download: own empty directory on the same file system (so the final mv is atomic), size and
     # SHA256 verified before the file appears under its real name.
     mkdir -p "$WHISPER/models"
+    rm -rf -- "$WHISPER/models"/.download.*  # partial downloads of an interrupted earlier run
     dir=$(mktemp -d "$WHISPER/models/.download.XXXXXX")
     if ! curl -sSL --fail --proto '=https' --proto-redir '=https' --max-filesize "${MODEL_BYTES[$id]}" \
          -o "$dir/$model" "${MODEL_URL[$id]}"; then
@@ -230,6 +242,10 @@ put 755 "$HOME/.local/bin/whisptastic" < "$HERE/bin/whisptastic"
 put 755 "$HOME/.local/bin/claude-voice" < "$HERE/bin/claude-voice"
 put 755 "$HOME/.local/bin/codex-voice" < "$HERE/bin/codex-voice"
 put 644 "$HOME/.local/share/icons/hicolor/scalable/apps/whisptastic.svg" < "$HERE/whisptastic.svg"
+# Desktop Entry spec: quote the path when $HOME holds spaces. Quotes, backslashes, $ and ` are not supported there.
+DESKTOP_EXEC="$HOME/.local/bin/whisptastic"
+DESKTOP_EXEC=${DESKTOP_EXEC//%/%%}  # % starts a field code in Exec
+[[ $DESKTOP_EXEC == *[[:space:]]* ]] && DESKTOP_EXEC="\"$DESKTOP_EXEC\""
 put 644 "$HOME/.local/share/applications/whisptastic.desktop" <<EOF
 [Desktop Entry]
 Type=Application
@@ -238,7 +254,7 @@ GenericName=Local dictation
 GenericName[de]=Lokales Diktat
 Comment=Local voice dictation, audio stays on this computer
 Comment[de]=Lokales Diktat, Audio bleibt auf dem Rechner
-Exec=$HOME/.local/bin/whisptastic
+Exec=$DESKTOP_EXEC
 Icon=whisptastic
 Terminal=false
 Categories=Utility;
@@ -275,16 +291,26 @@ for old in "$HOME/.pi/agent/extensions/herdr-voice.ts" "$HOME/.omp/agent/extensi
     && retire "$old" "old extension, /voice would exist twice"
 done
 if [[ -d $OLD_TARGET && ! -L $OLD_TARGET && $(realpath -- "$OLD_TARGET") != "$HERE" && ! -e $OLD_TARGET/.git ]]; then
-  for f in backend.py i18n.py voice.py settings_window.py voice.css harness.mjs claude-editor whisptastic.svg \
+  for f in backend.py i18n.py voice.py settings_window.py voice.css harness.mjs whisptastic.svg \
            whisptastic-mark.svg icons/whisptastic-mini-symbolic.svg icons/whisptastic-expand-symbolic.svg test_voice.py \
            README.md README.de.md MODELLE.md MODELS.md LICENSE THIRD_PARTY.md SECURITY.md install.sh models.json \
            VERSION CHANGELOG.md bin/herdr-voice bin/claude-voice; do
     [[ -f $OLD_TARGET/$f && ! -L $OLD_TARGET/$f ]] && retire "$OLD_TARGET/$f" "old program folder"
   done
+  # Claude sessions started before 1.7.0 still call this editor (their $VISUAL). It stays as a two-line forwarder
+  # to the new one, so dictation keeps working there until they are restarted.
+  old="$OLD_TARGET/claude-editor"
+  if [[ -f $old && ! -L $old ]]; then
+    put 755 "$old" <<EOF
+#!/bin/sh
+exec "$TARGET/claude-editor" "\$@"
+EOF
+  fi
   if ! ((CHECK)); then
     rm -rf -- "$OLD_TARGET/__pycache__"
-    rmdir -- "$OLD_TARGET/icons" "$OLD_TARGET/bin" "$OLD_TARGET" 2>/dev/null || true
-    [[ -d $OLD_TARGET ]] && todo "$OLD_TARGET still holds other files, please check it yourself"
+    rmdir -- "$OLD_TARGET/icons" "$OLD_TARGET/bin" 2>/dev/null || true
+    left=$(find "$OLD_TARGET" -mindepth 1 -maxdepth 1 ! -name claude-editor -printf . 2>/dev/null)
+    [[ -n $left ]] && todo "$OLD_TARGET still holds other files, please check it yourself"
   fi
 fi
 if ! ((CHECK)); then
@@ -316,13 +342,21 @@ export default function (omp: ExtensionAPI) {
 EOF
 else ok "OMP not installed, skipped"; fi
 HERDR_CONFIG="$HOME/.config/herdr/config.toml"
+# Herdr runs the binding through a shell. Paths without blanks or shell characters (umlauts included) stay
+# as they are, so bindings written by earlier versions still match. Others get single quotes, which need no
+# escaping inside the TOML string (the HOME guard above rules out quotes, $, ` and \).
+shell_path() {
+  if [[ $1 == *[[:space:]\;\&\|\<\>\(\)\*\?\[\]\#\~\!\{\}]* ]]; then printf "'%s'" "$1"; else printf '%s' "$1"; fi
+}
+HERDR_CMD="$(shell_path "$TARGET/claude-editor") --overlay"
+OLD_HERDR_CMD="$(shell_path "$OLD_TARGET/claude-editor") --overlay"
 HERDR_BIN=$(command -v herdr 2>/dev/null || true)
 [[ -z $HERDR_BIN && -x "$HOME/.local/bin/herdr" ]] && HERDR_BIN="$HOME/.local/bin/herdr"
 if [[ -z $HERDR_BIN ]]; then
   ok "Herdr not installed, skipped (optional)"
-elif grep -qsxF "command = \"$TARGET/claude-editor --overlay\"" "$HERDR_CONFIG"; then
+elif grep -qsxF "command = \"$HERDR_CMD\"" "$HERDR_CONFIG"; then
   ok "Herdr key Ctrl+Alt+V (Claude stays visible)"
-elif grep -qsxF "command = \"$OLD_TARGET/claude-editor --overlay\"" "$HERDR_CONFIG"; then
+elif grep -qsxF "command = \"$OLD_HERDR_CMD\"" "$HERDR_CONFIG"; then
   if ((CHECK)); then todo "Herdr key still points to $OLD_TARGET (switched on install)"; else
     backup="$HERDR_CONFIG.vor-whisptastic.$(date +%Y%m%d%H%M%S)"
     cp -p -- "$HERDR_CONFIG" "$backup"
@@ -334,8 +368,8 @@ with open(path, encoding="utf-8") as f:
     lines = f.read().split("\n")
 with open(path, "w", encoding="utf-8") as f:
     f.write("\n".join(new if line == old else line for line in lines))
-' "$HERDR_CONFIG" "command = \"$OLD_TARGET/claude-editor --overlay\"" "command = \"$TARGET/claude-editor --overlay\""
-    if grep -qsxF "command = \"$TARGET/claude-editor --overlay\"" "$HERDR_CONFIG" && "$HERDR_BIN" config check >/dev/null 2>&1; then
+' "$HERDR_CONFIG" "command = \"$OLD_HERDR_CMD\"" "command = \"$HERDR_CMD\""
+    if grep -qsxF "command = \"$HERDR_CMD\"" "$HERDR_CONFIG" && "$HERDR_BIN" config check >/dev/null 2>&1; then
       "$HERDR_BIN" server reload-config >/dev/null 2>&1 || true
       ok "Herdr key switched to $TARGET (backup: $backup)"
     else
@@ -356,7 +390,7 @@ elif ((HERDR_BIND && ! CHECK)); then
 [[keys.command]]
 key = "ctrl+alt+v"
 type = "shell"
-command = "$TARGET/claude-editor --overlay"
+command = "$HERDR_CMD"
 description = "Whisptastic"
 EOF
   if "$HERDR_BIN" config check >/dev/null 2>&1; then
@@ -385,3 +419,4 @@ fi
 printf '\n'
 if ((TODOS)); then printf '%d open items (see TODO above).\n' "$TODOS"; else printf 'Whisptastic is fully set up.\n'; fi
 if ! ((CHECK)); then printf 'Next: /reload in Pi, restart OMP, start Claude with claude-voice and Codex with codex-voice.\n'; fi
+if ((CHECK && TODOS)); then exit 1; fi  # --check: exit status 1 while items are open, for scripts

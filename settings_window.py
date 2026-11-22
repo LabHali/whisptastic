@@ -386,8 +386,7 @@ class SettingsWindow:
         self.save(microphone=choice, **({'microphone_title': mic.title} if mic else {}))
         self.show_current_microphone()
         if self.test_button.get_active():
-            self.stop_test()
-            self.start_test()
+            self.start_test()  # restart on the new device, the button stays pressed
 
     def mode_changed(self, *_):
         mode = self.mode_keys[self.mode.get_selected()]
@@ -430,6 +429,7 @@ class SettingsWindow:
             self.stop_test()
 
     def start_test(self):
+        self.close_test_audio()  # never leave an earlier recorder running
         target = self.show_current_microphone()
         if target is None:
             self.test_button.set_active(False)
@@ -447,13 +447,16 @@ class SettingsWindow:
         self.test_button.set_label(t('test.stop'))
         self.verdict.set_text(t('test.speak'))
 
-    def stop_test(self, message=None):
+    def close_test_audio(self):
         if self.audio is not None:
             audio, self.audio = self.audio, None
             try:
-                audio.close()  # kills the recorder; the nameless audio file disappears with its descriptor
+                audio.close()  # kills the recorder, the nameless audio file disappears with its descriptor
             except VoiceError:
                 pass
+
+    def stop_test(self, message=None):
+        self.close_test_audio()
         self.test_button.set_label(t('test.start'))
         if self.test_button.get_active():
             self.test_button.set_active(False)

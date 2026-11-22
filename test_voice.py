@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import stat
 import subprocess
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, Mock, patch
@@ -68,6 +69,71 @@ class BackendTests(unittest.TestCase):
             audio.segments = 1
             with self.assertRaisesRegex(backend.VoiceError, 'stumm'):
                 audio.transcribe('de')
+        finally:
+            audio.close()
+
+    def test_size_survives_close(self):
+        # The preview reads the recording length after the transcript closed the audio file.
+        audio = backend.Audio(backend.runtime_dir())
+        audio.wav.write(bytes(3200))
+        audio.close()
+        self.assertEqual(audio.size, 3200)
+        audio.close()  # closing twice is harmless
+
+    def stopping_audio(self, seconds, started_ago, first_data_ago, wait):
+        audio = backend.Audio(backend.runtime_dir())
+        audio.offset = audio.wav.tell()
+        audio.wav.write(bytes(int(seconds * backend.RATE) * 2))
+        now = time.monotonic()
+        audio.started, audio.first_data_at = now - started_ago, now - first_data_ago
+        audio.seen_size, audio.grew_at = os.fstat(audio.wav.fileno()).st_size, now
+        audio.proc, audio.control = Mock(), Mock()
+        audio.proc.poll.return_value = None
+        results = iter(wait)
+
+        def wait_once(timeout=None):
+            result = next(results, 0)  # later waits (close_process) find the process gone
+            if isinstance(result, BaseException):
+                raise result
+            return result
+        audio.proc.wait.side_effect = wait_once
+        audio.diagnostics = backend.anonymous_file(backend.runtime_dir())
+        return audio
+
+    def test_stop_keeps_audio_of_a_slow_starting_device(self):
+        # Bluetooth: first samples 0.5 s after the recorder started, then 0.9 s of speech.
+        audio = self.stopping_audio(0.9, started_ago=1.4, first_data_ago=0.9, wait=[0])
+        try:
+            self.assertTrue(audio.stop())
+            self.assertEqual(audio.segments, 1)
+        finally:
+            audio.close()
+
+    def test_stop_keeps_audio_when_the_recorder_shuts_down_slowly(self):
+        audio = self.stopping_audio(1.0, started_ago=1.0, first_data_ago=1.0,
+                                    wait=[subprocess.TimeoutExpired('pw-record', 1), 0])
+        try:
+            self.assertTrue(audio.stop())
+            audio.proc = None
+        finally:
+            audio.close()
+
+    def test_stop_drops_a_half_sample_after_a_slow_shutdown(self):
+        audio = self.stopping_audio(1.0, started_ago=1.0, first_data_ago=1.0,
+                                    wait=[subprocess.TimeoutExpired('pw-record', 1), 0])
+        audio.wav.write(b'\x01')  # killed in the middle of a sample
+        try:
+            self.assertTrue(audio.stop())
+            self.assertEqual(audio.size % 2, 0)
+            self.assertEqual(audio.wav.tell(), os.fstat(audio.wav.fileno()).st_size)
+        finally:
+            audio.close()
+
+    def test_stop_still_rejects_lost_samples(self):
+        audio = self.stopping_audio(0.3, started_ago=2.0, first_data_ago=2.0, wait=[0])
+        try:
+            with self.assertRaises(backend.VoiceError):
+                audio.stop()
         finally:
             audio.close()
 
@@ -1053,6 +1119,41 @@ class UiTests(unittest.TestCase):
     def tearDown(self):
         self.w.window.destroy()
 
+    def test_standalone_preview_after_real_transcript(self):
+        # Without an agent the transcript closes the real audio file, then the preview shows the length.
+        audio = backend.Audio(backend.runtime_dir())
+        audio.wav.write(bytes(32000))
+        audio.close()
+        self.w.args.host = None
+        self.w.audio = audio
+        self.w.state, self.w.payload = 'transcribe', 'Hallo Welt'
+        self.w.parent_alive = lambda: True
+        self.w.held = set()
+        self.assertTrue(self.w.tick())
+        self.assertEqual(self.w.state, 'preview')
+
+    def test_wrong_types_in_settings_fall_back_to_defaults(self):
+        broken = {'space_mode': [], 'placement': {}, 'microphone': 7, 'start_view': ['pill'], 'gpu': True}
+        with patch('voice.open', unittest.mock.mock_open(read_data=json.dumps(broken)), create=True):
+            settings = voice.load_settings()
+        self.assertEqual(settings, {'gpu': True})
+        with patch('voice.load_settings', return_value=settings):
+            w = voice.VoiceWindow(SimpleNamespace(host='Pi', language='de'))
+        try:
+            self.assertEqual(w.space_mode, voice.DEFAULT_MODE)
+        finally:
+            w.window.destroy()
+
+    def test_backspace_discards_a_finished_text_while_keys_are_held(self):
+        audio = backend.Audio(backend.runtime_dir())
+        audio.wav.write(bytes(32000))
+        audio.close()  # the transcript closed the file
+        self.w.audio, self.w.runtime = audio, backend.runtime_dir()
+        self.w.state, self.w.payload = 'transcribe', 'Hallo Welt'
+        self.w.request_reset()
+        self.assertIsNone(self.w.payload)
+        self.assertNotEqual(self.w.state, 'transcribe')
+
     def test_ready_state_runs_no_frame_clock_callbacks(self):
         self.w.present_state('Bereit', '', '')
         self.assertEqual(self.w.meter.drawn, {})
@@ -1296,6 +1397,26 @@ class SettingsWindowTests(unittest.TestCase):
         with patch('voice.save_settings') as save:
             self.s.view.set_selected(voice.VIEWS.index('pill'))
         save.assert_called_with(start_view='pill')
+
+    def test_mic_change_during_level_test_keeps_one_recorder(self):
+        s = self.s
+        made = []
+
+        def fake_audio(_runtime):
+            made.append(Mock())
+            return made[-1]
+
+        s.mic_choices, s.mic = ['auto'], SimpleNamespace(get_selected=lambda: 0)
+        with patch('settings_window.Audio', side_effect=fake_audio), \
+                patch.object(s, 'show_current_microphone', return_value='node'), patch.object(s, 'save'):
+            s.test_button.set_active(True)
+            s.mic_changed()
+            self.assertTrue(s.test_button.get_active())  # still running, the button still says stop
+            self.assertEqual(len(made), 2)
+            made[0].close.assert_called_once()
+            s.test_button.set_active(False)
+        self.assertIsNone(s.audio)
+        self.assertTrue(all(a.close.called for a in made))
 
     def test_level_meter_glides_and_stops_at_rest(self):
         s = self.s
@@ -1614,6 +1735,15 @@ class LanguageTests(unittest.TestCase):
             self.assertEqual(i18n.system_language(), 'de')
         with patch.dict(os.environ, {'LANG': 'en_GB.UTF-8'}):
             self.assertEqual(i18n.system_language(), 'en')
+
+    def test_system_language_reads_the_debian_locale_file(self):
+        def read_text(path, *args, **kwargs):
+            if str(path) == '/etc/default/locale':
+                return 'LANG="de_DE.UTF-8"\n'
+            raise FileNotFoundError(path)
+        with patch.dict(os.environ, {'LANG': 'C.UTF-8', 'LC_ALL': '', 'LC_MESSAGES': '', 'LANGUAGE': ''}), \
+                patch.object(i18n.Path, 'read_text', autospec=True, side_effect=read_text):
+            self.assertEqual(i18n.system_language(), 'de')
 
     def test_choice_from_settings_is_validated(self):
         for saved, expected in (('de', 'de'), ('en', 'en'), ('auto', 'auto'), ('xx', 'auto'), (3, 'auto')):

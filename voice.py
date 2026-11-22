@@ -109,13 +109,20 @@ DOT_PULSE = 1.6  # s per ring of the live indicator
 SETTINGS = Path.home() / '.config/whisptastic/settings.json'
 
 
+# Settings that must be text. A hand-edited list or number there falls back to the default instead of
+# breaking the start (a list cannot even be looked up in a dict).
+TEXT_SETTINGS = ('space_mode', 'placement', 'start_view', 'microphone', 'microphone_title', 'model', 'ui_language')
+
+
 def load_settings():
     try:
         with open(SETTINGS, encoding='utf-8') as f:
             data = json.load(f)
-        return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
+    if not isinstance(data, dict):
+        return {}
+    return {key: value for key, value in data.items() if key not in TEXT_SETTINGS or isinstance(value, str)}
 
 
 def save_settings(**changes):
@@ -1493,7 +1500,7 @@ HOSTS = ('Pi', 'OMP', 'Claude Code', 'Codex')  # harnesses with an adapter that 
 def main():
     harden_process()
     parser = argparse.ArgumentParser(description=t('app.description'))
-    parser.add_argument('--language', default='de', choices=('de', 'en', 'auto'))
+    parser.add_argument('--language', default='auto', choices=('de', 'en', 'auto'))
     parser.add_argument('--host', choices=HOSTS, help=argparse.SUPPRESS)
     parser.add_argument('--pi', dest='host', action='store_const', const='Pi', help=argparse.SUPPRESS)
     args = parser.parse_args()

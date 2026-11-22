@@ -40,6 +40,12 @@ nur lesbar.
   jedem Download sehen diese Anbieter deine IP-Adresse. Das Diktat selbst nutzt nie das Netzwerk.
 - **Audio, Diagnose, Transkript** gibt es nur als namenlose `0600`-Dateien (`O_TMPFILE`) in `$XDG_RUNTIME_DIR`, also im
   Arbeitsspeicher (tmpfs). Wie jeder Speicher kann er im Swap landen, wenn dein System auf die Platte auslagert. Spätestens mit dem Prozessende sind sie weg. Keine Logs mit Transkripten.
+- Eine Ausnahme, nur mit der Herdr-Taste: Ein fertiger Text wartet als `0600`-Datei in `$XDG_RUNTIME_DIR/whisptastic-pending/`,
+  bis Claude ihn abholt. Gelöscht wird er bei der Übergabe, nach 10 Minuten beim nächsten Strg+Alt+V und spätestens,
+  wenn diese Claude-Sitzung endet.
+- `claude-voice` setzt `TMPDIR` auf einen privaten Ordner im selben Speicher, weil Claude dort seine Entwurfsdatei
+  ablegt. Programme, die Claude startet, erben ihn. `$XDG_RUNTIME_DIR` ist klein (meist 10 % des RAM), ein Build mit
+  sehr großen temporären Dateien kann ihn füllen. Für so einen Auftrag `TMPDIR=/tmp` vor den Befehl setzen.
 - Whisptastic markiert sich als „not dumpable“. Andere Programme können seinen Speicher und seine Dateien nicht über
   `/proc` lesen.
 - Live-Pegel und Mikrotest lesen dieselbe Aufnahme. Es gibt keinen zweiten Mikrofonzugriff.

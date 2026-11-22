@@ -39,6 +39,12 @@ The system library folder is the one of the distribution's loader: `/usr/lib64` 
   download, those providers see your IP address. Dictation itself never uses the network.
 - **Audio, diagnostics, transcript** only exist as nameless `0600` files (`O_TMPFILE`) in `$XDG_RUNTIME_DIR`, which is
   in memory (tmpfs). Like any memory, it can end up in swap if your system swaps to disk. They are gone when the process ends at the latest. No logs with transcripts.
+- One exception, only with the Herdr key: a finished text waits as a `0600` file in `$XDG_RUNTIME_DIR/whisptastic-pending/`
+  until Claude picks it up. It is deleted when it is delivered, after 10 minutes on the next Ctrl+Alt+V, and at the
+  latest when that Claude session ends.
+- `claude-voice` points `TMPDIR` at a private folder in the same memory, because Claude writes its draft file there.
+  Programs that Claude runs inherit it. `$XDG_RUNTIME_DIR` is small (usually 10 % of RAM), so a build with very large
+  temporary files can fill it. For such a job, set `TMPDIR=/tmp` in front of that command.
 - Whisptastic marks itself not dumpable, so other programs cannot read its memory or files through `/proc`.
 - Live level and mic test read the same recording. There is no second mic access.
 - **Hand-over** to the agent goes through a private pipe as JSON `{"version":1,"text":"…"}`. Pi and OMP insert it with

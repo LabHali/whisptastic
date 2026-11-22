@@ -40,7 +40,7 @@ layer-shell support, such as Sway or Hyprland, should work the same, untested. E
 ```sh
 git clone https://github.com/LabHali/whisptastic.git
 cd whisptastic
-./install.sh --check               # report only, changes nothing
+./install.sh --check               # report only, changes nothing, exit status 1 while items are open
 ./install.sh                       # install or repair, safe to run again
 ./install.sh --list-models         # model catalog and what is installed
 ./install.sh --model whisper-turbo # download another catalog model
@@ -51,7 +51,7 @@ What it does:
 
 1. Checks the packages.
 2. Copies the program to `~/.local/share/whisptastic/`.
-3. Clones whisper.cpp **v1.9.5** to `~/.local/src/whisper.cpp` and builds it for the CPU (`build/`) and, if the Vulkan
+3. Clones whisper.cpp **v1.9.5** to `~/.local/src/whisper.cpp`, checks that the tag points to the expected commit, and builds it for the CPU (`build/`) and, if the Vulkan
    packages are there, for the GPU (`build-vulkan/`).
 4. Downloads the default model into an empty folder, checks size and SHA256 against `models.json` and only then moves
    it read-only into place. A wrong checksum stops the script.
@@ -109,8 +109,9 @@ codex-cli 0.165.0. Codex writes its draft file to `~/.codex/editor/` on disk, se
 - Pi: `/voice` in an idle chat, or **Ctrl+Alt+V** if your terminal passes it on.
 - OMP: `/voice-local` in an idle chat, or **Ctrl+Alt+V** if your terminal passes it on.
 
-Both commands take an optional language for Whisper models: `/voice de`, `/voice en` or `/voice auto`. Parakeet detects
-the language itself.
+Both commands take an optional language for Whisper models: `/voice de`, `/voice en` or `/voice auto`. Without one,
+Whisper detects the language itself, everywhere (Claude Code, Codex, the key and the standalone window). Parakeet always
+detects it itself.
 
 ### Without an agent
 

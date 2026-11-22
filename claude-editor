@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import stat
 import subprocess
@@ -63,7 +64,13 @@ def draft_root_env():
         if value:
             return value
     raise KeyError(TMP_VARS[0].decode())
-HERDR = Path.home() / '.local/bin/herdr'
+
+
+def herdr_binary():
+    """Same lookup as install.sh: herdr on PATH (cargo, package, ~/.local/bin), else ~/.local/bin/herdr."""
+    found = shutil.which('herdr')
+    # Only absolute hits: a relative PATH entry ('.', empty) would point elsewhere once run with cwd='/'.
+    return found if found and os.path.isabs(found) else str(Path.home() / '.local/bin/herdr')
 
 
 def private_root(value):
@@ -136,7 +143,7 @@ def write_pending(path, text):
 def herdr(*args):
     env = {k: os.environ[k] for k in ('HERDR_SOCKET_PATH', 'XDG_RUNTIME_DIR') if k in os.environ}
     env.update(HOME=str(Path.home()), PATH='/usr/bin', LANG='C.UTF-8')
-    result = subprocess.run([str(HERDR), *args], env=env, cwd='/', capture_output=True, timeout=5, check=True)
+    result = subprocess.run([herdr_binary(), *args], env=env, cwd='/', capture_output=True, timeout=5, check=True)
     return json.loads(result.stdout.decode('utf-8') or '{}')
 
 

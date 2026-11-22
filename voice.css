@@ -142,6 +142,8 @@ window.voice-window .voice-no-titlebar { min-height: 0; background: none; box-sh
 .voice-window button.voice-round image { -gtk-icon-size: 18px; }
 .voice-window button.voice-round.voice-go { background: var(--accent); color: var(--accent-text); border-color: transparent; }
 .voice-window button.voice-round.voice-go:hover { background: shade(var(--accent), 1.08); }
+.voice-window button.voice-round.voice-rec image { -gtk-icon-size: 20px; color: var(--rec); }
+.voice-window button.voice-round.voice-rec:hover { background: alpha(var(--rec), 0.14); }
 .voice-window button.voice-flat { background: transparent; border-color: transparent; }
 .voice-window button.voice-flat:hover { background: var(--soft); }
 

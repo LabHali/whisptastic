@@ -62,7 +62,7 @@ LIMIT_WARNING = 60  # s before the total limit a warning appears
 MODES = {'pause': 'mode.pause', 'tap': 'mode.tap', 'hold': 'mode.hold'}  # i18n keys
 DEFAULT_MODE = 'pause'
 SPACE_HINT = {'tap': 'hint.tap', 'pause': 'hint.pause', 'hold': 'hint.hold'}  # i18n keys
-VIEWS = ('studio', 'pill')  # Studio is always the start view; the toggle is per session
+VIEWS = ('studio', 'pill')  # settings.json "start_view" picks the view on open; P toggles per session
 LAYER_BOTTOM = 28  # px between the floating layer and the bottom screen edge
 LAYER_EDGE = 8  # px the layer keeps from the left and right screen edges
 PLACE_RETRY_MS = 16  # first placement retries about once per frame ...
@@ -153,6 +153,8 @@ def install_style(display):
         settings.bind_property('gtk-interface-color-scheme', provider, 'prefers-color-scheme',
                                GObject.BindingFlags.SYNC_CREATE)
     provider.load_from_path(str(Path(__file__).with_name('voice.css')))
+    # Own symbolic icons (whisptastic-*-symbolic.svg) live next to the code and are recoloured like theme icons.
+    Gtk.IconTheme.get_for_display(display).add_search_path(str(Path(__file__).parent))
     Gtk.StyleContext.add_provider_for_display(display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     STYLE.append(provider)
 
@@ -511,6 +513,8 @@ class VoiceWindow:
         self.mode_buttons[self.space_mode].set_active(True)
         self.retranslate()
         self.present_state(t('state.ready'), '', '')
+        if settings.get('start_view') == 'pill':
+            self.toggle_view('pill')
         for mode, button in self.mode_buttons.items():
             button.connect('toggled', self.on_space_mode, mode)
         Gtk.Settings.get_default().connect('notify::gtk-interface-color-scheme', self.theme_changed)
@@ -584,7 +588,14 @@ class VoiceWindow:
         self.mic_chip = Gtk.MenuButton(child=chip, popover=self.mic_popover, focusable=False,
                                        valign=Gtk.Align.CENTER, css_classes=['voice-chip'])
         header.append(self.mic_chip)
-        self.compact_button = icon_button('pan-down-symbolic', t('tip.compact'), self.toggle_view)
+        # Labelled, not a bare chevron: next to the microphone menu an arrow read as a second drop-down.
+        compact = Gtk.Box(spacing=6)
+        compact.append(Gtk.Image(icon_name='whisptastic-pill-symbolic'))
+        self.compact_label = label(t('view.pill'), '')
+        compact.append(self.compact_label)
+        self.compact_button = Gtk.Button(child=compact, focusable=False, valign=Gtk.Align.CENTER,
+                                         css_classes=['voice-chip'])
+        self.compact_button.connect('clicked', lambda *_: self.toggle_view())
         header.append(self.compact_button)
         self.settings_button = icon_button('emblem-system-symbolic', t('tip.settings'), self.open_settings)
         header.append(self.settings_button)
@@ -686,7 +697,8 @@ class VoiceWindow:
         self.pill_done = icon_button('object-select-symbolic', t('tip.done'), self.click_done,
                                      'voice-round', 'voice-go')
         pill.append(self.pill_done)
-        self.studio_button = icon_button('pan-up-symbolic', t('tip.studio'), self.toggle_view, 'voice-flat')
+        self.studio_button = icon_button('whisptastic-studio-symbolic', t('tip.studio'), self.toggle_view,
+                                         'voice-flat')
         pill.append(self.studio_button)
         return pill
 
@@ -907,6 +919,8 @@ class VoiceWindow:
             button.set_sensitive(self.state in ('record', 'pause') and self.audio is not None)
             button.set_icon_name('media-playback-pause-symbolic' if self.state == 'record'
                                  else 'media-record-symbolic')
+            # The red dot means "start recording", as in every recorder; pausing stays neutral.
+            (button.remove_css_class if self.state == 'record' else button.add_css_class)('voice-rec')
         if style == 'failed' and self.view == 'pill':
             self.toggle_view('studio')  # details only fit the studio
         # Visible in the taskbar of the fallback window too, so background recording is never unnoticed.
@@ -920,6 +934,7 @@ class VoiceWindow:
         self.space_hint.set_text(t(SPACE_HINT[self.space_mode]))
         self.new_hint.set_text(t('key.new'))
         self.discard_hint.set_text(t('key.discard'))
+        self.compact_label.set_text(t('view.pill'))
         self.mode_selector.update_property([Gtk.AccessibleProperty.LABEL], [t('a11y.modes')])
         self.progress.update_property([Gtk.AccessibleProperty.LABEL], [t('a11y.progress')])
         for wave in (self.wave, self.pill_wave):

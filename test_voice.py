@@ -1093,6 +1093,36 @@ class UiTests(unittest.TestCase):
         w.toggle_view()
         self.assertEqual(w.view, 'studio')
 
+    def test_record_button_is_red_only_while_it_starts_a_recording(self):
+        w = self.w
+        w.audio = SimpleNamespace(segments=0, size=0, stop=Mock(return_value=False))
+        w.present_state('Bereit', '', '')
+        for button in (w.record_button, w.studio_record):
+            self.assertTrue(button.has_css_class('voice-rec'))
+        w.state = 'record'
+        w.present_state('Aufnahme', '', '', 'recording')
+        for button in (w.record_button, w.studio_record):
+            self.assertFalse(button.has_css_class('voice-rec'))  # pause icon stays neutral
+
+    def test_start_view_comes_from_settings(self):
+        for stored, expected in (({'start_view': 'pill'}, 'pill'), ({'start_view': 'bogus'}, 'studio'),
+                                 ({'start_view': ['pill']}, 'studio'), ({}, 'studio')):
+            with patch('voice.load_settings', return_value=stored):
+                w = voice.VoiceWindow(SimpleNamespace(host='Pi', language='de'))
+            try:
+                self.assertEqual(w.view, expected, stored)
+                self.assertEqual(w.views.get_visible_child_name(), expected)
+            finally:
+                w.window.destroy()
+
+    def test_own_view_icons_exist_and_are_installed(self):
+        here = Path(voice.__file__).parent
+        install = (here / 'install.sh').read_text()
+        for name in ('whisptastic-pill-symbolic', 'whisptastic-studio-symbolic'):
+            self.assertTrue((here / f'{name}.svg').is_file())
+            self.assertIn(f'{name}.svg', install)
+            self.assertTrue(voice.Gtk.IconTheme.get_for_display(self.w.window.get_display()).has_icon(name))
+
     def test_warnings_leave_the_pill_once_per_kind(self):
         w = self.w
         w.toggle_view('pill')
@@ -1203,6 +1233,11 @@ class SettingsWindowTests(unittest.TestCase):
     def tearDown(self):
         self.s.close(show_main=False)
         self.w.window.destroy()
+
+    def test_start_view_choice_is_saved(self):
+        with patch('voice.save_settings') as save:
+            self.s.view.set_selected(voice.VIEWS.index('pill'))
+        save.assert_called_with(start_view='pill')
 
     def card_texts(self):
         texts, stack = [], [self.s.info_card]

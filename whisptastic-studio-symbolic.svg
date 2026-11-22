@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Whisptastic: back to the standard view. Card with a header bar, recoloured by GTK (symbolic). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <path fill="#000" d="M3.5 2h9A2.5 2.5 0 0 1 15 4.5v7a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 1 11.5v-7A2.5 2.5 0 0 1 3.5 2zm0 1.5a1 1 0 0 0-1 1V6h11V4.5a1 1 0 0 0-1-1zm-1 4v4a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-4z"/>
+</svg>

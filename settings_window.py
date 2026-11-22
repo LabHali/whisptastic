@@ -258,6 +258,12 @@ class SettingsWindow:
         self.mode.set_selected(self.mode_keys.index(main.space_mode))
         self.mode.connect('notify::selected', self.mode_changed)
         _line, self.mode_sub = row(rows, t('row.space'), t(SPACE_SUB[main.space_mode]), self.mode)
+        self.view = Gtk.DropDown.new_from_strings([t(f'view.{view}') for view in voice.VIEWS])
+        self.view.set_size_request(DROPDOWN_WIDTH, -1)
+        start = self.settings.get('start_view')
+        self.view.set_selected(voice.VIEWS.index(start if start in voice.VIEWS else voice.VIEWS[0]))
+        self.view.connect('notify::selected', self.view_changed)
+        row(rows, t('row.view'), t('sub.view'), self.view)
 
         # General
         rows = group(box, t('group.general'))
@@ -375,6 +381,9 @@ class SettingsWindow:
         mode = self.mode_keys[self.mode.get_selected()]
         self.main.mode_buttons[mode].set_active(True)
         self.mode_sub.set_text(t(SPACE_SUB[mode]))
+
+    def view_changed(self, *_):
+        self.save(start_view=voice.VIEWS[self.view.get_selected()])
 
     def language_changed(self, *_):
         """Switch the interface language at once: main window live, this window is rebuilt in place."""

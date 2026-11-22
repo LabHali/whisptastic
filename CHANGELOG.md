@@ -9,6 +9,20 @@ Versionsnummern nach [Semantic Versioning](https://semver.org/lang/de/): MAJOR.M
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-11-22
+
+### Added
+- Einstellung **Ansicht beim Öffnen** (Bedienung): Standard oder Pille. Gespeichert als `start_view` in
+  settings.json; fehlt der Wert oder ist er ungültig, öffnet Whisptastic wie bisher in der Standardansicht.
+  Vorbild: „Recorder Style“ in VoiceInk und „Overlay Style“ in Handy.
+
+### Changed
+- Der Knopf zur Pille war ein Pfeil nach unten direkt neben dem Pfeil des Mikrofon-Menüs und las sich wie ein
+  zweites Ausklappmenü. Jetzt ein beschrifteter Knopf „Pille“ mit Kapsel-Symbol; in der Pille führt ein
+  Fenster-Symbol zurück. Eigene Symbole `whisptastic-pill-symbolic.svg` und `whisptastic-studio-symbolic.svg`.
+- Aufnahmeknopf zeigt einen roten Punkt wie in üblichen Aufnahme-Apps; der Pause-Knopf bleibt neutral.
+- Sichtbarer Name „Studio“ heißt jetzt „Standard“ (Code-Name `studio` bleibt).
+
 ## [1.3.1] - 2026-11-22
 
 ### Fixed

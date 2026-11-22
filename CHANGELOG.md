@@ -9,6 +9,48 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-11-22
+
+### Changed
+- Dictation in Claude Code and Codex now opens with **Meta+Space** or **Ctrl+Alt+V** instead of Ctrl+G. `claude-voice`
+  and `codex-voice` start the agent behind a small terminal relay (`relay.py`) that takes only these keys out and
+  passes everything else through unchanged. The conversation stays visible while you dictate, in Claude's classic and
+  fullscreen mode. Ctrl+Alt+V works in any terminal and in tmux, zellij, screen or Herdr, Meta+Space where the
+  terminal reports the Meta key (see the table in docs/setup.md).
+- **Ctrl+G** is the agents' normal external editor again. It opens the editor from `$VISUAL` or `$EDITOR` you had
+  before (`nano` if none was set). Only the relay's own Ctrl+G after a finished dictation brings the text in.
+- Pi and OMP listen to the same two keys.
+- `install.sh` removes the Herdr key binding of earlier versions (backup next to the config, a symlinked config stays a
+  symlink). It never reloads the running Herdr, it tells you to run `herdr server reload-config`. `--herdr` is no longer
+  needed and only prints a note.
+- While Whisptastic is open, Enter typed into the agent's terminal is held back, so the draft cannot be sent by
+  accident.
+- A tool the agent runs that asks for an editor (for example `git commit` without `-m`) now fails at once instead of
+  waiting for an editor nobody sees.
+
+### Added
+- **Dictation key** in the settings: click and press a key to replace Meta+Space, or Backspace for none. Ctrl+Alt+V
+  always stays. Keys the terminal needs itself are refused, and the settings warn when the desktop already uses a key
+  or only terminals with the kitty keyboard protocol can send it. Claude and Codex use a new key at once.
+- **Dictionary** (`~/.config/whisptastic/dictionary.txt`, editable in the settings): words become a spelling hint for
+  Whisper, `heard -> Word` lines replace whole words after recognition with every model.
+- **Key test** `whisptastic --key-test`: press the dictation key and Whisptastic tells you whether it arrives as its own
+  key in this terminal. If not, it names the layer that keeps it (desktop shortcut, terminal, Herdr, tmux, zellij,
+  screen) and the fix for the terminal it found, for example the WezTerm setting `config.enable_kitty_keyboard = true`.
+- `claude-voice` and `codex-voice` notice when the terminal has no kitty keyboard protocol while the extra key needs it,
+  and tell you once per terminal in a desktop notification that the key would only arrive as ordinary input there.
+- Desktop notification (`notify-send`) when the agent did not take the text or the dictation failed. The text is kept
+  and the next dictation key offers it again for 10 minutes.
+- Keys that legacy terminals send like a key the terminal needs are refused as the extra key: Ctrl+Shift+D (arrives as
+  Ctrl+D) and the like, Ctrl+Alt+C, D, Z and the other reserved letters, Ctrl+Alt+I, J, M, H (Alt+Tab, Alt+Enter,
+  Alt+Backspace).
+- While the editor you opened yourself with Ctrl+G is open, a finished dictation waits until you close it, so the relay
+  never presses Ctrl+G into that editor.
+
+### Fixed
+- Fullscreen Claude (`"tui": "fullscreen"`) no longer shows an empty screen while you dictate.
+- Pi and OMP no longer hang at start when `settings.json` or a locale file is a pipe instead of a regular file.
+
 ## [1.9.1] - 2026-11-22
 
 ### Added
@@ -260,3 +302,22 @@ First release.
 - Text always lands as an editable draft, never sent automatically.
 - Settings: microphone with live test, model, GPU (AMD/Vulkan), threads, Space mode, language (English/German).
 - `install.sh` with `--check` and `--herdr`.
+
+[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/LabHali/whisptastic/compare/v1.9.1...v1.10.0
+[1.9.1]: https://github.com/LabHali/whisptastic/compare/v1.9.0...v1.9.1
+[1.9.0]: https://github.com/LabHali/whisptastic/compare/v1.8.0...v1.9.0
+[1.8.0]: https://github.com/LabHali/whisptastic/compare/v1.7.0...v1.8.0
+[1.7.0]: https://github.com/LabHali/whisptastic/compare/v1.6.2...v1.7.0
+[1.6.2]: https://github.com/LabHali/whisptastic/compare/v1.6.1...v1.6.2
+[1.6.1]: https://github.com/LabHali/whisptastic/compare/v1.6.0...v1.6.1
+[1.6.0]: https://github.com/LabHali/whisptastic/compare/v1.5.0...v1.6.0
+[1.5.0]: https://github.com/LabHali/whisptastic/compare/v1.4.0...v1.5.0
+[1.4.0]: https://github.com/LabHali/whisptastic/compare/v1.3.1...v1.4.0
+[1.3.1]: https://github.com/LabHali/whisptastic/compare/v1.3.0...v1.3.1
+[1.3.0]: https://github.com/LabHali/whisptastic/compare/v1.2.0...v1.3.0
+[1.2.0]: https://github.com/LabHali/whisptastic/compare/v1.1.1...v1.2.0
+[1.1.1]: https://github.com/LabHali/whisptastic/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/LabHali/whisptastic/compare/v1.0.1...v1.1.0
+[1.0.1]: https://github.com/LabHali/whisptastic/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/LabHali/whisptastic/releases/tag/v1.0.0

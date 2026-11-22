@@ -1,5 +1,7 @@
 #!/usr/bin/bash
-# Opt-in Claude launcher: uses Claude's own draft editor, not PTY key injection.
+# Opt-in Claude launcher. Claude runs behind Whisptastic's terminal relay: Ctrl+Alt+V dictates while the
+# conversation stays visible, in any terminal. The text reaches the draft through Claude's own external editor
+# (the relay presses Ctrl+G, never text or Enter). Ctrl+G by the user keeps opening the normal editor.
 set -eu
 umask 077
 runtime=${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is not set}
@@ -18,7 +20,7 @@ for dir in "${dirs[@]}" "$HOME/.local/bin"; do
   break
 done
 [[ -n $claude ]] || { printf 'claude not found in PATH.\n' >&2; exit 127; }
-pending="$runtime/whisptastic-pending"  # undelivered texts of the Herdr key, named after the draft folder
+pending="$runtime/whisptastic-pending"  # before 1.10.0 undelivered texts of the Herdr key were named after the draft folder
 # Remove draft folders left behind by a crashed session. Each folder holds a lock that Claude and all
 # its child processes inherit (fd 9). While any of them lives the lock is held and the folder stays.
 # Folders without a lock file (older versions, or a launcher that has not taken its lock yet) are never touched.
@@ -36,5 +38,7 @@ flock -n 9
 mv -- "$work/.lock.new" "$work/.lock"
 # TMPDIR: Claude puts its draft file there. Its tools inherit it, so they write into the same private folder in RAM.
 export TMPDIR="$work" WHISPTASTIC_CLAUDE_TMP="$work"
+# The editor the user had: claude-editor opens it for the user's own Ctrl+G.
+export WHISPTASTIC_USER_EDITOR="${VISUAL:-${EDITOR:-}}"
 export VISUAL="$HOME/.local/share/whisptastic/claude-editor" EDITOR="$HOME/.local/share/whisptastic/claude-editor"
-"$claude" "$@"
+/usr/bin/python3 -EsB "$HOME/.local/share/whisptastic/relay.py" "Claude Code" -- "$claude" "$@"

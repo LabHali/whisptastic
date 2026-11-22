@@ -1,0 +1,729 @@
+#!/usr/bin/python3 -EsB
+"""Terminal relay for claude-voice and codex-voice: the dictation key works in every terminal.
+
+The agent runs on a private pseudo terminal. Every byte passes through unchanged in both directions, except
+the dictation keys: Ctrl+Alt+V and the extra key from the settings (Meta+Space unless changed, see
+hotkey.py). They open Whisptastic while the conversation stays on screen, in classic and
+fullscreen mode alike, in any terminal or multiplexer. When the text is ready, the relay stores it as a
+private pending file and presses Ctrl+G, the agent's own external-editor key. The editor (claude-editor,
+codex-editor) appends the text to the draft. The relay never types text and never presses Enter.
+
+Usage: relay.py HOST -- PROGRAM [ARGS...]   (HOST is the name Whisptastic shows, e.g. "Claude Code")
+"""
+import errno
+import fcntl
+import os
+import queue
+import re
+import secrets
+import select
+import signal
+import struct
+import subprocess
+import sys
+import termios
+import threading
+import time
+import tty
+
+from backend import VoiceError
+import hotkey
+import keytest
+from bridge import (KEEP_SECONDS, RELAY_ID, TAKE_SECONDS, dictate, editor_lock, pending_dir, pending_path,
+                    write_pending)
+from i18n import t
+
+CTRL_G = b'\x07'  # measured with Claude Code 2.1.328: opens the external editor in legacy and kitty key mode
+ESCAPE_WAIT = 0.03  # a lone ESC at the end of a read waits this long for the rest of a key sequence
+PASTE_START, PASTE_END = b'\x1b[200~', b'\x1b[201~'
+CSI = re.compile(rb'\x1b\[([0-9:;]*)([\x40-\x7e])')
+PRIVATE_MODE = re.compile(rb'\x1b\[\?([0-9;]*)([hl])')
+# Enter in legacy, kitty (13 and keypad 57414, any modifiers and events) and modifyOtherKeys form, and keypad
+# Enter in application mode. Removed from the input while a dictation runs, outside of bracketed pastes.
+ENTER = re.compile(rb'\r|\n|\x1b\[(?:13|57414)(?::[0-9]*)*(?:;[0-9:]*)*u|\x1b\[27;[0-9]+;13~|\x1bOM')
+
+
+def csi_key(params, final, key):
+    """'press', 'other' (repeat or release, also swallowed) or None if the CSI sequence is not a dictation key."""
+    fields = params.split(b';')
+    if final == b'~' and len(fields) == 3 and fields[0] == b'27':
+        codes, mods, event = [fields[2]], fields[1], b''
+    elif final == b'u' and len(fields) >= 2:
+        keys = fields[0].split(b':')  # key : shifted key : base layout key (non-Latin layouts)
+        # The base layout key only stands in for a key outside ASCII (Cyrillic, Greek). A Latin layout with moved
+        # letters (QWERTZ, AZERTY) reports its own letter in keys[0], and that one counts.
+        codes = [keys[2]] if len(keys) > 2 and keys[2] and keys[0].isdigit() and int(keys[0]) > 127 else [keys[0]]
+        mods, _, event = fields[1].partition(b':')
+    else:
+        return None
+    try:
+        bits = (int(mods) - 1) & ~(64 | 128)  # caps lock and num lock do not matter
+        if not any((int(c), bits) in key.csi for c in codes):
+            return None
+    except ValueError:
+        return None
+    return 'press' if event in (b'', b'1') else 'other'
+
+
+class KeyFilter:
+    """Splits terminal input into bytes for the agent and presses of a dictation key (hotkey.Key).
+
+    Key sequences may arrive split over several reads, so an incomplete escape sequence or the beginning of a
+    legacy key (Konsole's Super prefix C-x @ s) is held back until it is complete or ESCAPE_WAIT passed.
+    Inside a bracketed paste nothing is interpreted.
+    """
+
+    def __init__(self, key=None):
+        self.key = key or hotkey.Key((hotkey.FIXED,))
+        self.held = b''
+        self.held_since = 0.0
+        self.paste = False
+        self.paste_allowed = True  # the relay follows the agent's bracketed paste mode (?2004h/l)
+        self.block_enter = False  # while Whisptastic is open: Enter must not send the agent's draft
+
+    def deadline(self):
+        """When held bytes have to go out, or None."""
+        return self.held_since + ESCAPE_WAIT if self.held and not self.paste else None
+
+    def feed(self, data):
+        """Returns (bytes for the agent, number of key presses)."""
+        before = self.held
+        out, presses = self._feed(self.held + data)
+        if not self.held:
+            self.held_since = 0.0
+        elif not (before and self.held == before + data):  # not just the same sequence growing
+            self.held_since = time.monotonic()  # a new incomplete sequence gets its own full wait
+        return out, presses
+
+    def typed(self, out, chunk):
+        """Bytes outside a paste: without Enter while block_enter is set."""
+        if not self.block_enter:
+            out += chunk
+            return
+        for n, part in enumerate(ENTER.split(chunk)):
+            if n:
+                self.taken(out)
+            out += part
+
+    @staticmethod
+    def taken(out):
+        """Bytes were taken out right here. A bare ESC or an Alt+key (ESC and one byte) right before them goes too:
+        next to the following bytes it would form a key nobody pressed (ESC O + "M" is keypad Enter, ESC [ + "13u"
+        is Enter), and a bare ESC on its own interrupts Claude."""
+        while (cut := out.rfind(b'\x1b', max(len(out) - 2, 0))) >= 0:
+            del out[cut:]
+
+    def next_special(self, data, i):
+        """Index of the next ESC or first byte of a legacy key from i on, or -1."""
+        found = [n for n in (data.find(bytes([b]), i) for b in self.key.starts | {0x1b}) if n >= 0]
+        return min(found) if found else -1
+
+    def _feed(self, data):
+        self.held = b''
+        out = bytearray()
+        presses = 0
+        i = 0
+        while i < len(data):
+            if self.paste:
+                end = data.find(PASTE_END, i)
+                if end < 0:
+                    # keep a possible partial end marker for the next read
+                    keep = next((k for k in range(min(len(PASTE_END) - 1, len(data) - i), 0, -1)
+                                 if PASTE_END.startswith(data[len(data) - k:])), 0)
+                    out += data[i:len(data) - keep]
+                    self.held = data[len(data) - keep:]
+                    return bytes(out), presses
+                out += data[i:end + len(PASTE_END)]
+                i = end + len(PASTE_END)
+                self.paste = False
+                continue
+            esc = self.next_special(data, i)
+            if esc < 0:
+                self.typed(out, data[i:])
+                break
+            self.typed(out, data[i:esc])
+            rest = data[esc:]
+            if rest.startswith(PASTE_START) and self.paste_allowed:
+                out += PASTE_START
+                i = esc + len(PASTE_START)
+                self.paste = True
+                continue
+            length = self.key.full(rest)
+            if length and not (rest[0] == 0x1b and esc > 0 and data[esc - 1] == 0x1b):
+                presses += 1
+                self.taken(out)
+                i = esc + length
+                continue
+            if self.key.partial(rest) or rest in (b'\x1b', b'\x1bO'):  # ESC O: keypad Enter may follow
+                self.held = rest  # wait for the rest or for ESCAPE_WAIT
+                break
+            if rest[0] != 0x1b:
+                self.typed(out, rest[:1])  # a byte a legacy key starts with, here on its own (Ctrl+X)
+                i = esc + 1
+                continue
+            if rest[1:2] == b'\x1b':
+                out += b'\x1b'  # ESC pressed twice: the second one may start a sequence
+                i = esc + 1
+                continue
+            if self.block_enter and (rest[1:2] in (b'\r', b'\n') or rest.startswith(b'\x1bOM')):
+                i = esc + (3 if rest[1:2] == b'O' else 2)  # Alt+Enter, keypad Enter: dropped whole, no bare ESC
+                self.taken(out)
+                continue
+            if rest[1:2] != b'[':
+                out += rest[:2]  # Alt+key or another escape, passes through
+                i = esc + 2
+                continue
+            match = CSI.match(rest)
+            if match is None:
+                if re.fullmatch(rb'\x1b\[[0-9:;]*', rest) and len(rest) < 64:
+                    self.held = rest  # CSI not complete yet
+                    break
+                out += rest[:2]
+                i = esc + 2
+                continue
+            kind = csi_key(match.group(1), match.group(2), self.key)
+            if kind is None:
+                if not (self.block_enter and ENTER.fullmatch(match.group(0))):
+                    out += match.group(0)
+                else:
+                    self.taken(out)
+            elif kind == 'press':
+                presses += 1
+                self.taken(out)
+            i = esc + match.end()
+        return bytes(out), presses
+
+    def flush(self):
+        """Held bytes after ESCAPE_WAIT: they were not our key."""
+        held, self.held, self.held_since = self.held, b'', 0.0
+        return held
+
+
+def notify(text):
+    """Desktop notification; the terminal belongs to the agent, nothing is written there. Runs on its own
+    thread, so a hanging D-Bus never freezes the terminal."""
+    threading.Thread(target=_notify, args=(text,), daemon=True).start()
+
+
+def _notify(text):
+    try:
+        subprocess.run(['/usr/bin/notify-send', '--app-name=Whisptastic', 'Whisptastic', text], env={
+            k: os.environ[k] for k in ('DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'WAYLAND_DISPLAY', 'DISPLAY')
+            if k in os.environ}, cwd='/', stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=5, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def locked(path):
+    """Someone holds the flock on path (an open editor)."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def remove_stale():
+    """Pending texts of relays that were killed (SIGKILL) and are older than KEEP_SECONDS."""
+    try:
+        for entry in os.scandir(pending_dir()):
+            name = entry.name
+            temp = name.startswith('.') and RELAY_ID.fullmatch(name[1:].split('.', 1)[0])  # crash in write_pending
+            lock = name.endswith('.editor') and RELAY_ID.fullmatch(name[:-len('.editor')])
+            age = time.time() - entry.stat(follow_symlinks=False).st_mtime
+            if (RELAY_ID.fullmatch(name) or temp or lock) and not 0 <= age <= KEEP_SECONDS:
+                if lock and locked(entry.path):
+                    continue  # an editor is open right now
+                os.unlink(entry.path)
+    except (OSError, VoiceError):
+        pass
+
+
+def window_size(fd):
+    try:
+        return fcntl.ioctl(fd, termios.TIOCGWINSZ, b'\0' * 8)
+    except OSError:
+        return None
+
+
+def spawn(argv, attrs, size, close):
+    """Start argv on a new pseudo terminal. Returns (pid of the session keeper, master fd).
+
+    Like a shell, a small keeper process leads the new session and runs the agent in its own foreground
+    process group. Without it the agent's group would be orphaned and the kernel would drop the agent's
+    own SIGTSTP (Ctrl+Z). The keeper mirrors the agent's state: it stops when the agent stops, so the relay
+    can hand the terminal back to the user's shell, and exits with the agent's exit status.
+    """
+    master, slave = os.openpty()
+    try:
+        termios.tcsetattr(slave, termios.TCSANOW, attrs)  # same erase key, flow control etc. as outside
+        if size:
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, size)
+    except (OSError, termios.error):
+        pass
+    pid = os.fork()
+    if pid == 0:
+        code = 127
+        try:
+            signal.set_wakeup_fd(-1)
+            for fd in (master, *close):
+                os.close(fd)
+            os.setsid()
+            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+            for fd in (0, 1, 2):
+                os.dup2(slave, fd)
+            if slave > 2:
+                os.close(slave)
+            code = keep_session(argv)
+        except BaseException:
+            pass
+        os._exit(code)
+    os.close(slave)
+    return pid, master
+
+
+AGENT_SIGNALS = (signal.SIGINT, signal.SIGQUIT, signal.SIGTSTP, signal.SIGTTIN, signal.SIGTTOU, signal.SIGPIPE,
+                 signal.SIGXFSZ, signal.SIGCHLD, signal.SIGWINCH, signal.SIGHUP, signal.SIGTERM, signal.SIGCONT,
+                 signal.SIGUSR1, signal.SIGUSR2, signal.SIGALRM)
+ENDING = (signal.SIGTERM, signal.SIGQUIT, signal.SIGUSR1, signal.SIGUSR2, signal.SIGALRM)
+
+
+def foreground(group):
+    old = signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    try:
+        os.tcsetpgrp(0, group)
+    except OSError:
+        pass
+    signal.signal(signal.SIGTTOU, old)
+
+
+def keep_session(argv):
+    """Session keeper (runs in the forked child): start the agent, follow it, return its exit status."""
+    for sig in AGENT_SIGNALS:
+        signal.signal(sig, signal.SIG_DFL)
+    signal.pthread_sigmask(signal.SIG_SETMASK, [])
+    agent = os.fork()
+    if agent == 0:
+        try:
+            os.setpgid(0, 0)
+            foreground(os.getpgrp())
+            os.execv(argv[0], argv)
+        except BaseException:
+            pass
+        os._exit(127)
+    try:
+        os.setpgid(agent, agent)  # both sides, like a shell: no race with the exec
+    except OSError:
+        pass
+    foreground(agent)
+
+    def forward(sig, _frame):
+        try:
+            os.killpg(agent, sig)
+        except OSError:
+            pass
+    for sig in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(sig, forward)
+    for sig in (signal.SIGINT, signal.SIGQUIT, signal.SIGTSTP, signal.SIGTTIN, signal.SIGTTOU):
+        signal.signal(sig, signal.SIG_IGN)
+    while True:
+        try:
+            _, status = os.waitpid(agent, os.WUNTRACED)
+        except InterruptedError:
+            continue
+        except ChildProcessError:
+            return 1
+        if os.WIFSTOPPED(status):
+            os.kill(os.getpid(), signal.SIGSTOP)  # the relay sees this and suspends; its SIGCONT wakes us
+            foreground(agent)
+            try:
+                os.killpg(agent, signal.SIGCONT)
+            except OSError:
+                pass
+            continue
+        return os.WEXITSTATUS(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status)
+
+
+class Relay:
+    def __init__(self, host, argv):
+        self.host = host
+        self.argv = argv
+        self.relay_id = 'relay-' + secrets.token_hex(8)
+        self.watcher = hotkey.Watcher()
+        self.keys = KeyFilter(self.watcher.key)
+        self.protocol = keytest.ProtocolWatch()
+        self.keys.paste_allowed = False  # until the agent turns bracketed paste on
+        self.modes_tail = b''
+        self.to_agent = bytearray()
+        self.results = queue.Queue()
+        self.dictating = False
+        self.offered_again = False
+        self.delivery = None  # (pending path, deadline) while the agent's editor should take a text
+        self.waiting = None  # pending path held back while the user's own editor is open
+        self.waiting_until = 0.0
+        self.attrs = None
+        self.status = None
+
+    # terminal state of the user's terminal
+    def raw(self):
+        try:
+            tty.setraw(0, termios.TCSANOW)
+        except termios.error:
+            pass
+
+    def restore(self):
+        if self.attrs is not None:
+            try:
+                termios.tcsetattr(0, termios.TCSADRAIN, self.attrs)
+            except termios.error:
+                pass
+
+    def run(self):
+        self.attrs = termios.tcgetattr(0)
+        os.environ['WHISPTASTIC_RELAY'] = self.relay_id
+        remove_stale()
+        wake_r, wake_w = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+        self.wake_w = wake_w
+        signal.set_wakeup_fd(wake_w, warn_on_full_buffer=False)
+        self.signals = []
+        for sig in (signal.SIGCHLD, signal.SIGWINCH, signal.SIGHUP, signal.SIGCONT, signal.SIGTSTP) + ENDING:
+            signal.signal(sig, lambda s, _f: self.signals.append(s))
+        signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C is a byte for the agent; kill -INT is ignored
+        self.pid, self.master = spawn(self.argv, self.attrs, window_size(0), (wake_r, wake_w))
+        os.set_blocking(self.master, False)
+        try:
+            self.raw()
+            self.loop(wake_r)
+        finally:
+            self.restore()
+            self.drop_pending()
+        return self.status
+
+    def loop(self, wake_r):
+        alive = True
+        user = [0]  # the user's terminal; dropped after EOF or an error, so select does not spin
+        while self.status is None:
+            due = self.keys.deadline()
+            timeout = max(0.0, due - time.monotonic()) if due else (0.25 if self.delivery or self.waiting else None)
+            want_write = [self.master] if self.to_agent else []
+            try:
+                readable, writable, _ = select.select(user + [self.master, wake_r], want_write, [], timeout)
+            except InterruptedError:
+                readable, writable = [], []
+            if wake_r in readable:
+                try:
+                    while os.read(wake_r, 512):
+                        pass
+                except BlockingIOError:
+                    pass
+            if 0 in readable:
+                try:
+                    data = os.read(0, 65536)
+                except OSError:
+                    data = b''
+                if not data:
+                    user = []
+                    self.to_agent += self.keys.flush()
+                else:
+                    self.check_protocol(data)
+                    self.keys.key = self.watcher.check()  # a key changed in the settings applies at once
+                    out, presses = self.keys.feed(data)
+                    self.to_agent += out
+                    if presses:
+                        self.pressed()
+            due = self.keys.deadline()
+            if due and time.monotonic() >= due:
+                self.to_agent += self.keys.flush()
+            if self.master in readable:
+                alive = self.from_agent()
+            if writable and self.to_agent:
+                try:
+                    n = os.write(self.master, self.to_agent)
+                    del self.to_agent[:n]
+                except BlockingIOError:
+                    pass
+                except OSError:
+                    self.to_agent.clear()
+            self.handle_signals()
+            self.handle_results()
+            self.check_delivery()
+            if not alive and self.status is None:
+                self.reap(block=True)
+        self.drain()
+        if self.status > 128:
+            # killed by a signal: it could not switch its terminal modes back. Same reset a shell would need.
+            try:
+                os.write(1, b'\x1b[<u\x1b[?2004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?1049l\x1b[?25h')
+            except OSError:
+                pass
+
+    def drain(self):
+        """Last output of the agent (its goodbye, terminal resets) after it exited."""
+        deadline = time.monotonic() + 0.5
+        while time.monotonic() < deadline:
+            if not select.select([self.master], [], [], 0.05)[0] or not self.from_agent():
+                return
+
+    def from_agent(self):
+        try:
+            data = os.read(self.master, 65536)
+        except BlockingIOError:
+            return True
+        except OSError as exc:
+            if exc.errno == errno.EIO:  # all programs on the pseudo terminal are gone
+                return False
+            raise
+        if not data:
+            return False
+        self.protocol.agent_output(data)
+        self.follow_paste_mode(data)
+        view = memoryview(data)
+        while view:
+            try:
+                n = os.write(1, view)
+            except BlockingIOError:
+                select.select([], [1], [])
+                continue
+            except OSError:
+                break  # the user's terminal is gone; SIGHUP follows
+            view = view[n:]
+        return True
+
+    def follow_paste_mode(self, data):
+        """A paste start marker only counts while the agent has bracketed paste on. Otherwise a pasted text that
+        contains ESC [200~ would put the filter in paste mode for good: no dictation key, no Enter filter."""
+        seen = self.modes_tail + data
+        for match in PRIVATE_MODE.finditer(seen):
+            if match.end() > len(self.modes_tail) and b'2004' in match.group(1).split(b';'):
+                self.keys.paste_allowed = match.group(2) == b'h'
+                if not self.keys.paste_allowed:
+                    self.keys.paste = False
+        self.modes_tail = keytest.tail(seen)
+
+    def check_protocol(self, data):
+        """One notification per terminal that cannot send the extra key: it would type a space instead."""
+        if self.protocol.terminal_input(data) != 'unsupported':
+            return
+        extra = hotkey.configured()
+        if extra and keytest.needs_protocol(extra) and not keytest.already_told(keytest.fingerprint()):
+            notify(t('relay.no_protocol', key=keytest.label(extra), fixed=keytest.label(hotkey.FIXED)))
+
+    def handle_signals(self):
+        while self.signals:
+            sig = self.signals.pop(0)
+            if sig == signal.SIGCHLD:
+                self.reap(block=False)
+            elif sig == signal.SIGWINCH:
+                size = window_size(0)
+                if size:
+                    try:
+                        fcntl.ioctl(self.master, termios.TIOCSWINSZ, size)  # the kernel tells the agent
+                    except OSError:
+                        pass
+            elif sig == signal.SIGHUP:
+                self.send(sig)
+            elif sig in ENDING:
+                self.send(signal.SIGTERM)  # end the agent cleanly, the relay restores the terminal afterwards
+            elif sig == signal.SIGTSTP:  # kill -TSTP from outside: stop the agent, the keeper reports it
+                try:
+                    os.killpg(os.tcgetpgrp(self.master), signal.SIGTSTP)
+                except OSError:
+                    pass
+            elif sig == signal.SIGCONT:
+                pass  # handled where the relay stopped itself, see suspend()
+
+    def send(self, sig):
+        """To the session keeper, which passes SIGHUP and SIGTERM on to the agent."""
+        try:
+            os.kill(self.pid, sig)
+        except OSError:
+            pass
+
+    def reap(self, block):
+        while True:
+            try:
+                pid, status = os.waitpid(self.pid, (0 if block else os.WNOHANG) | os.WUNTRACED)
+            except ChildProcessError:
+                if self.status is None:
+                    self.status = 1
+                return
+            if pid == 0:
+                return
+            if os.WIFSTOPPED(status):
+                self.suspend()
+                if block:
+                    continue
+                return
+            self.status = os.WEXITSTATUS(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status)
+            return
+
+    def suspend(self):
+        """The agent stopped itself (Ctrl+Z): give the terminal back to the shell, resume on fg."""
+        while select.select([self.master], [], [], 0)[0] and self.from_agent():
+            pass  # the agent's last output (leave alt screen, key modes) before the shell prompt
+        self.restore()
+        old = signal.signal(signal.SIGTSTP, signal.SIG_DFL)
+        try:
+            os.killpg(os.getpgrp(), signal.SIGTSTP)  # stops the launcher and this relay; fg continues both
+        except OSError:
+            os.kill(os.getpid(), signal.SIGSTOP)
+        signal.signal(signal.SIGTSTP, old)
+        self.attrs = termios.tcgetattr(0)
+        self.raw()
+        size = window_size(0)
+        if size:
+            try:
+                fcntl.ioctl(self.master, termios.TIOCSWINSZ, size)
+            except OSError:
+                pass
+        self.send(signal.SIGCONT)
+
+    # dictation
+    def pressed(self):
+        if self.dictating or self.delivery or self.waiting:
+            return  # one dictation at a time; Whisptastic itself allows only one window as well
+        try:
+            path = pending_path(self.relay_id, create=True)
+            fresh = False
+            if os.path.lexists(path):
+                fresh = 0 <= time.time() - os.lstat(path).st_mtime <= KEEP_SECONDS
+                if not fresh:
+                    os.unlink(path)  # too old to offer again
+        except (OSError, VoiceError):
+            notify(t('relay.failed'))
+            return
+        if fresh and not self.offered_again:
+            self.offered_again = True
+            self.deliver(path)  # the last text was not taken: offer it again instead of a new dictation
+            return
+        self.offered_again = False
+        self.dictating = True
+        self.keys.block_enter = True
+        threading.Thread(target=self.dictate, daemon=True).start()
+
+    def dictate(self):
+        text = error = None
+        try:
+            agent = os.pidfd_open(self.pid)
+            try:
+                text = dictate(agent, self.host)
+            finally:
+                os.close(agent)
+        except Exception:  # noqa: BLE001 - any failure must end the dictation, or the key stays dead
+            error = True
+        self.results.put((text, error))
+        try:
+            os.write(self.wake_w, b'.')
+        except OSError:
+            pass
+
+    def handle_results(self):
+        while True:
+            try:
+                text, error = self.results.get_nowait()
+            except queue.Empty:
+                return
+            self.dictating = False
+            self.keys.block_enter = bool(self.delivery)
+            if error:
+                notify(t('relay.failed'))
+            if not text or self.status is not None:
+                continue
+            try:
+                path = pending_path(self.relay_id, create=True)
+                write_pending(path, text)
+            except (OSError, VoiceError):
+                notify(t('relay.failed'))
+                continue
+            self.deliver(path)
+
+    def editor_open(self):
+        """The user's own editor (opened with Ctrl+G, see bridge.take_editor_lock) is still running."""
+        try:
+            return locked(editor_lock(self.relay_id))
+        except (OSError, VoiceError):
+            return False
+
+    def deliver(self, path):
+        if self.editor_open():
+            # Ctrl+G would go into that editor (help in nano). The text waits until it is closed.
+            if self.waiting is None:
+                notify(t('relay.editor_open'))
+                self.waiting_until = time.monotonic() + KEEP_SECONDS  # an editor that never lets go of the lock
+            self.waiting = path
+            self.keys.block_enter = False
+            return
+        self.waiting = None
+        try:
+            os.utime(path, follow_symlinks=False)  # opens the short window in which the editor accepts it
+        except OSError:
+            return
+        self.to_agent += CTRL_G
+        self.keys.block_enter = True
+        self.delivery = (path, time.monotonic() + TAKE_SECONDS)
+
+    def check_delivery(self):
+        if self.waiting and not self.editor_open():
+            self.deliver(self.waiting)
+        elif self.waiting:
+            path_waiting = self.waiting
+            expired = time.monotonic() > self.waiting_until
+            if expired:
+                self.waiting = None
+            try:  # young while it waits (no other relay's cleanup takes it), and outside the take window
+                old = time.time() - TAKE_SECONDS - 1
+                os.utime(path_waiting, (old, old), follow_symlinks=False)
+            except OSError:
+                pass
+            if expired:
+                notify(t('relay.not_taken'))  # the next dictation key offers it again
+        if not self.delivery:
+            return
+        path, deadline = self.delivery
+        if not os.path.lexists(path):
+            self.delivery = None
+            self.keys.block_enter = self.dictating
+        elif time.monotonic() > deadline:
+            self.delivery = None
+            self.keys.block_enter = self.dictating
+            try:  # close the window: from now on only the next Ctrl+Alt+V offers it, never the user's Ctrl+G
+                old = time.time() - TAKE_SECONDS - 1
+                os.utime(path, (old, old), follow_symlinks=False)
+            except OSError:
+                pass
+            notify(t('relay.not_taken'))
+
+    def drop_pending(self):
+        for path in (lambda: pending_path(self.relay_id), lambda: editor_lock(self.relay_id)):
+            try:
+                os.unlink(path())
+            except (OSError, VoiceError):
+                pass
+
+
+def main(argv):
+    if len(argv) < 4 or argv[2] != '--' or not argv[3].startswith('/'):
+        print('Usage: relay.py HOST -- /path/to/program [ARGS...]', file=sys.stderr)
+        return 2
+    host, program = argv[1], argv[3:]
+    if not (os.isatty(0) and os.isatty(1)):
+        os.execv(program[0], program)  # no terminal (pipe, script): nothing to relay, no dictation key
+    try:
+        status = Relay(host, program).run()
+    except (OSError, termios.error) as exc:
+        print(f'whisptastic relay: {exc}', file=sys.stderr)
+        return 1
+    return status if status is not None else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

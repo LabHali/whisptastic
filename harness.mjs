@@ -1,14 +1,20 @@
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const MAX_REPLY = 128 * 1024;
+const MAX_SETTINGS = 64 * 1024; // same limit as i18n.MAX_SETTINGS
 const SHORTCUT = 'ctrl+alt+v';
+// settings.json "dictation_key": one more key, Meta+Space when missing, none when "". Same rules as hotkey.py.
+const DEFAULT_KEY = 'super+space';
+const MODIFIERS = ['ctrl', 'shift', 'alt', 'super'];
+const BLOCKED = new Set(['ctrl+c', 'ctrl+d', 'ctrl+z', 'ctrl+s', 'ctrl+q', 'ctrl+g', 'ctrl+x', 'ctrl+i', 'ctrl+j', 'ctrl+m',
+  'ctrl+h', 'ctrl+alt+v']);
 // Interface language: settings.json "ui_language" (auto/de/en), auto follows this process's locale.
 const TEXT = {
   en: {
-    desc: 'Local dictation as a draft (Ctrl+Alt+V)', help: 'Local dictation in the Whisptastic window · Esc cancels',
+    desc: (k) => `Local dictation as a draft (${k})`, help: 'Local dictation in the Whisptastic window · Esc cancels',
     usage: (c) => `Usage: /${c} [de|en|auto]`, busy: 'Dictation needs an idle session.',
     cancelled: 'Dictation cancelled. Nothing inserted.', invalidReply: 'Invalid dictation reply. Nothing inserted.',
     unavailable: 'Dictation window not available.', ended: 'Dictation ended. Nothing inserted.',
@@ -17,7 +23,7 @@ const TEXT = {
     conflict: (c) => `Shortcut already taken. Use /${c} instead.`,
   },
   de: {
-    desc: 'Lokales Diktat als Entwurf (Strg+Alt+V)', help: 'Lokales Diktat im Whisptastic-Fenster · Esc bricht ab',
+    desc: (k) => `Lokales Diktat als Entwurf (${k})`, help: 'Lokales Diktat im Whisptastic-Fenster · Esc bricht ab',
     usage: (c) => `Verwendung: /${c} [de|en|auto]`, busy: 'Diktat benötigt eine freie Sitzung.',
     cancelled: 'Diktat abgebrochen. Nichts eingefügt.', invalidReply: 'Ungültige Diktat-Antwort. Nichts eingefügt.',
     unavailable: 'Diktatfenster nicht verfügbar.', ended: 'Diktat beendet. Nichts eingefügt.',
@@ -27,22 +33,31 @@ const TEXT = {
   },
 };
 
-function uiLanguage() {
-  let choice = 'auto';
+// Same rules as i18n.read_small: only a regular file up to MAX_SETTINGS counts, else null. A pipe in its place would
+// block the start of Pi or OMP, so the file is opened without blocking and a pipe is never read.
+function readSmall(path) {
+  let fd;
   try {
-    const saved = JSON.parse(readFileSync(join(homedir(), '.config/whisptastic/settings.json'), 'utf8')).ui_language;
-    if (saved === 'de' || saved === 'en') choice = saved;
-  } catch {}
-  if (choice !== 'auto') return choice;
+    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+    const info = fstatSync(fd);
+    return info.isFile() && info.size <= MAX_SETTINGS ? readFileSync(fd, 'utf8') : null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+function uiLanguage() {
+  const saved = settings().ui_language;
+  if (saved === 'de' || saved === 'en') return saved;
   // Same order as i18n.system_language(): environment, then the Plasma and system locale files.
   const candidates = [process.env.LC_ALL, process.env.LC_MESSAGES, process.env.LANG, process.env.LANGUAGE];
   for (const [file, keys] of [[join(homedir(), '.config/plasma-localerc'), ['LANGUAGE=', 'LANG=']],
     [join(homedir(), '.config/locale.conf'), ['LANG=']], ['/etc/locale.conf', ['LANG=']], ['/etc/default/locale', ['LANG=']]]) {
-    try {
-      for (const line of readFileSync(file, 'utf8').split('\n').slice(0, 50)) {
-        if (keys.some((k) => line.startsWith(k))) candidates.push(line.split('=')[1].trim().replace(/"/g, ''));
-      }
-    } catch {}
+    for (const line of (readSmall(file) ?? '').split('\n').slice(0, 50)) {
+      if (keys.some((k) => line.startsWith(k))) candidates.push(line.split('=')[1].trim().replace(/"/g, ''));
+    }
   }
   const locale = candidates.map((v) => (v || '').split(':')[0])
     .find((v) => v && !/^(C|POSIX)([._]|$)/i.test(v)) || '';
@@ -50,6 +65,47 @@ function uiLanguage() {
 }
 
 const T = () => TEXT[uiLanguage()];
+
+export function settings(path = join(homedir(), '.config/whisptastic/settings.json')) {
+  try {
+    const data = JSON.parse(readSmall(path) ?? '{}');
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  } catch {
+    return {};
+  }
+}
+
+export function validKey(name) {
+  if (typeof name !== 'string' || name.length > 40 || !/^((ctrl|shift|alt|super)\+)*([a-z0-9]|space)$/.test(name)) {
+    return false;
+  }
+  const mods = name.split('+').slice(0, -1);
+  const ordered = [...mods].sort((a, b) => MODIFIERS.indexOf(a) - MODIFIERS.indexOf(b));
+  return new Set(mods).size === mods.length && ordered.join() === mods.join()
+    && mods.some((m) => m !== 'shift') && !reserved(mods, name.split('+').at(-1));
+}
+
+// Same rule as hotkey.reserved: legacy terminals drop Shift from Ctrl+Shift+letter, and Alt plus the bytes of Tab,
+// Enter or Backspace is a key people type.
+const ALT_COLLIDES = new Set(['ctrl+i', 'ctrl+j', 'ctrl+m', 'ctrl+h']);
+function reserved(mods, key) {
+  const name = (keep) => [...mods.filter(keep), key].join('+');
+  return BLOCKED.has(name(() => true)) || BLOCKED.has(name((m) => m !== 'shift'))
+    || (mods.includes('alt') && (ALT_COLLIDES.has(name((m) => m !== 'alt' && m !== 'shift'))
+      || BLOCKED.has(name((m) => m !== 'alt' && m !== 'shift'))));
+}
+
+export function dictationKeys(data = settings()) {
+  const value = data.dictation_key ?? DEFAULT_KEY;
+  const extra = value === '' ? null : validKey(value) ? value : DEFAULT_KEY;
+  return extra ? [SHORTCUT, extra] : [SHORTCUT];
+}
+
+function keyLabel(name, de) {
+  const words = { ctrl: de ? 'Strg' : 'Ctrl', shift: 'Shift', alt: 'Alt', super: 'Meta' };
+  return name.split('+').map((p) => words[p] ?? (p === 'space' ? (de ? 'Leertaste' : 'Space') : p.toUpperCase()))
+    .join('+');
+}
 
 export function registerVoice(pi, host, matchesKey, truncateToWidth, command = 'voice') {
   let cancelActive;
@@ -146,15 +202,21 @@ export function registerVoice(pi, host, matchesKey, truncateToWidth, command = '
     ctx.ui.notify(T().inserted, 'info');
   }
 
-  pi.registerCommand(command, { description: T().desc, handler: (args, ctx) => dictate(args.trim() || 'auto', ctx) });
-  pi.registerShortcut(SHORTCUT, {
-    description: T().desc,
-    handler: (ctx) => {
-      if (pi.getShortcutConflict?.(SHORTCUT)) {
-        ctx.ui.notify(T().conflict(command), 'warning');
-        return;
-      }
-      return dictate('auto', ctx);
-    },
-  });
+  // Pi and OMP read their shortcuts once at start: a key changed in the settings needs a restart there.
+  const keys = dictationKeys();
+  const de = uiLanguage() === 'de';
+  const desc = T().desc(keys.map((k) => keyLabel(k, de)).join(', '));
+  pi.registerCommand(command, { description: desc, handler: (args, ctx) => dictate(args.trim() || 'auto', ctx) });
+  for (const key of keys) {
+    pi.registerShortcut(key, {
+      description: desc,
+      handler: (ctx) => {
+        if (pi.getShortcutConflict?.(key)) {
+          ctx.ui.notify(T().conflict(command), 'warning');
+          return;
+        }
+        return dictate('auto', ctx);
+      },
+    });
+  }
 }

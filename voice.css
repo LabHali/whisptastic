@@ -253,3 +253,13 @@ window.voice-window.csd:backdrop { border-color: var(--line); }
 .voice-window list.voice-mic-list > row:focus-visible {
   outline: 2px solid alpha(var(--sub), 0.55); outline-offset: 1px;
 }
+/* Text fields (dictionary): same height, frame and surface as the drop-downs. */
+.voice-window entry {
+  min-height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--soft);
+  color: var(--text); box-shadow: none; outline: none; padding: 0 10px; font-size: 13px;
+}
+.voice-window entry:focus-within { border-color: var(--accent); }
+.voice-window entry > text > placeholder { color: var(--sub); }
+.voice-window .voice-arrow { color: var(--sub); font-size: 14px; }
+/* Buttons in the settings' right column read like the drop-downs next to them. */
+.voice-window button.voice-field { color: var(--text); font-size: 13px; font-weight: 400; padding: 0 10px; }

@@ -6,6 +6,7 @@ and the Plasma and system locale files are read as well. Every visible text goes
 """
 import json
 import os
+import stat
 from pathlib import Path
 
 LANGUAGES = ('en', 'de')
@@ -150,6 +151,155 @@ STRINGS = {
     'sub.pos.last': {'en': 'Opens where you last dragged it', 'de': 'Öffnet, wo du es zuletzt hingezogen hast'},
     'row.language': {'en': 'Language', 'de': 'Sprache'},
     'sub.language': {'en': 'Interface language', 'de': 'Sprache der Oberfläche'},
+    # extra dictation key
+    'row.key': {'en': 'Dictation key', 'de': 'Diktiertaste'},
+    'sub.key': {'en': 'In addition to {fixed}', 'de': 'Zusätzlich zu {fixed}'},
+    'sub.key_recording': {'en': 'Press the new key · Backspace for none · Esc cancels',
+                          'de': 'Neue Taste drücken · Rücktaste für keine · Esc bricht ab'},
+    'key.press': {'en': 'Press a key …', 'de': 'Taste drücken …'},
+    'key.none': {'en': 'None', 'de': 'Keine'},
+    'key.mod.ctrl': {'en': 'Ctrl', 'de': 'Strg'},
+    'key.mod.shift': {'en': 'Shift', 'de': 'Shift'},
+    'key.mod.alt': {'en': 'Alt', 'de': 'Alt'},
+    'key.mod.super': {'en': 'Meta', 'de': 'Meta'},
+    'key.space': {'en': 'Space', 'de': 'Leertaste'},
+    'key.invalid': {'en': 'This key cannot be used. Letters, digits and Space work.',
+                    'de': 'Diese Taste geht nicht. Buchstaben, Ziffern und Leertaste gehen.'},
+    'key.needs_modifier': {'en': '{name} needs Ctrl, Alt or Meta, otherwise it is normal typing.',
+                           'de': '{name} braucht Strg, Alt oder Meta, sonst ist es normales Tippen.'},
+    'key.is_fixed': {'en': '{name} always works already.', 'de': '{name} geht ohnehin immer.'},
+    'key.reserved': {'en': '{name} is needed by the terminal itself.', 'de': '{name} braucht das Terminal selbst.'},
+    'key.warn_kitty': {'en': 'only in terminals with the kitty keyboard protocol',
+                       'de': 'nur in Terminals mit kitty-Tastaturprotokoll'},
+    'key.warn_common': {'en': 'shells and agents often use this key', 'de': 'Shells und Agenten nutzen diese Taste oft'},
+    'key.warn_desktop': {'en': 'The desktop uses it for {owner}', 'de': 'Der Desktop nutzt sie für {owner}'},
+    'key.restart_pi': {'en': 'Click and press the new key. Claude and Codex use it at once, Pi and OMP after a restart.',
+                       'de': 'Klicken und neue Taste drücken. Claude und Codex nutzen sie sofort, Pi und OMP nach einem Neustart.'},
+    'info.key.tip': {'en': 'How does the dictation key work?', 'de': 'Wie funktioniert die Diktiertaste?'},
+    'info.key.note': {'en': 'Opens Whisptastic in claude-voice, codex-voice, Pi and OMP. Ctrl+Alt+V always works as well.',
+                      'de': 'Öffnet Whisptastic in claude-voice, codex-voice, Pi und OMP. Strg+Alt+V geht immer zusätzlich.'},
+    'info.key.change': {'en': 'Change', 'de': 'Ändern'},
+    'info.key.change.text': {'en': 'Click the button, press the new key. Backspace for none, Esc cancels.',
+                             'de': 'Knopf klicken, neue Taste drücken. Rücktaste für keine, Esc bricht ab.'},
+    'info.key.refused': {'en': 'Refused', 'de': 'Abgelehnt'},
+    'info.key.refused.text': {'en': 'Keys without Ctrl, Alt or Meta, and keys the terminal needs, like Ctrl+C or Ctrl+X.',
+                              'de': 'Tasten ohne Strg, Alt oder Meta, und Tasten, die das Terminal braucht, wie Strg+C oder Strg+X.'},
+    'info.key.meta': {'en': 'Meta key', 'de': 'Meta-Taste'},
+    'info.key.meta.text': {'en': 'Needs a terminal that reports it (Konsole, kitty, foot, Ghostty). Check: whisptastic --key-test',
+                           'de': 'Braucht ein Terminal, das sie meldet (Konsole, kitty, foot, Ghostty). Prüfen: whisptastic --key-test'},
+    'info.key.agents': {'en': 'Takes effect', 'de': 'Wirkt'},
+    'info.key.agents.text': {'en': 'At once in Claude and Codex. Pi after /reload, OMP after a restart.',
+                             'de': 'Sofort in Claude und Codex. Pi nach /reload, OMP nach einem Neustart.'},
+    # key test (whisptastic --key-test) and the relay's notice
+    'keytest.found': {'en': 'Found: {what}', 'de': 'Erkannt: {what}'},
+    'keytest.press': {'en': 'Press {key} (up to three times, {seconds} s each). q or Esc ends the test.', 'de': 'Drücke {key} (bis zu dreimal, je {seconds} s). q oder Esc beendet den Test.'},
+    'keytest.got': {'en': 'Arrived: {what}', 'de': 'Angekommen: {what}'},
+    'keytest.a_space': {'en': 'a space', 'de': 'ein Leerzeichen'},
+    'keytest.no_tty': {'en': 'The key test needs a terminal: run whisptastic --key-test in the terminal you dictate in.', 'de': 'Der Tastentest braucht ein Terminal: whisptastic --key-test in dem Terminal starten, in dem du diktierst.'},
+    'keytest.ok': {'en': '{key} arrives as its own key. Claude Code, Codex, Pi and OMP can use it here.', 'de': '{key} kommt als eigene Taste an. Claude Code, Codex, Pi und OMP können sie hier nutzen.'},
+    'keytest.plain': {'en': '{key} arrived as ordinary input, not as its own key.', 'de': '{key} kam als normale Eingabe an, nicht als eigene Taste.'},
+    'keytest.no_protocol': {'en': '{key} arrived as ordinary input: this terminal did not answer the question for the kitty keyboard protocol.', 'de': '{key} kam als normale Eingabe an: Das Terminal hat auf die Frage nach dem kitty-Tastaturprotokoll nicht geantwortet.'},
+    'keytest.nothing': {'en': 'Nothing arrived for {key}: the desktop or the terminal itself probably takes the key.', 'de': 'Für {key} kam nichts an: Vermutlich nimmt der Desktop oder das Terminal selbst die Taste.'},
+    'keytest.nothing_desktops': {'en': 'GNOME, Cinnamon, Budgie, Pantheon and COSMIC switch the keyboard layout with Meta+Space by default, sway toggles its focus mode.', 'de': 'GNOME, Cinnamon, Budgie, Pantheon und COSMIC wechseln mit Meta+Leertaste von sich aus das Tastaturlayout, sway schaltet seinen Fokusmodus um.'},
+    'keytest.aborted': {'en': 'Test ended, nothing measured.', 'de': 'Test beendet, nichts gemessen.'},
+    'keytest.desktop': {'en': 'The desktop uses {key} for "{owner}". Turn that shortcut off in the system settings or pick another key.', 'de': 'Der Desktop nutzt {key} für „{owner}“. Dieses Kürzel in den Systemeinstellungen abschalten oder eine andere Taste wählen.'},
+    'keytest.fallback': {'en': '{fixed} works everywhere. Or pick Ctrl+letter or Ctrl+Alt+letter under Settings › Dictation key.', 'de': '{fixed} geht überall. Oder unter Einstellungen › Diktiertaste Strg+Buchstabe oder Strg+Alt+Buchstabe wählen.'},
+    'keytest.probably': {'en': 'probably ', 'de': 'vermutlich '},
+    'keytest.mux.herdr': {'en': 'Herdr passes the key on when the terminal around it reports it. After changing the terminal, attach Herdr again in a new window (herdr).', 'de': 'Herdr reicht die Taste weiter, wenn das Terminal darum herum sie meldet. Nach einer Änderung am Terminal Herdr in einem neuen Fenster neu verbinden (herdr).'},
+    'keytest.mux.tmux': {'en': 'tmux turns Meta into Alt, so {key} cannot be told apart from the same key with Alt. Run the agent outside tmux for Meta keys.', 'de': 'tmux macht aus Meta ein Alt, {key} ist dort nicht von derselben Taste mit Alt zu unterscheiden. Für Meta-Tasten den Agenten außerhalb von tmux starten.'},
+    'keytest.mux.tmux_other': {'en': 'tmux passes {key} on as its own key only with extended-keys switched on (tmux 3.2 or newer).', 'de': 'tmux reicht {key} nur mit eingeschaltetem extended-keys als eigene Taste weiter (ab tmux 3.2).'},
+    'keytest.mux.zellij': {'en': 'zellij (from 0.41) passes the key on when the terminal around it reports it. Check that terminal without zellij, and that support_kitty_keyboard_protocol in config.kdl is not false.', 'de': 'zellij (ab 0.41) reicht die Taste weiter, wenn das Terminal darum herum sie meldet. Dieses Terminal ohne zellij prüfen, und dass support_kitty_keyboard_protocol in config.kdl nicht auf false steht.'},
+    'keytest.mux.screen': {'en': 'GNU screen does not pass {key} on as its own key.', 'de': 'GNU screen reicht {key} nicht als eigene Taste weiter.'},
+    'keytest.term.konsole': {'en': 'Konsole {probably}reports {key} from version 26.08 on, with "kitty keyboard protocol" switched on in the profile (Edit Profile › Advanced, on by default).', 'de': 'Konsole meldet {probably}{key} ab Version 26.08, wenn im Profil das kitty-Tastaturprotokoll an ist (Profil bearbeiten › Erweitert, Standard: an).'},
+    'keytest.term.kitty': {'en': 'kitty {probably}reports {key}. If it does not arrive, check kitty.conf for a mapping of the key.', 'de': 'kitty meldet {probably}{key}. Kommt sie nicht an, in kitty.conf nach einer Belegung der Taste suchen.'},
+    'keytest.term.wezterm': {'en': 'WezTerm {probably}needs one line in ~/.config/wezterm/wezterm.lua: config.enable_kitty_keyboard = true. Then open a new window.', 'de': 'WezTerm braucht {probably}eine Zeile in ~/.config/wezterm/wezterm.lua: config.enable_kitty_keyboard = true. Danach ein neues Fenster öffnen.'},
+    'keytest.term.ghostty': {'en': 'Ghostty {probably}reports {key}. If it does not arrive, check the keybind entries in its config.', 'de': 'Ghostty meldet {probably}{key}. Kommt sie nicht an, die keybind-Einträge in seiner Konfiguration prüfen.'},
+    'keytest.term.alacritty': {'en': 'Alacritty {probably}reports {key} from version 0.13 on, older versions do not.', 'de': 'Alacritty meldet {probably}ab Version 0.13 {key}, ältere Versionen nicht.'},
+    'keytest.term.foot': {'en': 'foot {probably}reports {key}. If it does not arrive, check foot.ini for a binding of the key.', 'de': 'foot meldet {probably}{key}. Kommt sie nicht an, in foot.ini nach einer Belegung der Taste suchen.'},
+    'keytest.term.vscode': {'en': 'The VS Code terminal {probably}reports {key} with terminal.integrated.enableKittyKeyboardProtocol turned on (VS Code 1.109 or newer). VS Code may also keep the key for its own shortcuts.', 'de': 'Das Terminal von VS Code meldet {probably}{key}, wenn terminal.integrated.enableKittyKeyboardProtocol an ist (VS Code 1.109 oder neuer). VS Code kann die Taste auch für eigene Kürzel behalten.'},
+    'keytest.term.vte': {'en': 'This terminal {probably}uses VTE (GNOME Terminal, Ptyxis, Console, Tilix, Terminator, Xfce Terminal). VTE does not report {key} as its own key, there is no setting for it.', 'de': 'Dieses Terminal nutzt {probably}VTE (GNOME Terminal, Ptyxis, GNOME Console, Tilix, Terminator, Xfce-Terminal). VTE meldet {key} nicht als eigene Taste, eine Einstellung dafür gibt es nicht.'},
+    'keytest.term.rio': {'en': 'Rio {probably}reports {key} (on by default from 0.2.3).', 'de': 'Rio meldet {probably}{key} (ab 0.2.3 von Haus aus).'},
+    'keytest.term.contour': {'en': 'Contour {probably}reports {key}.', 'de': 'Contour meldet {probably}{key}.'},
+    'keytest.term.warp': {'en': 'Warp {probably}has the kitty keyboard protocol only in newer versions, {key} there is untested.', 'de': 'Warp hat {probably}das kitty-Tastaturprotokoll nur in neueren Versionen, {key} ist dort ungeprüft.'},
+    'keytest.term.tabby': {'en': 'Tabby {probably}does not report {key} to programs.', 'de': 'Tabby meldet {probably}{key} nicht an Programme.'},
+    'keytest.term.terminology': {'en': 'Terminology {probably}reports {key} only in versions after 1.14.', 'de': 'Terminology meldet {probably}{key} erst in Versionen nach 1.14.'},
+    'keytest.term.xterm': {'en': 'xterm {probably}does not report {key} as its own key.', 'de': 'xterm meldet {key} {probably}nicht als eigene Taste.'},
+    'keytest.term.hidden': {'en': '{mux} hides which terminal runs around it. Run whisptastic --key-test once in that terminal without {mux}.',
+                            'de': '{mux} verdeckt, welches Terminal darum herum läuft. whisptastic --key-test einmal in diesem Terminal ohne {mux} starten.'},
+    'keytest.term.unknown': {'en': 'Terminal not recognised. {key} needs the kitty keyboard protocol, for example kitty, foot, Ghostty, Konsole 26.08, or WezTerm with one setting.', 'de': 'Terminal nicht erkannt. {key} braucht das kitty-Tastaturprotokoll, etwa kitty, foot, Ghostty, Konsole 26.08 oder WezTerm mit einer Einstellung.'},
+    'keytest.name.konsole': {'en': 'Konsole', 'de': 'Konsole'},
+    'keytest.name.kitty': {'en': 'kitty', 'de': 'kitty'},
+    'keytest.name.wezterm': {'en': 'WezTerm', 'de': 'WezTerm'},
+    'keytest.name.ghostty': {'en': 'Ghostty', 'de': 'Ghostty'},
+    'keytest.name.alacritty': {'en': 'Alacritty', 'de': 'Alacritty'},
+    'keytest.name.foot': {'en': 'foot', 'de': 'foot'},
+    'keytest.name.vscode': {'en': 'VS Code terminal', 'de': 'VS-Code-Terminal'},
+    'keytest.name.vte': {'en': 'VTE terminal', 'de': 'VTE-Terminal'},
+    'keytest.name.rio': {'en': 'Rio', 'de': 'Rio'},
+    'keytest.name.contour': {'en': 'Contour', 'de': 'Contour'},
+    'keytest.name.warp': {'en': 'Warp', 'de': 'Warp'},
+    'keytest.name.tabby': {'en': 'Tabby', 'de': 'Tabby'},
+    'keytest.name.terminology': {'en': 'Terminology', 'de': 'Terminology'},
+    'keytest.name.xterm': {'en': 'xterm', 'de': 'xterm'},
+    'keytest.name.unknown': {'en': 'unknown terminal', 'de': 'unbekanntes Terminal'},
+    'keytest.name.herdr': {'en': 'Herdr', 'de': 'Herdr'},
+    'keytest.name.tmux': {'en': 'tmux', 'de': 'tmux'},
+    'keytest.name.zellij': {'en': 'zellij', 'de': 'zellij'},
+    'keytest.name.screen': {'en': 'screen', 'de': 'screen'},
+    'relay.no_protocol': {'en': '{key} cannot reach the agent as its own key in this terminal, it arrives as ordinary input. {fixed} works. Details and help: whisptastic --key-test', 'de': '{key} kommt in diesem Terminal nicht als eigene Taste beim Agenten an, sondern als normale Eingabe. {fixed} geht. Details und Hilfe: whisptastic --key-test'},
+    'info.dict.tip': {'en': 'How does the dictionary work?', 'de': 'Wie funktioniert das Wörterbuch?'},
+    'info.dict.note': {'en': 'Whisptastic writes these words the way you enter them.',
+                       'de': 'Whisptastic schreibt diese Wörter so, wie du sie einträgst.'},
+    'info.dict.word': {'en': 'Word alone', 'de': 'Nur Wort'},
+    'info.dict.word.text': {'en': 'Spelling hint, Whisper models only. Parakeet ignores it.',
+                            'de': 'Schreibhinweis, nur für Whisper-Modelle. Parakeet ignoriert ihn.'},
+    'info.dict.rule': {'en': 'Heard → word', 'de': 'Gehört → Wort'},
+    'info.dict.rule.text': {'en': 'Replaced after recognition, with every model, whole words only.',
+                            'de': 'Wird nach der Erkennung ersetzt, bei jedem Modell, nur ganze Wörter.'},
+    'info.dict.case': {'en': 'Capitals', 'de': 'Großschreibung'},
+    'info.dict.case.text': {'en': 'Heard ignores them. The word is written exactly as entered, so enter "Codex", not "codex".',
+                            'de': 'Bei Gehört egal. Das Wort wird genau so geschrieben, also „Codex“ statt „codex“ eintragen.'},
+    'info.dict.limits': {'en': 'Limits', 'de': 'Grenzen'},
+    'info.dict.limits.text': {'en': '500 entries, 100 characters per side.', 'de': '500 Einträge, 100 Zeichen je Seite.'},
+    'info.dict.file': {'en': 'File: {path}, also editable in any editor', 'de': 'Datei: {path}, auch in jedem Editor bearbeitbar'},
+    # dictionary
+    'row.dictionary': {'en': 'Dictionary', 'de': 'Wörterbuch'},
+    'sub.dictionary.0': {'en': 'Words Whisptastic should spell your way', 'de': 'Wörter, die Whisptastic so schreibt wie du'},
+    'sub.dictionary.1': {'en': '1 entry', 'de': '1 Eintrag'},
+    'sub.dictionary.n': {'en': '{count} entries', 'de': '{count} Einträge'},
+    'dict.edit': {'en': 'Edit …', 'de': 'Bearbeiten …'},
+    'dict.title': {'en': 'Dictionary', 'de': 'Wörterbuch'},
+    'dict.explain': {'en': 'A word alone helps Whisper spell it. With "heard" it is replaced after recognition, '
+                           'whole words only, with every model.',
+                     'de': 'Ein Wort allein hilft Whisper beim Schreiben. Mit „Gehört“ wird es nach der Erkennung '
+                           'ersetzt, nur ganze Wörter, bei jedem Modell.'},
+    'dict.add_title': {'en': 'New entry', 'de': 'Neuer Eintrag'},
+    'dict.heard': {'en': 'Heard (optional)', 'de': 'Gehört (optional)'},
+    'dict.word': {'en': 'Written as', 'de': 'Geschrieben als'},
+    'dict.add': {'en': 'Add', 'de': 'Hinzufügen'},
+    'dict.entries': {'en': 'Entries', 'de': 'Einträge'},
+    'dict.empty': {'en': 'No entries yet.', 'de': 'Noch keine Einträge.'},
+    'dict.hint_only': {'en': 'hint, Whisper only', 'de': 'Hinweis, nur Whisper'},
+    'dict.remove': {'en': 'Remove', 'de': 'Entfernen'},
+    'dict.open_file': {'en': 'Open file', 'de': 'Datei öffnen'},
+    'dict.invalid_lines': {'en': 'Ignored lines: {lines}', 'de': 'Ignorierte Zeilen: {lines}'},
+    'dict.invalid_entry': {'en': 'Not added. Letters or digits needed, at most 100 characters, no "->", and heard '
+                                 'must differ from the word.',
+                           'de': 'Nicht hinzugefügt. Buchstaben oder Ziffern nötig, höchstens 100 Zeichen, kein „->“, '
+                                 'und Gehört muss sich vom Wort unterscheiden.'},
+    'dict.full': {'en': 'The dictionary is full (500 entries).', 'de': 'Das Wörterbuch ist voll (500 Einträge).'},
+    'dict.changed': {'en': 'The file changed in the meantime. This is its current content.',
+                     'de': 'Die Datei hat sich inzwischen geändert. Das ist ihr aktueller Inhalt.'},
+    'dict.unwritable': {'en': 'The dictionary file cannot be written.',
+                        'de': 'Die Wörterbuch-Datei lässt sich nicht schreiben.'},
+    'dict.unreadable': {'en': 'The dictionary file is not a normal file and is not used.',
+                        'de': 'Die Wörterbuch-Datei ist keine normale Datei und wird nicht genutzt.'},
+    'dict.too_big': {'en': 'The dictionary file is larger than 64 KiB and is not used.',
+                     'de': 'Die Wörterbuch-Datei ist größer als 64 KiB und wird nicht genutzt.'},
+    'dict.not_utf8': {'en': 'The dictionary file is not UTF-8 and is not used.',
+                      'de': 'Die Wörterbuch-Datei ist kein UTF-8 und wird nicht genutzt.'},
+    'dict.no_editor': {'en': 'No program opens text files. The file is {path}',
+                       'de': 'Kein Programm öffnet Textdateien. Die Datei liegt unter {path}'},
     'sub.follows_default': {'en': 'Follows the system default', 'de': 'Folgt dem Systemstandard'},
     'sub.active': {'en': 'Active: {title}', 'de': 'Aktiv: {title}'},
     'sub.bluetooth': {'en': ' · Bluetooth …', 'de': ' · Bluetooth …'},
@@ -219,14 +369,17 @@ STRINGS = {
     'model.note.base': {'en': 'Fastest, but noticeably more errors.', 'de': 'Am schnellsten, aber spürbar mehr Fehler.'},
     'model.more': {'en': 'More models: ./install.sh --list-models in the Whisptastic folder',
                    'de': 'Weitere Modelle: ./install.sh --list-models im Whisptastic-Ordner'},
-    # Claude adapter
-    'claude.not_taken': {'en': 'Claude did not take the draft. Press Ctrl+Alt+V in the Claude input to try again.',
-                         'de': 'Claude hat den Entwurf nicht übernommen. Strg+Alt+V im Claude-Eingabefeld versucht es erneut.'},
+    # Terminal relay and editor adapters (Claude Code, Codex)
+    'relay.not_taken': {'en': 'The agent did not take the text. Close any open dialog in the agent and press Ctrl+Alt+V again.',
+                        'de': 'Der Agent hat den Text nicht übernommen. Offenen Dialog im Agenten schließen und Strg+Alt+V erneut drücken.'},
+    'relay.editor_open': {'en': 'Your editor is open. The dictation goes into the draft as soon as you close it.', 'de': 'Dein Editor ist offen. Das Diktat kommt in den Entwurf, sobald du ihn schließt.'},
+    'relay.failed': {'en': 'Dictation failed. Nothing inserted.', 'de': 'Diktat fehlgeschlagen. Nichts eingefügt.'},
     'editor.failed': {'en': 'Local dictation failed. Draft not changed.',
                       'de': 'Lokales Diktat fehlgeschlagen. Entwurf nicht verändert.'},
-    'editor.no_fallback': {'en': 'This file is not a chat draft, and /usr/bin/nano is missing to open it.',
-                           'de': 'Diese Datei ist kein Chat-Entwurf, und /usr/bin/nano zum Öffnen fehlt.'},
-    'claude.overlay_failed': {'en': 'Dictation failed. Nothing inserted.', 'de': 'Diktat fehlgeschlagen. Nichts eingefügt.'},
+    'editor.no_terminal': {'en': 'No terminal to open an editor in. Draft not changed.',
+                           'de': 'Kein Terminal, in dem ein Editor öffnen könnte. Nichts verändert.'},
+    'editor.no_fallback': {'en': 'No editor found. Set $VISUAL or $EDITOR, or install nano.',
+                           'de': 'Kein Editor gefunden. $VISUAL oder $EDITOR setzen oder nano installieren.'},
 }
 
 _current = ['en']
@@ -239,12 +392,10 @@ def system_language():
                        (Path.home() / '.config/locale.conf', ('LANG=',)),  # systemd, per user (GNOME)
                        (Path('/etc/locale.conf'), ('LANG=',)),  # systemd: Fedora, Arch
                        (Path('/etc/default/locale'), ('LANG=',))):  # Debian, Ubuntu
-        try:
-            for line in path.read_text(encoding='utf-8', errors='replace').splitlines()[:50]:
-                if line.startswith(keys):
-                    candidates.append(line.split('=', 1)[1].strip().strip('"'))
-        except OSError:
-            continue
+        raw = read_small(path, MAX_SETTINGS)
+        for line in (raw or b'').decode('utf-8', errors='replace').splitlines()[:50]:
+            if line.startswith(keys):
+                candidates.append(line.split('=', 1)[1].strip().strip('"'))
     for value in candidates:
         value = value.split(':')[0].lower()
         if value and not value.startswith(('c.', 'posix')) and value not in ('c',):
@@ -252,12 +403,38 @@ def system_language():
     return 'en'
 
 
-def configured():
+MAX_SETTINGS = 64 * 1024
+
+
+def read_small(path, limit):
+    """Bytes of a regular file up to limit, None for anything else: missing, not a regular file (a pipe would block),
+    larger than limit."""
     try:
-        with open(SETTINGS, encoding='utf-8') as f:
-            choice = json.load(f).get('ui_language', 'auto')
-    except (OSError, ValueError, AttributeError):
-        choice = 'auto'
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return None
+            raw = os.read(fd, limit + 1)
+        finally:
+            os.close(fd)
+    except OSError:
+        return None
+    return raw if len(raw) <= limit else None
+
+
+def read_settings(path):
+    """settings.json as a dict, {} for anything else: what read_small refuses, not JSON, nested too deep. A preference
+    must never stop dictation or the terminal relay."""
+    raw = read_small(path, MAX_SETTINGS)
+    try:
+        data = json.loads(raw.decode('utf-8')) if raw is not None else {}
+    except (ValueError, RecursionError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def configured():
+    choice = read_settings(SETTINGS).get('ui_language', 'auto')
     return choice if choice in CHOICES else 'auto'
 
 
@@ -273,7 +450,7 @@ def language():
     return _current[0]
 
 
-def t(key, **values):
+def t(key, /, **values):
     text = STRINGS[key][_current[0]]
     return text.format(**values) if values else text
 

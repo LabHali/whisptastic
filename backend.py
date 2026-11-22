@@ -11,6 +11,7 @@ import resource
 import stat
 import struct
 import subprocess
+import sys
 import time
 import unicodedata
 
@@ -160,16 +161,26 @@ class VoiceError(Exception):
     pass
 
 
+TMPFS_SEEN = set()  # (path, st_dev) findmnt already confirmed as tmpfs; the relay asks several times a second
+
+
 def runtime_dir():
     path = Path(os.environ.get('XDG_RUNTIME_DIR', '/')).resolve()
     try:
         info = path.stat()
-        fs = subprocess.check_output(['/usr/bin/findmnt', '-n', '-o', 'FSTYPE', '--target', path],
-                                     env={}, stderr=subprocess.DEVNULL, text=True, timeout=2).strip()
-    except (OSError, subprocess.SubprocessError):
+    except OSError:
         raise VoiceError(t('error.runtime_check')) from None
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or fs != 'tmpfs':
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise VoiceError(t('error.runtime_missing'))
+    if (path, info.st_dev) not in TMPFS_SEEN:
+        try:
+            fs = subprocess.check_output(['/usr/bin/findmnt', '-n', '-o', 'FSTYPE', '--target', path],
+                                         env={}, stderr=subprocess.DEVNULL, text=True, timeout=2).strip()
+        except (OSError, subprocess.SubprocessError):
+            raise VoiceError(t('error.runtime_check')) from None
+        if fs != 'tmpfs':
+            raise VoiceError(t('error.runtime_missing'))
+        TMPFS_SEEN.add((path, info.st_dev))
     return path
 
 
@@ -579,10 +590,10 @@ def transcriber_command(language, options):
     gpu = gpu_device() if options.get('gpu') else None
     if ENGINES[options['model']] == 'parakeet':
         return parakeet_command(options['threads'], model, gpu)
-    return whisper_command(language, options['threads'], model, gpu)
+    return whisper_command(language, options['threads'], model, gpu, options.get('prompt'))
 
 
-def whisper_command(language, threads=4, model=None, gpu=None):
+def whisper_command(language, threads=4, model=None, gpu=None, prompt=None):
     args, build = engine_base(WHISPER_LIBS, gpu)
     args += readonly(build / 'whisper-cli', '/whisper/whisper-cli')
     args += readonly(model, '/whisper/model.bin')
@@ -594,6 +605,8 @@ def whisper_command(language, threads=4, model=None, gpu=None):
              LOADER, '--library-path', library_path(), '/whisper/whisper-cli',
              '-m', '/whisper/model.bin', '-f', '-', '-l', language, *device_flags(gpu),
              '-t', threads_for(threads), '-np', '-sns', '-pp', '-otxt', '-of', '/result/text']
+    if prompt:
+        args += ['--prompt', prompt]  # one argv entry, no shell: whisper-cli takes the next argument as it is
     return args
 
 
@@ -677,7 +690,23 @@ def wave_header(size):
                        16, 1, 1, RATE, RATE * 2, 2, 16, b'data', size)
 
 
-def clean_text(raw):
+# Loudness check before recognition: RMS of 100 ms windows (16 bit mono at RATE). Below QUIET_RMS (-50 dBFS,
+# about the noise of a quiet room through a laptop microphone) the take holds no speech Whisper could use.
+WINDOW_BYTES = RATE // 10 * 2
+QUIET_RMS = 32768 * 10 ** (-50 / 20)
+
+
+def window_rms(block):
+    samples = array.array('h')
+    samples.frombytes(block[:len(block) // 2 * 2])
+    if sys.byteorder != 'little':
+        samples.byteswap()
+    return math.sqrt(math.sumprod(samples, samples) / len(samples)) if samples else 0.0
+
+
+def clean_text(raw, words=None):
+    """Validated transcript. words (dictionary.Dictionary) replaces heard phrases before the command check, so a
+    replacement can never turn the text into a /command for the agent."""
     if len(raw) > MAX_TEXT:
         raise VoiceError(t('error.too_big'))
     try:
@@ -691,6 +720,10 @@ def clean_text(raw):
     # Whisper may produce just textual non-speech annotations even without spoken words.
     if not any(c.isalnum() for c in re.sub(r'\[[^\]]*\]|\([^)]*\)|<[^>]*>', '', text)):
         raise VoiceError(t('error.no_speech'))
+    if words is not None:
+        text = ' '.join(words.apply(text).split())
+        if len(text.encode('utf-8')) > MAX_TEXT:
+            raise VoiceError(t('error.too_big'))
     return t('prefix.dictation') + text if text.startswith(('/', '!', '#')) else text
 
 
@@ -860,15 +893,27 @@ class Audio:
         self.wav.truncate(self.offset)
         self.wav.seek(self.offset)
 
-    def transcribe(self, language, options=None):
+    def transcribe(self, language, options=None, words=None):
+        """words: dictionary.Dictionary, its hint goes to Whisper and its replacements onto the transcript."""
         assert self.proc is None and self.out is None
         if self.size > MAX_AUDIO or not self.size or not self.segments:
             raise VoiceError(t('error.invalid_audio'))
         self.wav.seek(44)
-        if not any(block.strip(b'\x00') for block in iter(lambda: self.wav.read(8192), b'')):
+        loudest = 0
+        for block in iter(lambda: self.wav.read(WINDOW_BYTES), b''):
+            loudest = max(loudest, window_rms(block))
+            if loudest >= QUIET_RMS:
+                break  # loud enough: the rest does not change anything
+        if not loudest:
             raise VoiceError(t('error.silent'))
         os.pwrite(self.wav.fileno(), wave_header(self.size), 0)
-        self.attempt = (language, dict(options or DEFAULT_ENGINE))
+        options = dict(options or DEFAULT_ENGINE)
+        options.pop('prompt', None)
+        # Whisper tends to write a prompt out as the transcript when it hears almost nothing: no hint then.
+        if words is not None and loudest >= QUIET_RMS:
+            options['prompt'] = words.prompt()
+        self.words = words
+        self.attempt = (language, options)
         self.run_engine()
 
     def run_engine(self):
@@ -908,7 +953,7 @@ class Audio:
                 return None
             raise VoiceError(t('error.engine'))
         self.out.seek(0)
-        text = clean_text(self.out.read(MAX_TEXT + 1))
+        text = clean_text(self.out.read(MAX_TEXT + 1), getattr(self, 'words', None))
         self.close()
         return text
 

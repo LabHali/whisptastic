@@ -4,7 +4,6 @@
 #
 #   ./install.sh --check   only report what is missing or different, change nothing
 #   ./install.sh           install / repair (idempotent: safe to run again)
-#   ./install.sh --herdr   additionally bind Ctrl+Alt+V in Herdr, so Claude stays visible while dictating
 #   ./install.sh --list-models          show the model catalog (models.json) and what is installed
 #   ./install.sh --model <id> [...]     additionally download these catalog models (SHA256-checked)
 #
@@ -12,12 +11,13 @@
 # downloads the Parakeet model and verifies its SHA256 before first use, installs launchers, icon,
 # start menu entry and the Pi/OMP extensions with this machine's paths, moves settings of the old name
 # herdr-voice over, then runs the tests.
-# It never edits ~/.claude/keybindings.json, terminal configs or WirePlumber settings. No audio is recorded.
+# It never edits ~/.claude/keybindings.json, terminal configs or WirePlumber settings, except that it removes the
+# Herdr key binding versions before 1.10.0 added (with backup). No audio is recorded.
 set -euo pipefail
 umask 077
 case $HOME in
   *[\'\"\`\$\\]* | *$'\n'*)
-    printf 'Your home folder path contains quotes, $, ` or \\. The desktop entry and Herdr key cannot hold it safely.\n' >&2
+    printf 'Your home folder path contains quotes, $, ` or \\. The desktop entry cannot hold it safely.\n' >&2
     exit 1 ;;
 esac
 
@@ -28,7 +28,6 @@ WHISPER="$HOME/.local/src/whisper.cpp"
 WHISPER_TAG=v1.9.5
 WHISPER_COMMIT=d1be6fde11ac6e0407606b4e42fe72d34add8037  # tags can be moved, the commit cannot
 CHECK=0
-HERDR_BIND=0  # --herdr: add the Ctrl+Alt+V binding to ~/.config/herdr/config.toml (backup first)
 LIST_MODELS=0
 WANTED=()     # --model <id>: extra catalog models to download
 expect_model=0
@@ -36,10 +35,10 @@ for arg in "$@"; do
   if ((expect_model)); then WANTED+=("$arg"); expect_model=0; continue; fi
   case $arg in
     --check) CHECK=1 ;;
-    --herdr) HERDR_BIND=1 ;;
+    --herdr) printf 'Note: --herdr is no longer needed, Ctrl+Alt+V works in Herdr without a key binding.\n' ;;
     --list-models) LIST_MODELS=1 ;;
     --model) expect_model=1 ;;
-    *) printf 'Unknown option: %s (allowed: --check, --herdr, --list-models, --model <id>)\n' "$arg" >&2; exit 2 ;;
+    *) printf 'Unknown option: %s (allowed: --check, --list-models, --model <id>)\n' "$arg" >&2; exit 2 ;;
   esac
 done
 ((expect_model)) && { printf -- '--model needs an id, see --list-models\n' >&2; exit 2; }
@@ -164,7 +163,7 @@ fi
 
 step "2. Program files in $TARGET"
 if [[ "$HERE" != "$TARGET" ]]; then
-  for f in backend.py bridge.py i18n.py voice.py settings_window.py voice.css harness.mjs claude-editor codex-editor whisptastic.svg whisptastic-mark.svg icons/whisptastic-mini-symbolic.svg icons/whisptastic-expand-symbolic.svg test_voice.py LICENSE THIRD_PARTY.md SECURITY.md install.sh models.json VERSION CHANGELOG.md; do
+  for f in backend.py bridge.py relay.py hotkey.py keytest.py dictionary.py i18n.py voice.py settings_window.py voice.css harness.mjs claude-editor codex-editor whisptastic.svg whisptastic-mark.svg icons/whisptastic-mini-symbolic.svg icons/whisptastic-expand-symbolic.svg test_voice.py LICENSE THIRD_PARTY.md SECURITY.md install.sh models.json VERSION CHANGELOG.md; do
     mode=600; [[ $f == *-editor || $f == install.sh ]] && mode=700
     put "$mode" "$TARGET/$f" < "$HERE/$f"
   done
@@ -298,7 +297,7 @@ if [[ -d $OLD_TARGET && ! -L $OLD_TARGET && $(realpath -- "$OLD_TARGET") != "$HE
     [[ -f $OLD_TARGET/$f && ! -L $OLD_TARGET/$f ]] && retire "$OLD_TARGET/$f" "old program folder"
   done
   # Claude sessions started before 1.7.0 still call this editor (their $VISUAL). It stays as a two-line forwarder
-  # to the new one, so dictation keeps working there until they are restarted.
+  # to the new one, so Ctrl+G in those sessions still opens an editor until they are restarted.
   old="$OLD_TARGET/claude-editor"
   if [[ -f $old && ! -L $old ]]; then
     put 755 "$old" <<EOF
@@ -342,78 +341,78 @@ export default function (omp: ExtensionAPI) {
 EOF
 else ok "OMP not installed, skipped"; fi
 HERDR_CONFIG="$HOME/.config/herdr/config.toml"
-# Herdr runs the binding through a shell. Paths without blanks or shell characters (umlauts included) stay
-# as they are, so bindings written by earlier versions still match. Others get single quotes, which need no
-# escaping inside the TOML string (the HOME guard above rules out quotes, $, ` and \).
+# Before 1.10.0 Whisptastic added a Herdr key binding for Ctrl+Alt+V. The relay in claude-voice and codex-voice now
+# handles the key in every terminal, Herdr included, so the binding is removed (backup first, restored if Herdr
+# rejects the result). Herdr ran it through a shell: paths with blanks or shell characters were single-quoted.
 shell_path() {
   if [[ $1 == *[[:space:]\;\&\|\<\>\(\)\*\?\[\]\#\~\!\{\}]* ]]; then printf "'%s'" "$1"; else printf '%s' "$1"; fi
 }
-HERDR_CMD="$(shell_path "$TARGET/claude-editor") --overlay"
-OLD_HERDR_CMD="$(shell_path "$OLD_TARGET/claude-editor") --overlay"
+HERDR_CMDS=("command = \"$(shell_path "$TARGET/claude-editor") --overlay\""
+            "command = \"$(shell_path "$OLD_TARGET/claude-editor") --overlay\"")
 HERDR_BIN=$(command -v herdr 2>/dev/null || true)
 [[ -z $HERDR_BIN && -x "$HOME/.local/bin/herdr" ]] && HERDR_BIN="$HOME/.local/bin/herdr"
-if [[ -z $HERDR_BIN ]]; then
-  ok "Herdr not installed, skipped (optional)"
-elif grep -qsxF "command = \"$HERDR_CMD\"" "$HERDR_CONFIG"; then
-  ok "Herdr key Ctrl+Alt+V (Claude stays visible)"
-elif grep -qsxF "command = \"$OLD_HERDR_CMD\"" "$HERDR_CONFIG"; then
-  if ((CHECK)); then todo "Herdr key still points to $OLD_TARGET (switched on install)"; else
-    backup="$HERDR_CONFIG.vor-whisptastic.$(date +%Y%m%d%H%M%S)"
+if [[ -f $HERDR_CONFIG ]] && grep -qsxF -e "${HERDR_CMDS[0]}" -e "${HERDR_CMDS[1]}" "$HERDR_CONFIG"; then
+  if ((CHECK)); then info "old Whisptastic key binding in Herdr is no longer needed (removed on install)"; else
+    backup="$HERDR_CONFIG.before-whisptastic.$(date +%Y%m%d%H%M%S)"
     cp -p -- "$HERDR_CONFIG" "$backup"
-    # Literal whole-line replacement (no sed: paths may contain characters sed would interpret).
+    # Removes exactly the [[keys.command]] table holding one of these command lines, plus the comment line
+    # Whisptastic wrote above it. Everything else stays byte for byte.
     /usr/bin/python3 -I -B -c '
-import sys
-path, old, new = sys.argv[1:4]
+import os, sys
+path, *commands = sys.argv[1:]
+path = os.path.realpath(path)  # a config.toml kept as a symlink (dotfile manager) stays a symlink
 with open(path, encoding="utf-8") as f:
     lines = f.read().split("\n")
-with open(path, "w", encoding="utf-8") as f:
-    f.write("\n".join(new if line == old else line for line in lines))
-' "$HERDR_CONFIG" "command = \"$OLD_HERDR_CMD\"" "command = \"$HERDR_CMD\""
-    if grep -qsxF "command = \"$HERDR_CMD\"" "$HERDR_CONFIG" && "$HERDR_BIN" config check >/dev/null 2>&1; then
-      "$HERDR_BIN" server reload-config >/dev/null 2>&1 || true
-      ok "Herdr key switched to $TARGET (backup: $backup)"
+out, i = [], 0
+while i < len(lines):
+    if lines[i].strip() == "[[keys.command]]":
+        j = i + 1
+        while j < len(lines) and lines[j].strip() and not lines[j].lstrip().startswith("["):
+            j += 1
+        if any(line in commands for line in lines[i + 1:j]):
+            while out and out[-1].startswith("# Whisptastic:"):
+                out.pop()
+            while out and not out[-1].strip() and (j >= len(lines) or not lines[j].strip()):
+                out.pop()
+            i = j
+            continue
+    out.append(lines[i])
+    i += 1
+tmp = f"{path}.whisptastic-tmp"
+try:
+    os.unlink(tmp)  # a leftover of a crashed run, or something planted: never written through
+except FileNotFoundError:
+    pass
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+with os.fdopen(fd, "w", encoding="utf-8") as f:
+    f.write("\n".join(out))
+os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+os.replace(tmp, path)  # atomic: Herdr never sees a half-written config
+' "$HERDR_CONFIG" "${HERDR_CMDS[@]}" || true
+    if ! grep -qsxF -e "${HERDR_CMDS[0]}" -e "${HERDR_CMDS[1]}" "$HERDR_CONFIG" \
+        && { [[ -z $HERDR_BIN ]] || "$HERDR_BIN" config check >/dev/null 2>&1; }; then
+      # The running Herdr server is never touched: reloading it is the user's call.
+      ok "old Whisptastic key binding removed from Herdr (backup: $backup)"
+      info "Herdr uses it after 'herdr server reload-config' or its next start, then Ctrl+Alt+V goes to the relay"
     else
       cp -p -- "$backup" "$HERDR_CONFIG"
-      todo "Herdr rejects the updated config, previous state restored. Check: $HERDR_BIN config check"
+      todo "could not remove the old Whisptastic key binding from $HERDR_CONFIG, previous state restored"
     fi
   fi
-elif ((HERDR_BIND && ! CHECK)); then
-  mkdir -p -- "$(dirname -- "$HERDR_CONFIG")"
-  backup=
-  if [[ -f $HERDR_CONFIG ]]; then
-    backup="$HERDR_CONFIG.vor-whisptastic.$(date +%Y%m%d%H%M%S)"
-    cp -p -- "$HERDR_CONFIG" "$backup"
-  fi
-  cat >> "$HERDR_CONFIG" <<EOF
-
-# Whisptastic: Ctrl+Alt+V opens dictation while Claude stays visible; other panes get the key unchanged.
-[[keys.command]]
-key = "ctrl+alt+v"
-type = "shell"
-command = "$HERDR_CMD"
-description = "Whisptastic"
-EOF
-  if "$HERDR_BIN" config check >/dev/null 2>&1; then
-    "$HERDR_BIN" server reload-config >/dev/null 2>&1 || true
-    ok "Herdr key added and config reloaded (backup: ${backup:-none, file was new})"
-  else
-    # Never leave a config behind that Herdr refuses to load: restore the previous state.
-    if [[ -n $backup ]]; then cp -p -- "$backup" "$HERDR_CONFIG"; else rm -f -- "$HERDR_CONFIG"; fi
-    todo "Herdr rejects the config with the Whisptastic key, previous state restored. Check: $HERDR_BIN config check"
-  fi
-else
-  info "Herdr found. Optional: ./install.sh --herdr keeps Claude visible while dictating (adds Ctrl+Alt+V, with backup)"
 fi
+if [[ -x /usr/bin/notify-send ]]; then ok "notify-send (message when an agent did not take a text)"
+else info "optional: notify-send (package libnotify, on Debian/Ubuntu libnotify-bin) shows a message when an agent did not take a text"; fi
 if command -v claude >/dev/null 2>&1 || [[ -x $HOME/.local/bin/claude ]]; then
-  ok "Claude Code found: start it with claude-voice, dictate with Ctrl+G"
+  ok "Claude Code found: start it with claude-voice, dictate with Ctrl+Alt+V"
 else ok "Claude Code not installed, skipped"; fi
-if command -v codex >/dev/null 2>&1; then ok "Codex found: start it with codex-voice, dictate with Ctrl+G"
+if command -v codex >/dev/null 2>&1; then ok "Codex found: start it with codex-voice, dictate with Ctrl+Alt+V"
 else ok "Codex not installed, skipped"; fi
 
 step "7. Self test"
 if [[ -f "$TARGET/test_voice.py" ]]; then
-  if (cd "$TARGET" && /usr/bin/python3 -B -m unittest 2>&1 | tail -1 | grep -q '^OK'); then ok "unit tests pass"
-  else todo "unit tests fail: cd $TARGET && /usr/bin/python3 -B -m unittest -v"; fi
+  # without the relay id of a claude-voice session the installer may run in: no test can reach that session
+  if (cd "$TARGET" && env -u WHISPTASTIC_RELAY /usr/bin/python3 -B -m unittest 2>&1 | tail -1 | grep -q '^OK'); then ok "unit tests pass"
+  else todo "unit tests fail: cd $TARGET && env -u WHISPTASTIC_RELAY /usr/bin/python3 -B -m unittest -v"; fi
 fi
 
 printf '\n'

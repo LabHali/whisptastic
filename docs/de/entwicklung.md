@@ -17,18 +17,22 @@ Debian 13, Ubuntu 24.04 und Arch Linux, jeweils im Container, GTK auf einem Wayl
 Abgedeckt: Space-Modi, Start beim Drücken, Verwerfen mit Rückfrage, Startschutz, Fokusverlust, ausgefallene Abschnitte,
 Signalverlust, das 15-Minuten-Limit, Rückfall von Grafikkarte auf Prozessor, Dateigrößen-Limits, Pegelanzeige und
 Stumm-Erkennung, die Geräteliste (Systemnamen, USB, intern, Bluetooth-Zustände, Ersatzgerät, feindliche Gerätenamen),
-Wahl der Grafikkarte, Prüfung der Einstellungen, Platzierung und Ansichten, der Aufbau der Sandboxen und die
-Entwurfsübergabe an Claude und Codex.
+Wahl der Grafikkarte, Prüfung der Einstellungen, Platzierung und Ansichten, der Aufbau der Sandboxen, das Terminal-Relay
+(Tastenerkennung, Durchreichen, Enter-Schutz, wartender Text) und die Entwurfsübergabe an Claude und Codex.
 
 ## Dateien
 
 | Datei | Zweck |
 | --- | --- |
 | `voice.py` | Overlay-Fenster (Standard und Mini, Position), Tasten-Zustandsautomat, Pegelanzeige |
-| `settings_window.py` | Einstellungsfenster, Mikrotest |
+| `settings_window.py` | Einstellungsfenster, Mikrotest, Tastenaufnahme, Wörterbuch-Editor |
 | `backend.py` | Aufnahme, Sandboxen, Geräteliste, Modellwahl, Grafikkarte |
 | `i18n.py` | alle sichtbaren Texte auf Englisch und Deutsch, Sprachwahl |
-| `bridge.py` | gemeinsamer Teil der Adapter für den externen Editor: Whisptastic starten, an den Entwurf anhängen |
+| `bridge.py` | gemeinsamer Teil der Adapter für den externen Editor: Whisptastic starten, wartender Text, an den Entwurf anhängen |
+| `relay.py` | Terminal-Relay von `claude-voice` und `codex-voice`: nimmt die Diktiertasten heraus, drückt nach dem Diktat Strg+G |
+| `hotkey.py` | Namen der Diktiertasten, ihre Terminal-Kodierungen, abgelehnte Tasten, Desktop-Prüfung |
+| `keytest.py` | `whisptastic --key-test`: misst, ob die Zusatztaste in diesem Terminal bei Programmen ankommt, und der einmalige Hinweis des Relays |
+| `dictionary.py` | persönliches Wörterbuch: Dateiformat, Whisper-Hinweis, Ersetzungen |
 | `claude-editor`, `bin/claude-voice` | Adapter und Starter für Claude Code |
 | `codex-editor`, `bin/codex-voice` | Adapter und Starter für Codex |
 | `harness.mjs` | Adapter für Pi und OMP (`registerVoice`) |
@@ -49,8 +53,8 @@ Ein dünner Adapter startet `~/.local/bin/whisptastic --host <Name>` mit private
 - Der Adapter prüft, dass seine Sitzung noch da ist, und fügt den Text **nur als Entwurf** ein.
 - Erlaubte Namen stehen in `voice.HOSTS`.
 
-Kann der Agent für seine Eingabe einen externen Editor (`$VISUAL`) öffnen, erledigt `bridge.py` den Großteil, siehe
-`codex-editor` (etwa 50 Zeilen). Ein neues Modell in einem schon angebundenen Agenten braucht keinen Adapter.
+Kann der Agent für seine Eingabe einen externen Editor (`$VISUAL`) öffnen, erledigen `bridge.py` und `relay.py` den
+Großteil, siehe `codex-editor` und `bin/codex-voice` (zusammen etwa 90 Zeilen). Ein neues Modell in einem schon angebundenen Agenten braucht keinen Adapter.
 
 ## Getestete Versionen
 

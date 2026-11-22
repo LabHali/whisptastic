@@ -76,18 +76,22 @@ cd whisptastic
 ```
 
 Package lists for Fedora, Debian/Ubuntu and Arch: [docs/setup.md](docs/setup.md#packages). `install.sh` is safe to run
-again. It never changes your agent or terminal settings. It only adds its own extension file for Pi and OMP, and
-touches the Herdr config only for its own key (`--herdr`).
+again. It never changes your agent or terminal settings, except that it removes the Herdr key binding of
+versions before 1.10.0 (with a backup). It only adds its own extension file for Pi and OMP.
 
 ### Use it
 
 | Agent | Start | Dictate |
 | --- | --- | --- |
-| Claude Code | `claude-voice` (instead of `claude`, all arguments pass through) | **Ctrl+G** |
-| Codex | `codex-voice` (instead of `codex`) | **Ctrl+G** |
-| Pi | as usual, after `/reload` | `/voice` or **Ctrl+Alt+V** |
-| OMP | as usual, after a restart | `/voice-local` or **Ctrl+Alt+V** |
+| Claude Code | `claude-voice` (instead of `claude`, all arguments pass through) | **Meta+Space** or **Ctrl+Alt+V** |
+| Codex | `codex-voice` (instead of `codex`) | **Meta+Space** or **Ctrl+Alt+V** |
+| Pi | as usual, after `/reload` | `/voice`, **Meta+Space** or **Ctrl+Alt+V** |
+| OMP | as usual, after a restart | `/voice-local`, **Meta+Space** or **Ctrl+Alt+V** |
 | none | app menu › **Whisptastic** | text goes to the clipboard via the copy button |
+
+Ctrl+Alt+V works in every terminal (xterm needs `metaSendsEscape: true`). Meta+Space (the Windows key) needs one hand, works where the terminal reports the
+Meta key (tested in Konsole and WezTerm), `whisptastic --key-test` checks yours, and it can be changed in the settings. Words you want spelled your way go
+into the **dictionary** in the settings, see [setup.md](docs/setup.md#dictionary).
 
 In the Whisptastic window:
 
@@ -115,7 +119,7 @@ All keys, views and settings: [docs/usage.md](docs/usage.md).
               │ private pipe: {"version":1,"text":"…"}
               ▼
  ┌──────────────────────────┐
- │ adapter of your agent    │   Claude Code, Codex: external editor ($VISUAL)
+ │ adapter of your agent    │   Claude Code, Codex: terminal relay, then external editor ($VISUAL)
  │                          │   Pi, OMP: extension, setEditorText()
  └────────────┬─────────────┘
               ▼
@@ -139,7 +143,7 @@ Ideas and requests are welcome as issues.
 
 ## Docs
 
-- [docs/setup.md](docs/setup.md): install, per-agent setup, Herdr option, update, uninstall
+- [docs/setup.md](docs/setup.md): install, per-agent setup, keys, update, uninstall
 - [docs/usage.md](docs/usage.md): views, keys, Space modes, settings, microphones and Bluetooth
 - [docs/models.md](docs/models.md): model catalog, how to add a model, how I measure
 - [docs/security.md](docs/security.md): sandboxes, what stays where, accepted risks

@@ -1,18 +1,22 @@
-"""Whisptastic settings: microphone choice with a local live test, recognition model, GPU, threads, Space mode.
+"""Whisptastic settings: microphone choice with a local live test, recognition model, GPU, threads, Space mode,
+the extra dictation key and the personal dictionary.
 
 The microphone test uses the same network-less recorder sandbox as dictation. Its audio lives only in
 a nameless O_TMPFILE in the private tmpfs and is dropped when the test stops or the window closes.
 """
 import math
 import os
+import threading
 import time
 
-from gi.repository import GLib, Gtk, Pango
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
 from i18n import t
 import i18n
 from backend import (Audio, CATALOG_BY_FILE, hardware, VoiceError, engine_options, installed_models,
                      audio_inventory, microphone_choices, resolve_microphone)
+import dictionary
+import hotkey
 import voice
 
 TEST_SECONDS = 30
@@ -88,6 +92,49 @@ def row(rows, title, subtitle, *widgets):
     return line, sub
 
 
+def info_button(tooltip):
+    """Round i button with the info card popover, as next to the model. Returns (button, card)."""
+    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=['voice-info-card'])
+    card.set_size_request(INFO_WIDTH, -1)
+    popover = Gtk.Popover(child=card, css_classes=['voice-info'], has_arrow=False)
+    glyph = Gtk.Label(label='i', css_classes=['voice-info-glyph'], halign=Gtk.Align.CENTER, hexpand=True, xalign=0.5)
+    button = Gtk.MenuButton(child=glyph, popover=popover, css_classes=['voice-icon'])
+    button.set_tooltip_text(tooltip)
+    return button, card
+
+
+def field_button(text):
+    """A button in the right column that looks like the drop-downs there: same text colour, size and alignment."""
+    button = Gtk.Button(label=text, css_classes=['voice-field'])
+    button.get_child().set_xalign(0)
+    return button
+
+
+def fill_info(card, title, note, facts=(), foot=None):
+    """Info card content: title, one-line advice, the facts as an aligned label/value grid, an optional foot."""
+    while (child := card.get_first_child()) is not None:
+        card.remove(child)
+    for text, style in ((title, 'voice-info-title'), (note, 'voice-info-note')):
+        widget = voice.label(text, style, wrap=True)
+        widget.set_max_width_chars(40)  # a wrapping label asks for its full length otherwise
+        card.append(widget)
+    if facts:
+        grid = Gtk.Grid(column_spacing=14, row_spacing=6, css_classes=['voice-info-facts'])
+        for index, (key, value) in enumerate(facts):
+            name = voice.label(key, 'voice-info-key')
+            name.set_valign(Gtk.Align.START)
+            grid.attach(name, 0, index, 1, 1)
+            text = voice.label(value, 'voice-info-value', wrap=True)
+            text.set_max_width_chars(28)
+            text.set_hexpand(True)
+            grid.attach(text, 1, index, 1, 1)
+        card.append(grid)
+    if foot:
+        widget = voice.label(foot, 'voice-info-foot', wrap=True)
+        widget.set_max_width_chars(40)
+        card.append(widget)
+
+
 class VoiceMeter:
     """Absolute level for the microphone test: what the bar shows is what the microphone delivers.
 
@@ -153,6 +200,194 @@ def verdict(peak_db, voice_db, noise_db):
     if voice_db < QUIET_DB:
         return t('test.quiet'), 'amber'
     return t('test.good'), 'green'
+
+
+MODIFIER_KEYS = {getattr(Gdk, f'KEY_{name}') for name in (
+    'Control_L', 'Control_R', 'Shift_L', 'Shift_R', 'Alt_L', 'Alt_R', 'Meta_L', 'Meta_R', 'Super_L', 'Super_R',
+    'ISO_Level3_Shift', 'Hyper_L', 'Hyper_R', 'Caps_Lock', 'Num_Lock')}
+KEY_MODS = (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SHIFT_MASK
+            | Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.META_MASK)
+
+
+def key_name(keys, keyval, code, mods):
+    """hotkey name for a key press, e.g. 'super+space', from the key's unshifted symbol, or None."""
+    names = set()
+    if mods & Gdk.ModifierType.CONTROL_MASK:
+        names.add('ctrl')
+    if mods & Gdk.ModifierType.SHIFT_MASK:
+        names.add('shift')
+    if mods & Gdk.ModifierType.ALT_MASK:
+        names.add('alt')
+    if mods & (Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.META_MASK):
+        names.add('super')
+    base = keyval
+    try:
+        group = keys.get_group() if keys.get_current_event() is not None else 0
+        found = keys.get_widget().get_display().translate_key(code, 0, group)
+        if found and found[0]:
+            base = found[1]
+    except (AttributeError, TypeError):
+        pass
+    char = chr(Gdk.keyval_to_unicode(Gdk.keyval_to_lower(base)) or 0)
+    key = 'space' if char == ' ' else char if char.isascii() and char.isalnum() else None
+    return hotkey.name_of(names, key.lower()) if key else None
+
+
+def key_label(name):
+    """Key name as it is printed on the keyboard, in the interface language; 'none' for no extra key."""
+    if not name:
+        return t('key.none')
+    parsed = hotkey.parse(name)
+    if parsed is None:
+        return name
+    mods, key = parsed
+    return '+'.join([t(f'key.mod.{m}') for m in hotkey.MODIFIERS if m in mods]
+                    + [t('key.space') if key == 'space' else key.upper()])
+
+
+class DictionaryWindow:
+    """Add and remove dictionary entries. Every change re-reads the file first, so edits made in an editor in
+    the meantime stay; comments and invalid lines are kept as they are."""
+
+    def __init__(self, settings):
+        self.settings = settings
+        self.window = Gtk.Window(title=t('dict.title'), modal=True, transient_for=settings.window,
+                                 resizable=False, css_classes=['voice-window'])
+        voice.frame(self.window)
+        keys = Gtk.EventControllerKey()
+        keys.connect('key-pressed', self.key)
+        self.window.add_controller(keys)
+        self.window.connect('notify::is-active', lambda *_: self.window.is_active() and self.reload())
+        surface = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=['voice-surface'])
+        surface.set_size_request(520, -1)
+        self.window.set_child(Gtk.WindowHandle(child=surface))
+        header = Gtk.Box(spacing=8, css_classes=['voice-header'])
+        title = voice.label(t('dict.title'), 'voice-dialog-title')
+        title.set_hexpand(True)
+        header.append(title)
+        header.append(voice.close_button(self.close))
+        surface.append(header)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        for edge, size in (('top', 14), ('bottom', 20), ('start', 20), ('end', 20)):
+            getattr(box, f'set_margin_{edge}')(size)
+        surface.append(box)
+        explain = voice.label(t('dict.explain'), 'voice-row-sub', wrap=True)
+        explain.set_max_width_chars(70)
+        box.append(explain)
+
+        rows = group(box, t('dict.add_title'))
+        self.heard = Gtk.Entry(placeholder_text=t('dict.heard'), max_length=dictionary.MAX_SIDE, hexpand=True)
+        self.word = Gtk.Entry(placeholder_text=t('dict.word'), max_length=dictionary.MAX_SIDE, hexpand=True)
+        self.heard.connect('activate', lambda *_: self.word.grab_focus())
+        self.word.connect('activate', lambda *_: self.add())
+        arrow = voice.label('→', 'voice-arrow')
+        add = Gtk.Button(label=t('dict.add'), css_classes=['voice-primary'])
+        add.connect('clicked', lambda *_: self.add())
+        line = Gtk.Box(spacing=10, css_classes=['voice-row'])
+        for widget in (self.heard, arrow, self.word, add):
+            widget.set_valign(Gtk.Align.CENTER)
+            line.append(widget)
+        rows.append(line)
+
+        box.append(voice.label(t('dict.entries'), 'voice-group-title'))
+        self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=['voice-group'])
+        self.scroll = Gtk.ScrolledWindow(child=self.list, hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                         propagate_natural_height=True, max_content_height=280)
+        box.append(self.scroll)
+        footer = Gtk.Box(spacing=8)
+        self.status = voice.label('', 'voice-row-sub', wrap=True)
+        self.status.set_hexpand(True)
+        footer.append(self.status)
+        open_file = Gtk.Button(label=t('dict.open_file'))
+        open_file.connect('clicked', lambda *_: self.open_file())
+        footer.append(open_file)
+        box.append(footer)
+        self.words = dictionary.Dictionary()
+        self.reload()
+
+    def present(self):
+        self.window.present()
+        voice.point_at_controls(self.window)
+        self.heard.grab_focus()
+
+    def key(self, _keys, key, _code, _mods):
+        if key == Gdk.KEY_Escape:
+            self.close()
+            return True
+        return False
+
+    def reload(self, words=None, status=None):
+        if words is None:
+            try:
+                words = dictionary.Dictionary(dictionary.read())
+            except dictionary.DictionaryError as exc:
+                words, status = dictionary.Dictionary(), t(exc.args[0])
+        self.words = words
+        while (child := self.list.get_first_child()) is not None:
+            self.list.remove(child)
+        if not words.entries:
+            empty = Gtk.Box(css_classes=['voice-row'])
+            empty.append(voice.label(t('dict.empty'), 'voice-row-sub'))
+            self.list.append(empty)
+        for index, heard, word in words.entries:
+            line = Gtk.Box(spacing=10, css_classes=['voice-row'])
+            text = voice.label(f'{heard}  →  {word}' if heard else word, 'voice-row-title')
+            text.set_ellipsize(Pango.EllipsizeMode.END)
+            text.set_hexpand(True)
+            line.append(text)
+            if heard is None:
+                line.append(voice.label(t('dict.hint_only'), 'voice-row-sub'))
+            line.append(voice.icon_button('user-trash-symbolic', t('dict.remove'),
+                                          lambda i=index: self.remove(i)))
+            self.list.append(line)
+        if status is None:
+            status = t('dict.invalid_lines', lines=', '.join(map(str, words.invalid[:5]))) if words.invalid else ''
+        self.status.set_text(status)
+        voice.point_at_controls(self.list)
+        self.settings.show_dictionary_summary(words)
+
+    def add(self):
+        try:
+            words = dictionary.add(self.heard.get_text(), self.word.get_text())
+        except dictionary.DictionaryError as exc:
+            self.status.set_text(t(exc.args[0]))
+            return
+        except OSError:
+            self.status.set_text(t('dict.unwritable'))
+            return
+        self.heard.set_text('')
+        self.word.set_text('')
+        self.heard.grab_focus()
+        self.reload(words)
+
+    def remove(self, index):
+        try:
+            words = dictionary.remove(index, self.words.lines[index])
+        except (dictionary.DictionaryError, OSError):
+            words = None
+        if words is None:
+            self.reload(status=t('dict.changed'))  # changed outside meanwhile: show the file as it is now
+            return
+        self.reload(words)
+
+    def open_file(self):
+        try:
+            dictionary.ensure()
+        except (dictionary.DictionaryError, OSError):
+            self.status.set_text(t('dict.unwritable'))
+            return
+        launcher = Gtk.FileLauncher.new(Gio.File.new_for_path(str(dictionary.PATH)))
+        launcher.launch(self.window, None, self.opened)
+
+    def opened(self, launcher, result):
+        try:
+            launcher.launch_finish(result)
+        except GLib.Error:
+            self.status.set_text(t('dict.no_editor', path=str(dictionary.PATH)))
+
+    def close(self, *_):
+        self.window.destroy()
+        return True
 
 
 class SettingsWindow:
@@ -231,13 +466,7 @@ class SettingsWindow:
             self.model.set_selected(self.models.index(options['model']))
         self.model.set_size_request(DROPDOWN_WIDTH - 44, -1)  # + i button + spacing = same right column
         self.model.connect('notify::selected', self.model_changed)
-        self.info_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=['voice-info-card'])
-        self.info_card.set_size_request(INFO_WIDTH, -1)
-        popover = Gtk.Popover(child=self.info_card, css_classes=['voice-info'], has_arrow=False)
-        glyph = Gtk.Label(label='i', css_classes=['voice-info-glyph'], halign=Gtk.Align.CENTER,
-                          hexpand=True, xalign=0.5)
-        self.info = Gtk.MenuButton(child=glyph, popover=popover, css_classes=['voice-icon'])
-        self.info.set_tooltip_text(t('model.info_tip'))
+        self.info, self.info_card = info_button(t('model.info_tip'))
         _line, self.model_sub = row(rows, t('row.model'), '', self.model, self.info)
         self.show_model_info()
         hw = hardware(refresh=True)  # re-read on every open: a new card or driver shows up at once
@@ -277,6 +506,26 @@ class SettingsWindow:
             _line, self.placement_sub = row(rows, t('row.position'), t(f'sub.pos.{main.placement}'),
                                             self.placement)
 
+        self.key_button = field_button(key_label(hotkey.configured(self.settings)))
+        self.key_button.set_size_request(DROPDOWN_WIDTH - 44, -1)  # + i button + spacing = same right column
+        self.key_button.connect('clicked', lambda *_: self.record_key())
+        self.key_button.set_tooltip_text(t('key.restart_pi'))
+        self.recording_key = False
+        self.key_info, card = info_button(t('info.key.tip'))
+        fill_info(card, t('row.key'), t('info.key.note'),
+                  [(t(f'info.key.{k}'), t(f'info.key.{k}.text')) for k in ('change', 'refused', 'meta', 'agents')])
+        _line, self.key_sub = row(rows, t('row.key'), '', self.key_button, self.key_info)
+        self.show_key_notes()
+        self.dict_button = field_button(t('dict.edit'))
+        self.dict_button.set_size_request(DROPDOWN_WIDTH - 44, -1)
+        self.dict_button.connect('clicked', lambda *_: DictionaryWindow(self).present())
+        self.dict_info, card = info_button(t('info.dict.tip'))
+        fill_info(card, t('row.dictionary'), t('info.dict.note'),
+                  [(t(f'info.dict.{k}'), t(f'info.dict.{k}.text')) for k in ('word', 'rule', 'case', 'limits')],
+                  t('info.dict.file', path='~/.config/whisptastic/dictionary.txt'))
+        _line, self.dict_sub = row(rows, t('row.dictionary'), '', self.dict_button, self.dict_info)
+        self.show_dictionary_summary()
+
         # General
         rows = group(box, t('group.general'))
         self.language = Gtk.DropDown.new_from_strings([t(f'lang.{code}') for code in i18n.CHOICES])
@@ -313,30 +562,14 @@ class SettingsWindow:
             return
         entry = CATALOG_BY_FILE[self.models[self.model.get_selected()]]
         self.model_sub.set_text(t('sub.local_model', name=entry['name']))
-        title = voice.label(f"{entry['name']} · {t(entry['variant'])}", 'voice-info-title', wrap=True)
-        note = voice.label(t(entry['note']), 'voice-info-note', wrap=True)
-        for widget in (title, note):
-            widget.set_max_width_chars(40)  # a wrapping label asks for its full length otherwise
-            self.info_card.append(widget)
-        facts = Gtk.Grid(column_spacing=14, row_spacing=6, css_classes=['voice-info-facts'])
         wer = entry.get('wer')
-        rows = (('model.fact.languages', t(entry['languages'])),
-                ('model.fact.errors', t('model.errors.measured', value=number(wer)) if wer is not None
-                 else t('model.errors.unmeasured')),
-                ('model.fact.speed', t(entry['speed'])),
-                ('model.fact.size', f"{number(entry['bytes'] / 1e6, 0)} MB"))
-        for index, (key, value) in enumerate(rows):
-            name = voice.label(t(key), 'voice-info-key')
-            name.set_valign(Gtk.Align.START)
-            facts.attach(name, 0, index, 1, 1)
-            text = voice.label(value, 'voice-info-value', wrap=True)
-            text.set_max_width_chars(28)
-            text.set_hexpand(True)
-            facts.attach(text, 1, index, 1, 1)
-        self.info_card.append(facts)
-        foot = voice.label(t('model.more'), 'voice-info-foot', wrap=True)
-        foot.set_max_width_chars(40)
-        self.info_card.append(foot)
+        facts = ((t('model.fact.languages'), t(entry['languages'])),
+                 (t('model.fact.errors'), t('model.errors.measured', value=number(wer)) if wer is not None
+                  else t('model.errors.unmeasured')),
+                 (t('model.fact.speed'), t(entry['speed'])),
+                 (t('model.fact.size'), f"{number(entry['bytes'] / 1e6, 0)} MB"))
+        fill_info(self.info_card, f"{entry['name']} · {t(entry['variant'])}", t(entry['note']), facts,
+                  t('model.more'))
 
     def fill_microphones(self):
         """(Re)build the device list from PipeWire, keeping the saved choice selected."""
@@ -541,11 +774,81 @@ class SettingsWindow:
             self.stop_test(t('test.ended', seconds=TEST_SECONDS))
         return True
 
-    def key(self, _keys, key, _code, _mods):
+    def key(self, keys, key, code, mods):
+        if self.recording_key:
+            return self.take_key(keys, key, code, mods)
         if key == voice.Gdk.KEY_Escape:
             self.close()
             return True
         return False
+
+    # extra dictation key
+    def record_key(self):
+        self.recording_key = True
+        self.key_button.set_label(t('key.press'))
+        self.key_sub.set_text(t('sub.key_recording'))
+
+    def take_key(self, keys, key, code, mods):
+        if key in MODIFIER_KEYS:
+            return True  # wait for the key that comes with the modifiers
+        if key == Gdk.KEY_Escape and not mods & KEY_MODS:
+            self.end_key_recording()
+            return True
+        if key in (Gdk.KEY_BackSpace, Gdk.KEY_Delete) and not mods & KEY_MODS:
+            self.end_key_recording('')  # no extra key, Ctrl+Alt+V alone
+            return True
+        name = key_name(keys, key, code, mods)
+        why = hotkey.problem(name) if name else 'key.invalid'
+        if why:
+            self.end_key_recording()
+            self.key_sub.set_text(t(why, name=key_label(name) if name else '?'))
+            return True
+        self.end_key_recording(name)
+        return True
+
+    def end_key_recording(self, name=None):
+        self.recording_key = False
+        if name is not None:
+            self.save(dictation_key=name)
+        self.key_button.set_label(key_label(hotkey.configured(self.settings)))
+        self.show_key_notes()
+
+    def show_key_notes(self):
+        """Subtitle: Ctrl+Alt+V always works; warnings for the extra key. The desktop is asked in a thread."""
+        name = hotkey.configured(self.settings)
+        notes = [t('sub.key', fixed=key_label(hotkey.FIXED))]
+        if name:
+            mods, letter = hotkey.parse(name)
+            if hotkey.legacy(mods, letter) is None:
+                notes.append(t('key.warn_kitty'))
+            if len(mods) == 1 and mods & {'ctrl', 'alt'}:
+                notes.append(t('key.warn_common'))
+        self.key_sub.set_text(' · '.join(notes))
+        if name:
+            def ask():
+                owner = hotkey.desktop_owner(name)
+                if owner:
+                    GLib.idle_add(self.show_desktop_owner, name, owner)
+            threading.Thread(target=ask, daemon=True).start()
+
+    def show_desktop_owner(self, name, owner):
+        if name == hotkey.configured(self.settings) and not self.recording_key and self.window.get_visible():
+            self.key_sub.set_text(t('key.warn_desktop', owner=owner) + ' · ' + self.key_sub.get_text())
+        return False
+
+    def show_dictionary_summary(self, words=None):
+        if words is None:
+            try:
+                words = dictionary.Dictionary(dictionary.read())
+            except dictionary.DictionaryError as exc:
+                self.dict_sub.set_text(t(exc.args[0]))
+                return
+        count = len(words.entries)
+        text = t('sub.dictionary.0') if not count else t('sub.dictionary.1') if count == 1 else \
+            t('sub.dictionary.n', count=count)
+        if words.invalid:
+            text += ' · ' + t('dict.invalid_lines', lines=', '.join(map(str, words.invalid[:5])))
+        self.dict_sub.set_text(text)
 
     def close(self, *_, show_main=True):
         self.stop_test()

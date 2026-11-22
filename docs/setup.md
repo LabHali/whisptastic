@@ -9,14 +9,14 @@
 **Fedora**
 
 ```sh
-sudo dnf install python3-gobject gtk4 gtk4-layer-shell bubblewrap pipewire-utils util-linux curl git cmake make gcc-c++
+sudo dnf install python3-gobject gtk4 gtk4-layer-shell bubblewrap pipewire-utils util-linux curl git cmake make gcc-c++ libnotify
 sudo dnf install vulkan-headers vulkan-loader-devel glslc spirv-headers-devel mesa-vulkan-drivers  # AMD GPU, optional
 ```
 
 **Debian, Ubuntu**
 
 ```sh
-sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-4.0 bubblewrap pipewire-bin util-linux curl git cmake make g++
+sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-4.0 bubblewrap pipewire-bin util-linux curl git cmake make g++ libnotify-bin
 sudo apt install libgtk4-layer-shell0 gir1.2-gtk4layershell-1.0  # floating layer, Debian 13 and newer, not in Ubuntu 24.04
 sudo apt install libvulkan-dev glslc spirv-headers mesa-vulkan-drivers  # AMD GPU, optional
 ```
@@ -24,7 +24,7 @@ sudo apt install libvulkan-dev glslc spirv-headers mesa-vulkan-drivers  # AMD GP
 **Arch Linux**
 
 ```sh
-sudo pacman -S --needed python-gobject python-cairo gtk4 gtk4-layer-shell bubblewrap pipewire pipewire-audio util-linux curl git cmake make gcc
+sudo pacman -S --needed python-gobject python-cairo gtk4 gtk4-layer-shell bubblewrap pipewire pipewire-audio util-linux curl git cmake make gcc libnotify
 sudo pacman -S --needed vulkan-headers vulkan-icd-loader shaderc spirv-headers vulkan-radeon  # AMD GPU, optional
 ```
 
@@ -44,7 +44,6 @@ cd whisptastic
 ./install.sh                       # install or repair, safe to run again
 ./install.sh --list-models         # model catalog and what is installed
 ./install.sh --model whisper-turbo # download another catalog model
-./install.sh --herdr               # optional, see "Herdr" below
 ```
 
 What it does:
@@ -59,7 +58,8 @@ What it does:
 6. Writes the Pi and OMP extensions if Pi or OMP are installed.
 7. Runs the unit tests.
 
-It never edits your agent or terminal config. Optional extras are listed as `info`.
+It never edits your agent or terminal config. The only exception: it removes the Herdr key binding that versions before
+1.10.0 added, with a backup next to the config. Optional extras are listed as `info`.
 
 Do not copy models from another machine. Let `install.sh` download and verify them.
 
@@ -68,46 +68,36 @@ Do not copy models from another machine. Let `install.sh` download and verify th
 ### Claude Code
 
 Start Claude with `claude-voice` instead of `claude`. All arguments pass through (`claude-voice --resume`).
-`claude-voice` sets Claude's external editor (`$VISUAL`) to Whisptastic. Then:
+Then press **Meta+Space** or **Ctrl+Alt+V** in the input field (see [Dictation key](#dictation-key)). The conversation
+stays on screen while you dictate, in classic and
+fullscreen mode (`"tui"`), in any terminal and in tmux, zellij, screen or Herdr.
 
-- **Ctrl+G** works right away and does not depend on terminal settings. It is Claude's default key for the external editor.
-- **Ctrl+Alt+V** is optional. Add it in `~/.claude/keybindings.json`:
+How it works: `claude-voice` starts Claude behind a small terminal relay (`relay.py`). Every key and every byte of
+output passes through unchanged, only the dictation keys are taken out. When the text is ready, the relay presses Ctrl+G, Claude's
+own key for its external editor, and Whisptastic's editor (`$VISUAL`) appends the text to your draft. It never types
+text and never presses Enter.
 
-  ```json
-  {
-    "$schema": "https://json.schemastore.org/claude-code-keybindings.json",
-    "bindings": [
-      { "context": "Chat",
-        "bindings": { "ctrl+g": "chat:externalEditor", "ctrl+x ctrl+e": "chat:externalEditor",
-                      "ctrl+alt+v": "chat:externalEditor" } }
-    ]
-  }
-  ```
-
-  Your terminal has to pass Ctrl+Alt+V on to the program. Some terminals keep it for themselves or send it in a form
-  the agent does not recognise. If nothing happens, check your terminal's key settings or stay with Ctrl+G.
-
-**Does the conversation stay visible?** Measured with Claude Code 2.1.328:
-
-- Classic mode (default): Claude switches to an empty screen for the external editor. Whisptastic switches back to the
-  conversation while you dictate and returns before handing over. Nothing of this reaches Claude's input.
-- Fullscreen mode (`"tui": "fullscreen"`): Claude clears its screen before calling the editor. The terminal stays empty
-  while Whisptastic is open. With Herdr (below) it stays visible.
+**Ctrl+G** keeps its normal meaning: it opens the editor you had in `$VISUAL` or `$EDITOR` before (`nano` if none was
+set). Ctrl+Z, resizing and the exit status work as without the relay.
 
 ### Codex
 
-Start Codex with `codex-voice` instead of `codex`. All arguments pass through. Press **Ctrl+G** in the input field.
-
-Codex keeps the conversation on screen while Whisptastic is open. The text is appended to your draft. Tested with
-codex-cli 0.165.0. Codex writes its draft file to `~/.codex/editor/` on disk, see [security.md](security.md).
+Start Codex with `codex-voice` instead of `codex`. All arguments pass through. Press **Meta+Space** or **Ctrl+Alt+V** in
+the input field.
+It works like Claude Code (relay, Ctrl+G stays Codex' normal editor key). Tested with codex-cli 0.165.0. Codex writes
+its draft file to `~/.codex/editor/` on disk, see [security.md](security.md).
 
 ### Pi and OMP
 
 `install.sh` writes `~/.pi/agent/extensions/whisptastic.ts` and `~/.omp/agent/extensions/whisptastic.ts`. Then type
 `/reload` in Pi or restart OMP.
 
-- Pi: `/voice` in an idle chat, or **Ctrl+Alt+V** if your terminal passes it on.
-- OMP: `/voice-local` in an idle chat, or **Ctrl+Alt+V** if your terminal passes it on.
+- Pi: `/voice` in an idle chat, or one of the dictation keys.
+- OMP: `/voice-local` in an idle chat, or one of the dictation keys.
+
+Pi and OMP read the keys when they start: after changing the key in the settings, `/reload` Pi and restart OMP. They see
+Meta+Space only in terminals with the kitty keyboard protocol (Konsole has it, tested with Pi 1.6.0. WezTerm needs
+`config.enable_kitty_keyboard = true` in `wezterm.lua`).
 
 Both commands take an optional language for Whisper models: `/voice de`, `/voice en` or `/voice auto`. Without one,
 Whisper detects the language itself, everywhere (Claude Code, Codex, the key and the standalone window). Parakeet always
@@ -118,17 +108,59 @@ detects it itself.
 App menu › **Whisptastic**, or `whisptastic` in a terminal. The text shows up in a preview. The copy button puts it on
 the clipboard.
 
-## Herdr (optional)
+## Dictation key
 
-If you use [Herdr](https://github.com/herdrdev/herdr) as terminal workspace, `./install.sh --herdr` adds one
-key binding to `~/.config/herdr/config.toml` (backup first, restored if Herdr rejects the config).
+Two keys open Whisptastic:
 
-With it, Ctrl+Alt+V in a Claude pane opens Whisptastic **without** calling Claude's editor first, so Claude stays fully
-visible in both screen modes. When the text is ready, Whisptastic sends only Ctrl+G to exactly that pane, and Claude's
-editor call picks the text up. In Pi, OMP or a shell pane the key is passed on unchanged.
+- **Ctrl+Alt+V** always. It has no default meaning in GNOME, KDE Plasma (Klipper uses Meta+V), Xfce, Cinnamon, the common
+  terminals or tmux, screen and zellij, and it also works over SSH.
+- **Meta+Space** (the Windows key) as the extra key, one hand is enough. Change it under Settings › Dictation key: click
+  and press the new key, Backspace for none. Claude and Codex use a new key at once.
 
-Between dictation and Ctrl+G the text sits in `$XDG_RUNTIME_DIR/whisptastic-pending/` (folder 0700, file 0600, written
-atomically). It is accepted only within 15 s after Whisptastic's own Ctrl+G.
+The extra key only reaches the agent if the desktop does not take it and the terminal reports it. Settings warn when the
+desktop already uses a key (GNOME switches the input source with Super+Space by default, KDE starts KRunner with
+Alt+Space). Konsole reports Meta+Space as `C-x @ s` and Space, terminals with the kitty keyboard protocol as `CSI 32;9u`
+once the agent turns the protocol on, the relay understands both. xterm only sends Ctrl+Alt+V with
+`metaSendsEscape: true`.
+
+**Check your terminal:** run `whisptastic --key-test` in the terminal you dictate in and press the key. It says whether the
+key arrives as its own key, and if not, which layer keeps it and what helps there. `claude-voice` and `codex-voice` also
+send one desktop notification per terminal that answers the agent without the kitty keyboard protocol. Inside
+multiplexers that answer for themselves (Herdr, zellij) and in Konsole with the protocol switched off in the profile,
+that notice cannot see the terminal around them, the key test can.
+
+| Meta+Space | Terminals and multiplexers |
+| --- | --- |
+| tested | Konsole 26.08, WezTerm 20261114 with `config.enable_kitty_keyboard = true`, Herdr 0.9.5 in both |
+| works according to the makers (untested) | kitty 0.20+, foot 1.10.3+, Ghostty, Alacritty 0.13+, Rio, Contour, VS Code 1.109+ with `terminal.integrated.enableKittyKeyboardProtocol`, zellij 0.41+ when the terminal around it reports the key |
+| does not work | VTE terminals (GNOME Terminal, Ptyxis, GNOME Console, Tilix, Terminator, Xfce Terminal, MATE Terminal, LXTerminal), xterm, urxvt, st, Tabby, Konsole before 26.08, tmux (Meta becomes Alt), GNU screen |
+
+Desktops that use Meta+Space themselves by default: GNOME (Ubuntu, Fedora), Cinnamon, Budgie, Pantheon and COSMIC switch
+the keyboard layout, sway toggles window focus mode. KDE Plasma, Xfce, MATE and Hyprland leave it free. Ctrl+Alt+V works
+in all of them.
+
+Keys the terminal needs itself are refused: keys without Ctrl, Alt or Meta, Ctrl+C, Ctrl+D, Ctrl+Z, Ctrl+S, Ctrl+Q, Ctrl+X,
+Ctrl+G and Ctrl+I, Ctrl+J, Ctrl+M, Ctrl+H (the same bytes as Tab, Enter and Backspace). Also keys that legacy terminals
+send as one of these: Ctrl+Shift with those letters (Ctrl+Shift+D arrives as Ctrl+D), Ctrl+Alt with them (over SSH
+the same bytes as Esc and then the key) and Ctrl+Alt+I, J, M, H (Alt+Tab, Alt+Enter, Alt+Backspace).
+
+## Dictionary
+
+Settings › Dictionary › Edit, or the file `~/.config/whisptastic/dictionary.txt` in any editor. One entry per line:
+
+```text
+# comments start with #
+Codex
+Codecs -> Codex
+open ai -> OpenAI
+```
+
+- A word alone is a spelling hint for Whisper models. Parakeet has no hints, it only uses replacements.
+- `heard -> Word` replaces what was heard after recognition, with every model. Whole words only, upper and lower case
+  do not matter, longer phrases first, and a result is never replaced again.
+- At most 500 entries, 100 characters per side, 64 KiB. Lines that do not fit are ignored and shown in the settings.
+- The hint is cut to 500 characters, Whisper ignores more. A take with almost no sound gets no hint, so Whisper cannot
+  write the word list out instead of what you said.
 
 ## Update
 
@@ -140,22 +172,25 @@ git pull
 
 Then `/reload` in Pi, restart OMP, Claude and Codex.
 
+**Coming from a version before 1.10.0**: dictation in Claude and Codex moved from Ctrl+G to Meta+Space and Ctrl+Alt+V. Start running
+sessions again with `claude-voice` or `codex-voice`. `install.sh` removes the Herdr key binding older versions added
+(backup next to the config), it is no longer needed. The entry `"ctrl+alt+v": "chat:externalEditor"` in
+`~/.claude/keybindings.json` that older instructions suggested can go as well.
+
 **Coming from a version before 1.7.0** (installed under the old name `herdr-voice`): `install.sh` moves
-`~/.config/herdr-voice/` to `~/.config/whisptastic/`, removes the old launcher and the old Pi/OMP extensions and
-switches the Herdr binding to the new path (with backup). Launcher and extensions are only removed if their content
-shows they are Whisptastic's. In the old program folder only Whisptastic's own file names are removed. The folder stays
-if anything else is left in it, and is never touched if it is a git checkout.
+`~/.config/herdr-voice/` to `~/.config/whisptastic/`, removes the old launcher and the old Pi/OMP extensions. Launcher and extensions are only removed if their content shows they
+are Whisptastic's. In the old program folder only Whisptastic's own file names are removed. The folder stays if anything
+else is left in it, and is never touched if it is a git checkout.
 
 ## Uninstall
 
 1. Close Whisptastic.
-2. Delete `~/.local/share/whisptastic/` and `~/.config/whisptastic/`.
+2. Delete `~/.local/share/whisptastic/`, `~/.config/whisptastic/` and `~/.local/state/whisptastic/`.
 3. Delete `~/.local/bin/whisptastic`, `~/.local/bin/claude-voice`, `~/.local/bin/codex-voice`,
    `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`,
    `~/.pi/agent/extensions/whisptastic.ts`, `~/.omp/agent/extensions/whisptastic.ts`.
 4. Optional: delete `~/.local/src/whisper.cpp/` (also holds the models).
-5. If you added them: the `ctrl+alt+v` entry in `~/.claude/keybindings.json` and the Whisptastic block in
-   `~/.config/herdr/config.toml`.
+5. If you added it for an older version: the `ctrl+alt+v` entry in `~/.claude/keybindings.json`.
 6. `/reload` in Pi, restart OMP, Claude and Codex.
 
 Messages you already sent stay in the agents' normal session history.

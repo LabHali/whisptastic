@@ -13,6 +13,7 @@ import sys
 import time
 
 from i18n import t
+import dictionary
 import i18n
 from backend import (Audio, HOLD_SECONDS, RATE, VoiceError, audio_inventory, engine_options, harden_process,
                      hardware, lock_runtime, microphone_choices, resolve_microphone, runtime_dir)
@@ -115,13 +116,7 @@ TEXT_SETTINGS = ('space_mode', 'placement', 'start_view', 'microphone', 'microph
 
 
 def load_settings():
-    try:
-        with open(SETTINGS, encoding='utf-8') as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
+    data = i18n.read_settings(SETTINGS)
     return {key: value for key, value in data.items() if key not in TEXT_SETTINGS or isinstance(value, str)}
 
 
@@ -1324,7 +1319,7 @@ class VoiceWindow:
             self.warn(t('warn.short'), 'short')
 
     def transcribe(self):
-        self.audio.transcribe(self.args.language, engine_options(load_settings()))
+        self.audio.transcribe(self.args.language, engine_options(load_settings()), dictionary.load())
         self.state = 'transcribe'
         self.present_state(t('state.processing'), t('status.transcribing'), t('detail.local'), 'processing',
                            seconds=self.total_seconds())

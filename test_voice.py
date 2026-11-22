@@ -3,14 +3,19 @@ import array
 import io
 import math
 import json
+import itertools
 import os
+import re
 from pathlib import Path
+import shutil
+import signal
 import stat
 import subprocess
+import tempfile
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import ANY, MagicMock, Mock, patch
 import wave
 
 import backend
@@ -21,6 +26,14 @@ i18n.set_language('de')  # the assertions below read German texts; English has i
 
 # Never touch the real user preferences from tests.
 voice.SETTINGS = Path(backend.runtime_dir()) / f'whisptastic-test-{os.getpid()}' / 'settings.json'
+import dictionary
+import hotkey
+dictionary.PATH = voice.SETTINGS.parent / 'dictionary.txt'
+hotkey.SETTINGS = voice.SETTINGS
+hotkey.desktop_owner = lambda name: None  # never ask the real desktop from tests
+# Tests may run inside claude-voice (also install.sh runs them). The inherited relay id would let a test that gives a
+# text back write into that real session's pending folder, and its next dictation key would offer the test text.
+os.environ.pop('WHISPTASTIC_RELAY', None)
 
 
 class BackendTests(unittest.TestCase):
@@ -43,6 +56,22 @@ class BackendTests(unittest.TestCase):
         with wave.open(io.BytesIO(backend.wave_header(len(pcm)) + pcm)) as f:
             self.assertEqual((f.getnchannels(), f.getframerate(), f.getsampwidth()), (1, 16000, 2))
             self.assertEqual(f.readframes(2), pcm)
+
+    def test_runtime_dir_asks_findmnt_once_and_never_caches_a_refusal(self):
+        real = backend.runtime_dir()
+        backend.TMPFS_SEEN.clear()
+        try:
+            with patch('backend.subprocess.check_output', return_value='ext4\n') as findmnt:
+                with self.assertRaises(backend.VoiceError):
+                    backend.runtime_dir()
+                with self.assertRaises(backend.VoiceError):
+                    backend.runtime_dir()
+                self.assertEqual(findmnt.call_count, 2)
+            with patch('backend.subprocess.check_output', return_value='tmpfs\n') as findmnt:
+                self.assertEqual([backend.runtime_dir() for _ in range(5)], [real] * 5)
+                self.assertEqual(findmnt.call_count, 1)
+        finally:
+            backend.TMPFS_SEEN.clear()
 
     def test_lock_and_anonymous_inode(self):
         # Private lock directory: independent of a VOX window that may be open right now.
@@ -662,7 +691,7 @@ class KeyStateTests(unittest.TestCase):
         self.w.audio.transcribe.assert_not_called()
         self.assertEqual(self.w.state, 'pause')
         self.up(space)
-        self.w.audio.transcribe.assert_called_once_with('de', voice.engine_options({}))
+        self.w.audio.transcribe.assert_called_once_with('de', voice.engine_options({}), ANY)
         self.assertEqual(self.w.state, 'transcribe')
 
     def test_changed_mode_updates_hint_without_starting_recording(self):
@@ -678,7 +707,7 @@ class KeyStateTests(unittest.TestCase):
         self.w.audio.segments = 1
         self.down(enter)
         self.up(enter)
-        self.w.audio.transcribe.assert_called_once_with('de', voice.engine_options({}))
+        self.w.audio.transcribe.assert_called_once_with('de', voice.engine_options({}), ANY)
         self.down(enter)
         self.w.audio.transcript.return_value = 'Lokaler Entwurf'
         self.assertTrue(self.w.tick())
@@ -706,7 +735,7 @@ class KeyStateTests(unittest.TestCase):
         self.w.audio.stop.assert_called_once()
         self.w.audio.transcribe.assert_not_called()
         self.up(enter)
-        self.w.audio.transcribe.assert_called_once_with('de', voice.engine_options({}))
+        self.w.audio.transcribe.assert_called_once_with('de', voice.engine_options({}), ANY)
         self.assertEqual(self.w.state, 'transcribe')
 
     def test_focus_loss_keeps_transcription_and_delivers_draft(self):
@@ -763,7 +792,7 @@ class KeyStateTests(unittest.TestCase):
         self.w.audio.segments = 2
         self.down(enter)
         self.up(enter)
-        self.w.audio.transcribe.assert_called_once_with('de', voice.engine_options({}))
+        self.w.audio.transcribe.assert_called_once_with('de', voice.engine_options({}), ANY)
         self.assertEqual(self.w.state, 'transcribe')
 
     def test_reset_discards_audio_and_returns_to_ready(self):
@@ -1134,8 +1163,10 @@ class UiTests(unittest.TestCase):
 
     def test_wrong_types_in_settings_fall_back_to_defaults(self):
         broken = {'space_mode': [], 'placement': {}, 'microphone': 7, 'start_view': ['pill'], 'gpu': True}
-        with patch('voice.open', unittest.mock.mock_open(read_data=json.dumps(broken)), create=True):
-            settings = voice.load_settings()
+        voice.SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+        voice.SETTINGS.write_text(json.dumps(broken))
+        self.addCleanup(voice.SETTINGS.unlink, missing_ok=True)
+        settings = voice.load_settings()
         self.assertEqual(settings, {'gpu': True})
         with patch('voice.load_settings', return_value=settings):
             w = voice.VoiceWindow(SimpleNamespace(host='Pi', language='de'))
@@ -1397,6 +1428,70 @@ class SettingsWindowTests(unittest.TestCase):
         with patch('voice.save_settings') as save:
             self.s.view.set_selected(voice.VIEWS.index('pill'))
         save.assert_called_with(start_view='pill')
+
+    def test_dictation_key_is_recorded_and_checked(self):
+        s, G = self.s, voice.Gdk
+        self.assertEqual(s.key_button.get_label(), 'Meta+Leertaste')
+        self.assertIn('Zusätzlich zu Strg+Alt+V', s.key_sub.get_text())
+        keys = voice.Gtk.EventControllerKey()
+        s.window.add_controller(keys)
+        with patch('voice.save_settings') as save:
+            s.record_key()
+            self.assertEqual(s.key_button.get_label(), 'Taste drücken …')
+            self.assertTrue(s.key(keys, G.KEY_Control_L, 37, G.ModifierType.CONTROL_MASK))  # modifier alone waits
+            self.assertTrue(s.recording_key)
+            with patch.object(self.sw, 'key_name', return_value='ctrl+c'):
+                s.key(keys, G.KEY_c, 54, G.ModifierType.CONTROL_MASK)
+            save.assert_not_called()
+            self.assertIn('braucht das Terminal selbst', s.key_sub.get_text())
+            s.record_key()
+            with patch.object(self.sw, 'key_name', return_value='ctrl+space'):
+                s.key(keys, G.KEY_space, 65, G.ModifierType.CONTROL_MASK)
+            save.assert_called_with(dictation_key='ctrl+space')
+            self.assertEqual(s.key_button.get_label(), 'Strg+Leertaste')
+            s.record_key()
+            s.key(keys, G.KEY_BackSpace, 22, 0)
+            save.assert_called_with(dictation_key='')
+            self.assertEqual(s.key_button.get_label(), 'Keine')
+            s.record_key()
+            with patch.object(s, 'close') as close:
+                s.key(keys, G.KEY_Escape, 9, 0)  # cancels the recording, does not close the window
+            close.assert_not_called()
+            self.assertFalse(s.recording_key)
+
+    def test_key_names_from_gdk(self):
+        G = voice.Gdk
+        keys = voice.Gtk.EventControllerKey()
+        self.s.window.add_controller(keys)
+        self.assertEqual(self.sw.key_name(keys, G.KEY_space, 0, G.ModifierType.SUPER_MASK), 'super+space')
+        self.assertEqual(self.sw.key_name(keys, G.KEY_D, 0, G.ModifierType.CONTROL_MASK | G.ModifierType.SHIFT_MASK),
+                         'ctrl+shift+d')
+        self.assertIsNone(self.sw.key_name(keys, G.KEY_F1, 0, G.ModifierType.CONTROL_MASK))
+        self.assertEqual(self.sw.key_label('ctrl+alt+v'), 'Strg+Alt+V')
+
+    def test_dictionary_window_adds_and_removes(self):
+        dictionary.PATH.unlink(missing_ok=True)
+        self.addCleanup(lambda: dictionary.PATH.unlink(missing_ok=True))
+        d = self.sw.DictionaryWindow(self.s)
+        d.heard.set_text('Codecs')
+        d.word.set_text('Codex')
+        d.add()
+        d.word.set_text('Claude')
+        d.add()
+        self.assertEqual([(h, w) for _i, h, w in d.words.entries], [('Codecs', 'Codex'), (None, 'Claude')])
+        self.assertEqual(self.s.dict_sub.get_text(), '2 Einträge')
+        d.word.set_text('a -> b')
+        d.add()
+        self.assertIn('Nicht hinzugefügt', d.status.get_text())
+        dictionary.PATH.write_text(dictionary.PATH.read_text() + '# from an editor\nNeu\n')
+        d.remove(d.words.entries[0][0])  # same line still there: removed, the editor's lines stay
+        self.assertEqual(dictionary.PATH.read_text().count('Codecs'), 0)
+        self.assertIn('# from an editor\nNeu', dictionary.PATH.read_text())
+        dictionary.PATH.write_text('Anders\n')
+        d.remove(d.words.entries[0][0])  # line changed outside: nothing removed, list shows the file
+        self.assertEqual(dictionary.PATH.read_text(), 'Anders\n')
+        self.assertEqual([(h, w) for _i, h, w in d.words.entries], [(None, 'Anders')])
+        d.close()
 
     def test_mic_change_during_level_test_keeps_one_recorder(self):
         s = self.s
@@ -1731,24 +1826,60 @@ class LanguageTests(unittest.TestCase):
 
     def test_system_language_ignores_the_c_locale_of_harnesses(self):
         with patch.dict(os.environ, {'LANG': 'C.UTF-8', 'LC_ALL': '', 'LC_MESSAGES': '', 'LANGUAGE': ''}), \
-                patch.object(i18n.Path, 'read_text', return_value='[Formats]\nLANG=de_DE.UTF-8\n'):
+                patch.object(i18n, 'read_small', return_value=b'[Formats]\nLANG=de_DE.UTF-8\n'):
             self.assertEqual(i18n.system_language(), 'de')
         with patch.dict(os.environ, {'LANG': 'en_GB.UTF-8'}):
             self.assertEqual(i18n.system_language(), 'en')
 
     def test_system_language_reads_the_debian_locale_file(self):
-        def read_text(path, *args, **kwargs):
-            if str(path) == '/etc/default/locale':
-                return 'LANG="de_DE.UTF-8"\n'
-            raise FileNotFoundError(path)
+        def read_small(path, limit):
+            return b'LANG="de_DE.UTF-8"\n' if str(path) == '/etc/default/locale' else None
         with patch.dict(os.environ, {'LANG': 'C.UTF-8', 'LC_ALL': '', 'LC_MESSAGES': '', 'LANGUAGE': ''}), \
-                patch.object(i18n.Path, 'read_text', autospec=True, side_effect=read_text):
+                patch.object(i18n, 'read_small', side_effect=read_small):
             self.assertEqual(i18n.system_language(), 'de')
 
     def test_choice_from_settings_is_validated(self):
-        for saved, expected in (('de', 'de'), ('en', 'en'), ('auto', 'auto'), ('xx', 'auto'), (3, 'auto')):
-            with patch('builtins.open', unittest.mock.mock_open(read_data=json.dumps({'ui_language': saved}))):
-                self.assertEqual(i18n.configured(), expected, saved)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'settings.json'
+            with patch.object(i18n, 'SETTINGS', path):
+                for saved, expected in (('de', 'de'), ('en', 'en'), ('auto', 'auto'), ('xx', 'auto'), (3, 'auto')):
+                    path.write_text(json.dumps({'ui_language': saved}))
+                    self.assertEqual(i18n.configured(), expected, saved)
+
+    def test_unusual_settings_files_give_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'settings.json'
+            for content in ('[' * 200000 + ']' * 200000, '[1]', 'x' * (i18n.MAX_SETTINGS + 1), '\udcff'):
+                path.write_text(content, errors='surrogateescape')
+                self.assertEqual(i18n.read_settings(path), {})
+            path.unlink()
+            os.mkfifo(path)
+            self.assertEqual(i18n.read_settings(path), {})  # a pipe does not block
+            path.unlink()
+            path.symlink_to('/dev/zero')
+            self.assertEqual(i18n.read_settings(path), {})
+
+    def test_a_pipe_as_locale_file_does_not_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(Path(tmp) / '.config')
+            os.mkfifo(Path(tmp) / '.config/plasma-localerc')
+            with patch.object(i18n.Path, 'home', return_value=Path(tmp)), \
+                    patch.dict(os.environ, {'LC_ALL': '', 'LC_MESSAGES': '', 'LANG': 'de_DE.UTF-8', 'LANGUAGE': ''}):
+                self.assertEqual(i18n.system_language(), 'de')  # returns at all: the pipe was skipped
+                self.assertIsNone(i18n.read_small(Path(tmp) / '.config/plasma-localerc', 100))
+
+    @unittest.skipUnless(shutil.which('node'), 'node not installed')
+    def test_harness_does_not_block_on_a_pipe_or_read_huge_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pipe, huge, good = Path(tmp) / 'pipe.json', Path(tmp) / 'huge.json', Path(tmp) / 'good.json'
+            os.mkfifo(pipe)
+            huge.write_text('{"dictation_key": "ctrl+space", "x": "' + 'x' * i18n.MAX_SETTINGS + '"}')
+            good.write_text('{"dictation_key": "ctrl+space"}')
+            script = ("import('./harness.mjs').then(m => console.log(JSON.stringify(" + json.dumps(
+                [str(pipe), str(huge), str(good)]) + ".map(p => m.settings(p)))))")
+            out = subprocess.run(['node', '--input-type=module', '-e', script], cwd=Path(__file__).parent,
+                                 capture_output=True, text=True, timeout=20, check=True).stdout
+            self.assertEqual(json.loads(out), [{}, {}, {'dictation_key': 'ctrl+space'}])
 
     def test_mode_names_say_what_space_does(self):
         i18n.set_language('en')
@@ -1756,72 +1887,28 @@ class LanguageTests(unittest.TestCase):
         i18n.set_language('de')
         self.assertEqual([i18n.t(k) for k in voice.MODES.values()], ['Space pausiert', 'Space beendet', 'Space halten'])
 
-class ConversationViewTests(unittest.TestCase):
-    """Classic Claude: the conversation stays visible during dictation; fullscreen Claude is left alone."""
-
-    def run_view(self, tui, fail=False):
-        editor = load_claude_editor()
-        written = []
-        with patch.object(editor, 'claude_tui', return_value=tui), \
-                patch.object(editor.os, 'open', return_value=99) as opened, \
-                patch.object(editor.os, 'write', side_effect=lambda fd, data: written.append(data) or len(data)), \
-                patch.object(editor.os, 'close'):
-            try:
-                with editor.ConversationView():
-                    if fail:
-                        raise RuntimeError
-            except RuntimeError:
-                pass
-        return written, opened
-
-    def test_classic_mode_shows_the_conversation_and_switches_back(self):
-        self.assertEqual(self.run_view('default')[0], [b'\x1b[?1049l', b'\x1b[?1049h'])
-
-    def test_switch_back_happens_even_on_errors(self):
-        self.assertEqual(self.run_view('default', fail=True)[0][-1], b'\x1b[?1049h')
-
-    def test_fullscreen_mode_is_left_alone(self):
-        written, opened = self.run_view('fullscreen')
-        self.assertEqual(written, [])
-        opened.assert_not_called()
-
-    def test_tui_setting_is_read_like_claude(self):
-        import tempfile
-        editor = load_claude_editor()
-        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as project:
-            Path(home, '.claude').mkdir()
-            Path(home, '.claude/settings.json').write_text(json.dumps({'tui': 'fullscreen'}))
-            with patch.object(editor.Path, 'home', return_value=Path(home)), \
-                    patch.object(editor.Path, 'cwd', return_value=Path(project)):
-                self.assertEqual(editor.claude_tui(), 'fullscreen')
-                Path(project, '.claude').mkdir()
-                Path(project, '.claude/settings.local.json').write_text(json.dumps({'tui': 'default'}))
-                self.assertEqual(editor.claude_tui(), 'default')  # project setting wins
-
-
-class ClaudeOverlayTests(unittest.TestCase):
-    """Strg+Alt+V via Herdr: Claude stays visible, the finished text is handed over through a private file."""
+class PendingTests(unittest.TestCase):
+    """Hand-over from the relay to the agent's editor through a private pending file."""
 
     def setUp(self):
         import tempfile
-        self.editor = load_claude_editor()
+        import bridge
+        self.bridge = bridge
         self.runtime = Path(tempfile.mkdtemp())
-        self.root = self.runtime / 'whisptastic-claude.test'
-        self.root.mkdir(mode=0o700)
-        self.env = patch.dict(os.environ, {'WHISPTASTIC_CLAUDE_TMP': str(self.root)})
-        self.env.start()
-        self.runtime_patch = patch.object(self.editor, 'runtime_dir', return_value=self.runtime)
-        self.runtime_patch.start()
-
-    def tearDown(self):
-        import shutil
-        self.env.stop()
-        self.runtime_patch.stop()
-        shutil.rmtree(self.runtime)
+        self.runtime.chmod(0o700)
+        self.addCleanup(__import__('shutil').rmtree, self.runtime)
+        for target, value in ((bridge, 'runtime_dir'),):
+            p = patch.object(target, value, return_value=self.runtime)
+            p.start()
+            self.addCleanup(p.stop)
+        self.relay_id = 'relay-0123456789abcdef'
+        env = patch.dict(os.environ, {'WHISPTASTIC_RELAY': self.relay_id})
+        env.start()
+        self.addCleanup(env.stop)
 
     def pending(self, text='Hallo Claude', mode=0o600, age=0):
-        path = self.editor.pending_path(self.root, create=True)
-        path.write_text(json.dumps({'version': 1, 'text': text}))
+        path = self.bridge.pending_path(self.relay_id, create=True)
+        self.bridge.write_pending(path, text.encode())
         path.chmod(mode)
         if age:
             os.utime(path, (time_now() - age, time_now() - age))
@@ -1829,131 +1916,1019 @@ class ClaudeOverlayTests(unittest.TestCase):
 
     def test_pending_text_is_taken_once(self):
         path = self.pending()
-        self.assertEqual(self.editor.take_pending(), b'Hallo Claude')
+        self.assertEqual(self.bridge.take_pending(), b'Hallo Claude')
         self.assertFalse(path.exists())
-        self.assertIsNone(self.editor.take_pending())
+        self.assertIsNone(self.bridge.take_pending())
 
-    def test_pending_text_lives_outside_claudes_tmpdir(self):
-        self.assertNotEqual(self.editor.pending_path(self.root, create=True).parent, self.root)
-        self.assertEqual(oct(self.editor.pending_path(self.root).parent.stat().st_mode & 0o777), '0o700')
-        (self.root / 'whisptastic-pending.json').write_text(json.dumps({'version': 1, 'text': 'untergeschoben'}))
-        self.assertIsNone(self.editor.take_pending())  # a file in Claude's TMPDIR is never read
+    def test_folder_and_file_are_private_and_written_atomically(self):
+        path = self.pending()
+        self.assertEqual(oct(path.parent.stat().st_mode & 0o777), '0o700')
+        self.assertEqual(oct(path.stat().st_mode & 0o777), '0o600')
+        self.assertEqual(sorted(p.name for p in path.parent.iterdir()), [path.name])  # no temp file left
 
     def test_text_not_requested_just_now_is_left_alone(self):
-        path = self.pending(age=self.editor.TAKE_SECONDS + 5)
-        self.assertIsNone(self.editor.take_pending())
-        self.assertTrue(path.exists())  # overlay() delivers it again on the next Ctrl+Alt+V
+        path = self.pending(age=self.bridge.TAKE_SECONDS + 5)
+        self.assertIsNone(self.bridge.take_pending())  # the user's own Ctrl+G: normal editor
+        self.assertTrue(path.exists())  # the relay offers it again on the next Ctrl+Alt+V
 
     def test_exposed_pending_text_is_dropped(self):
         path = self.pending(mode=0o644)
-        self.assertIsNone(self.editor.take_pending())
+        self.assertIsNone(self.bridge.take_pending())
         self.assertFalse(path.exists())
 
     def test_pending_text_is_cleaned_like_a_dictation(self):
         self.pending('/clear alles')
-        self.assertEqual(self.editor.take_pending(), b'Diktat: /clear alles')
+        self.assertEqual(self.bridge.take_pending(), b'Diktat: /clear alles')
 
-    def test_write_is_atomic_and_private(self):
-        path = self.editor.pending_path(self.root, create=True)
-        self.editor.write_pending(path, b'Hallo')
-        self.assertEqual(oct(path.stat().st_mode & 0o777), '0o600')
-        self.assertEqual(sorted(p.name for p in path.parent.iterdir()), [path.name])  # no temp file left
+    def test_relay_ids_are_validated(self):
+        for bad in ('', '../x', 'relay-0123', 'relay-0123456789abcdeg', 'relay-0123456789abcdef/../y'):
+            with self.assertRaises(backend.VoiceError, msg=bad):
+                self.bridge.pending_path(bad)
+            with patch.dict(os.environ, {'WHISPTASTIC_RELAY': bad}):
+                self.assertIsNone(self.bridge.take_pending())
 
-    def test_only_the_topmost_running_claude_process_counts(self):
-        env = {b'VISUAL': str(self.editor.EDITOR).encode(), b'WHISPTASTIC_CLAUDE_TMP': str(self.root).encode()}
-        replies = {('pane', 'get', 'wH:p1'): {'result': {'pane': {'agent_session': {'agent': 'claude'}}}},
-                   ('pane', 'process-info', '--pane', 'wH:p1'): {'result': {'process_info': {
-                       'foreground_processes': [{'pid': 300}, {'pid': 200}, {'pid': 100}]}}}}
-        tree = {100: (1, 'S'), 200: (100, 'S'), 300: (200, 'S')}  # wrapper -> claude -> MCP server
-        envs = {100: {}, 200: env, 300: env}  # the wrapper exports VISUAL only after its own start
-        with patch.object(self.editor, 'herdr', side_effect=lambda *a: replies[a]), \
-                patch.object(self.editor, 'process_info', side_effect=lambda pid: tree[pid]), \
-                patch.object(self.editor, 'process_env', side_effect=lambda pid: envs[pid]):
-            self.assertEqual(self.editor.claude_in_pane('wH:p1'), (200, self.root))
-            tree[200] = (100, 'T')  # Ctrl+Z: stopped
-            self.assertIsNone(self.editor.claude_in_pane('wH:p1'))
+    def test_given_back_text_waits_for_the_next_key_not_for_ctrl_g(self):
+        self.bridge.give_back(b'Hallo')
+        path = self.bridge.pending_path(self.relay_id)
+        self.assertTrue(path.exists())
+        self.assertIsNone(self.bridge.take_pending())  # outside the delivery window
+        self.assertTrue(path.exists())
 
-    def test_nothing_is_sent_when_claude_left_the_pane_during_dictation(self):
-        answers = iter([(os.getpid(), self.root), None])
-        with patch.dict(os.environ, {'HERDR_ACTIVE_PANE_ID': 'wH:p1'}), \
-                patch.object(self.editor, 'claude_in_pane', side_effect=lambda pane: next(answers)), \
-                patch.object(self.editor, 'herdr') as herdr, \
-                patch.object(self.editor, 'notify') as notify, \
-                patch.object(self.editor, 'dictate', return_value=b'Hallo'):
-            self.assertEqual(self.editor.overlay(), 0)
-        herdr.assert_not_called()
-        notify.assert_called_once()
+    def test_future_timestamps_are_not_accepted(self):
+        path = self.pending()
+        os.utime(path, (time_now() + 60, time_now() + 60))
+        self.assertIsNone(self.bridge.take_pending())
 
-    def test_other_panes_get_the_key_unchanged(self):
-        calls = []
-        with patch.dict(os.environ, {'HERDR_ACTIVE_PANE_ID': 'wH:p9'}), \
-                patch.object(self.editor, 'claude_in_pane', return_value=None), \
-                patch.object(self.editor, 'herdr', side_effect=lambda *a: calls.append(a) or {}), \
-                patch.object(self.editor, 'dictate') as dictate:
-            self.assertEqual(self.editor.overlay(), 0)
-        self.assertEqual(calls, [('pane', 'send-keys', 'wH:p9', 'ctrl+alt+v')])
-        dictate.assert_not_called()
+    def test_tests_never_write_into_a_real_session(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('WHISPTASTIC_RELAY')
+            self.bridge.give_back(b'Hallo')  # without a relay id nothing can be stored
+        self.assertEqual(list(self.runtime.iterdir()), [])
 
-    def test_claude_pane_gets_only_ctrl_g_after_the_text_is_ready(self):
-        calls = []
+    def test_without_a_relay_nothing_is_taken(self):
+        self.pending()
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('WHISPTASTIC_RELAY')
+            self.assertIsNone(self.bridge.take_pending())
 
-        def herdr(*args):
-            calls.append(args)
-            if args[:2] == ('pane', 'send-keys'):
-                self.assertEqual(self.editor.take_pending(), b'Hallo')  # Claude's editor takes it
-            return {}
 
-        with patch.dict(os.environ, {'HERDR_ACTIVE_PANE_ID': 'wH:p1'}), \
-                patch.object(self.editor, 'claude_in_pane', return_value=(os.getpid(), self.root)), \
-                patch.object(self.editor, 'herdr', side_effect=herdr), \
-                patch.object(self.editor, 'dictate', return_value=b'Hallo'):
-            self.assertEqual(self.editor.overlay(), 0)
-        self.assertEqual(calls, [('pane', 'send-keys', 'wH:p1', 'ctrl+g')])  # no text, no Enter
+class UserEditorTests(unittest.TestCase):
+    """The user's own Ctrl+G opens the editor they had before claude-voice/codex-voice."""
 
-    def test_cancelled_dictation_sends_nothing(self):
-        with patch.dict(os.environ, {'HERDR_ACTIVE_PANE_ID': 'wH:p1'}), \
-                patch.object(self.editor, 'claude_in_pane', return_value=(os.getpid(), self.root)), \
-                patch.object(self.editor, 'herdr') as herdr, \
-                patch.object(self.editor, 'dictate', return_value=None):
-            self.assertEqual(self.editor.overlay(), 0)
-        herdr.assert_not_called()
+    def run_editor(self, value, available=('/usr/bin/nano', '/usr/bin/vi')):
+        import bridge
+        env = {'WHISPTASTIC_USER_EDITOR': value} if value is not None else {}
+        with patch.dict(os.environ, env), \
+                patch.object(bridge.os, 'access', side_effect=lambda p, _m: p in available), \
+                patch.object(bridge.os, 'execv', side_effect=SystemExit(0)) as execv:
+            if value is None:
+                os.environ.pop('WHISPTASTIC_USER_EDITOR', None)
+            try:
+                bridge.user_editor(['/tmp/draft.md'], {'claude-editor', 'codex-editor'})
+            except SystemExit:
+                pass
+        return execv.call_args.args if execv.called else None
 
-    def test_editor_appends_dictation_to_claudes_draft(self):
+    def test_user_editor_runs_through_the_shell_like_git(self):
+        self.assertEqual(self.run_editor('code --wait'),
+                         ('/bin/sh', ['/bin/sh', '-c', 'code --wait "$@"', 'code --wait', '/tmp/draft.md']))
+
+    def test_whisptastic_itself_is_never_the_user_editor(self):
+        args = self.run_editor('/home/x/.local/share/whisptastic/claude-editor')
+        self.assertEqual(args, ('/usr/bin/nano', ['/usr/bin/nano', '--', '/tmp/draft.md']))
+
+    def test_fallbacks_nano_then_vi(self):
+        self.assertEqual(self.run_editor(None)[0], '/usr/bin/nano')
+        self.assertEqual(self.run_editor('', available=('/usr/bin/vi',))[0], '/usr/bin/vi')
+        import bridge
+        with patch.object(bridge.os, 'access', return_value=False), patch.dict(os.environ, {'WHISPTASTIC_USER_EDITOR': ''}):
+            with self.assertRaises(OSError):
+                bridge.user_editor(['/tmp/draft.md'], set())
+
+
+class ClaudeEditorTests(unittest.TestCase):
+    """claude-editor: appends the relay's text, otherwise Ctrl+G stays Claude's normal external editor."""
+
+    def setUp(self):
+        import tempfile
+        import bridge
+        self.editor = load_claude_editor()
+        self.runtime = Path(tempfile.mkdtemp())
+        self.runtime.chmod(0o700)
+        self.addCleanup(__import__('shutil').rmtree, self.runtime)
+        self.root = self.runtime / 'whisptastic-claude.test'
+        self.root.mkdir(mode=0o700)
         folder = self.root / f'claude-{os.getuid()}'
         folder.mkdir(mode=0o700)
-        draft = folder / 'claude-prompt-12345678-1234-1234-1234-123456789abc.md'
-        draft.write_bytes(b'vorher')
-        draft.chmod(0o600)
-        import bridge
-        with patch.object(self.editor.sys, 'argv', ['claude-editor', str(draft)]), \
-                patch.object(self.editor, 'ConversationView', MagicMock()), \
-                patch.object(bridge, 'drop_typeahead') as flush, \
-                patch.object(self.editor, 'dictate', return_value=b'Hallo Claude'):
+        self.draft = folder / 'claude-prompt-12345678-1234-1234-1234-123456789abc.md'
+        self.draft.write_bytes(b'vorher')
+        self.draft.chmod(0o600)
+        for p in (patch.dict(os.environ, {'WHISPTASTIC_CLAUDE_TMP': str(self.root)}),
+                  patch.object(self.editor, 'runtime_dir', return_value=self.runtime),
+                  patch.object(self.editor.os, 'isatty', return_value=True),
+                  patch.object(bridge, 'drop_typeahead')):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def main(self, argv, pending=None):
+        with patch.object(self.editor.sys, 'argv', ['claude-editor', *argv]), \
+                patch.object(self.editor, 'take_pending', return_value=pending), \
+                patch.object(self.editor, 'user_editor', side_effect=SystemExit(0)) as user:
+            try:
+                code = self.editor.main()
+            except SystemExit:
+                code = 'user editor'
+        return code, user
+
+    def test_relay_text_is_appended_to_claudes_draft(self):
+        code, user = self.main([str(self.draft)], pending=b'Hallo Claude')
+        self.assertEqual(code, 0)
+        self.assertEqual(self.draft.read_bytes(), b'vorher\n\nHallo Claude')
+        user.assert_not_called()
+
+    def test_own_ctrl_g_opens_the_normal_editor(self):
+        code, user = self.main([str(self.draft)])
+        self.assertEqual(code, 'user editor')
+        self.assertEqual(user.call_args.args[0], [str(self.draft)])
+        self.assertEqual(self.draft.read_bytes(), b'vorher')
+
+    def test_tools_without_a_terminal_fail_fast_instead_of_blocking(self):
+        with patch.object(self.editor.os, 'isatty', return_value=False), patch('sys.stderr'):
+            code, user = self.main(['/tmp/COMMIT_EDITMSG'])
+        self.assertEqual(code, 1)
+        user.assert_not_called()
+
+    def test_failed_hand_over_gives_the_text_back(self):
+        with patch.dict(os.environ, {'WHISPTASTIC_CLAUDE_TMP': str(self.runtime / 'whisptastic-claude.other')}), \
+                patch.object(self.editor, 'give_back') as give_back, patch('sys.stderr'):
+            code, _ = self.main([str(self.draft)], pending=b'Hallo')
+        self.assertEqual(code, 1)
+        give_back.assert_called_once_with(b'Hallo')
+
+    def test_other_documents_open_in_the_normal_editor(self):
+        code, user = self.main(['/tmp/notes.md'], pending=b'Hallo')
+        self.assertEqual(code, 'user editor')
+
+    def test_foreign_prompt_file_is_refused(self):
+        other = self.runtime / f'claude-{os.getuid()}'
+        other.mkdir(mode=0o700)
+        fake = other / self.draft.name
+        fake.write_bytes(b'x')
+        fake.chmod(0o600)
+        with patch('sys.stderr'), patch.object(self.editor, 'give_back') as give_back:
+            code, _ = self.main([str(fake)], pending=b'Hallo')
+        self.assertEqual(code, 1)
+        self.assertEqual(fake.read_bytes(), b'x')
+        give_back.assert_called_once_with(b'Hallo')
+
+    def test_old_herdr_binding_only_forwards_the_key(self):
+        with patch.dict(os.environ, {'HERDR_ACTIVE_PANE_ID': 'wH:p1'}), \
+                patch.object(self.editor.sys, 'argv', ['claude-editor', '--overlay']), \
+                patch.object(self.editor.subprocess, 'run') as run:
             self.assertEqual(self.editor.main(), 0)
-        self.assertEqual(draft.read_bytes(), b'vorher\n\nHallo Claude')
-        flush.assert_called_once()
-
-    def test_sessions_started_before_1_7_keep_working(self):
-        old_root = self.runtime / 'herdr-voice-claude.old'
-        old_root.mkdir(mode=0o700)
-        with patch.dict(os.environ, {'HERDR_VOICE_CLAUDE_TMP': str(old_root)}):
-            os.environ.pop('WHISPTASTIC_CLAUDE_TMP', None)
-            self.assertEqual(self.editor.private_root(self.editor.draft_root_env()), old_root)
-        env = {b'VISUAL': str(self.editor.OLD_EDITOR).encode(), b'HERDR_VOICE_CLAUDE_TMP': str(old_root).encode()}
-        replies = {('pane', 'get', 'wH:p1'): {'result': {'pane': {'agent_session': {'agent': 'claude'}}}},
-                   ('pane', 'process-info', '--pane', 'wH:p1'): {'result': {'process_info': {
-                       'foreground_processes': [{'pid': 200}]}}}}
-        with patch.object(self.editor, 'herdr', side_effect=lambda *a: replies[a]), \
-                patch.object(self.editor, 'process_info', return_value=(1, 'S')), \
-                patch.object(self.editor, 'process_env', return_value=env):
-            self.assertEqual(self.editor.claude_in_pane('wH:p1'), (200, old_root))
-
-    def test_bad_pane_ids_are_rejected(self):
+        self.assertEqual(run.call_args.args[0][1:], ['pane', 'send-keys', 'wH:p1', 'ctrl+alt+v'])
         for bad in ('wH:p1; rm -rf ~', '--help', ''):
             with patch.dict(os.environ, {'HERDR_ACTIVE_PANE_ID': bad}), \
-                    patch.object(self.editor, 'herdr') as herdr:
-                self.assertEqual(self.editor.overlay(), 1, bad)
-        herdr.assert_not_called()
+                    patch.object(self.editor.sys, 'argv', ['claude-editor', '--overlay']), \
+                    patch.object(self.editor.subprocess, 'run') as run:
+                self.assertEqual(self.editor.main(), 1, bad)
+            run.assert_not_called()
+
+
+def private_env(test, base):
+    """Environment for a real relay in a test: its own runtime folder (still tmpfs, as the relay demands), no desktop
+    session for notifications, no relay id or multiplexer of the session the tests may run in."""
+    runtime = Path(tempfile.mkdtemp(dir=backend.runtime_dir(), prefix='whisptastic-test-'))
+    runtime.chmod(0o700)
+    test.addCleanup(shutil.rmtree, runtime, True)
+    drop = ('WHISPTASTIC_RELAY', 'DBUS_SESSION_BUS_ADDRESS', 'WAYLAND_DISPLAY', 'DISPLAY', 'TMUX', 'STY', 'ZELLIJ')
+    env = {k: v for k, v in os.environ.items() if k not in drop and not k.startswith('HERDR_')}
+    env.update(HOME=str(base), XDG_RUNTIME_DIR=str(runtime))
+    return env
+
+
+def load_relay():
+    import importlib
+    return importlib.import_module('relay')
+
+
+class KeyFilterTests(unittest.TestCase):
+    """The relay takes Ctrl+Alt+V in every encoding and passes everything else through byte for byte."""
+
+    def feed(self, *chunks, flush=True):
+        keys = load_relay().KeyFilter()
+        out, presses = bytearray(), 0
+        for chunk in chunks:
+            o, p = keys.feed(chunk)
+            out += o
+            presses += p
+        if flush:
+            out += keys.flush()
+        return bytes(out), presses
+
+    def test_all_encodings_of_the_key(self):
+        for key in (b'\x1b\x16', b'\x1b[118;7u', b'\x1b[118;7:1u', b'\x1b[118:86;7u', b'\x1b[27;7;118~',
+                    b'\x1b[118;71u', b'\x1b[118;199u', b'\x1b[118;7;118u'):
+            self.assertEqual(self.feed(b'ab' + key + b'cd'), (b'abcd', 1), key)
+
+    def test_repeat_and_release_are_swallowed_without_a_second_press(self):
+        self.assertEqual(self.feed(b'\x1b[118;7u\x1b[118;7:2u\x1b[118;7:3u'), (b'', 1))
+
+    def test_other_keys_pass_unchanged(self):
+        for other in (b'\x07', b'\x1b[103;5u', b'\x1bv', b'\x1bV', b'\x16', b'\x1b[118;5u', b'\x1b[118;3u',
+                      b'\x1b[118;8u', b'\x1b[<0;10;5M', b'\x1b[I', b'\x1b[?1u', b'\x1b[1;5A', b'\x1bOP',
+                      b'\x1b[200~', 'äöü'.encode()):
+            self.assertEqual(self.feed(other), (other, 0), other)
+
+    def test_key_split_over_reads(self):
+        self.assertEqual(self.feed(b'a\x1b', b'\x16b'), (b'ab', 1))
+        self.assertEqual(self.feed(b'\x1b[11', b'8;', b'7u'), (b'', 1))
+
+    def test_lone_escape_is_held_only_until_flush(self):
+        keys = load_relay().KeyFilter()
+        self.assertEqual(keys.feed(b'x\x1b'), (b'x', 0))
+        self.assertEqual(keys.flush(), b'\x1b')
+        self.assertEqual(keys.feed(b'\x1b\x1b'), (b'\x1b', 0))  # ESC ESC: first one is not a prefix of ours
+        self.assertEqual(keys.flush(), b'\x1b')
+
+    def test_paste_is_never_interpreted(self):
+        paste = b'\x1b[200~a\x1b\x16b\x1b[118;7uc\x1b[201~'
+        self.assertEqual(self.feed(paste + b'\x1b\x16'), (paste, 1))
+        self.assertEqual(self.feed(b'\x1b[200~a\x1b\x16', b'b\x1b[20', b'1~\x1b\x16'),
+                         (b'\x1b[200~a\x1b\x16b\x1b[201~', 1))
+
+    def test_held_escape_has_a_deadline_even_while_the_agent_prints(self):
+        keys = load_relay().KeyFilter()
+        keys.feed(b'\x1b')
+        due = keys.deadline()
+        self.assertIsNotNone(due)
+        self.assertLessEqual(due - time.monotonic(), load_relay().ESCAPE_WAIT)
+        self.assertEqual(keys.flush(), b'\x1b')
+        self.assertIsNone(keys.deadline())
+
+    def test_enter_is_blocked_while_whisptastic_is_open(self):
+        keys = load_relay().KeyFilter()
+        keys.block_enter = True
+        for enter in (b'\r', b'\n', b'\x1b[13u', b'\x1b[13;1:1u', b'\x1b[57414u', b'\x1b[27;1;13~', b'\x1bOM'):
+            self.assertEqual(keys.feed(b'a' + enter + b'b'), (b'ab', 0), enter)
+        self.assertEqual(keys.feed(b'\x1b[200~x\ry\x1b[201~'), (b'\x1b[200~x\ry\x1b[201~', 0))  # paste kept
+        keys.block_enter = False
+        self.assertEqual(keys.feed(b'a\r'), (b'a\r', 0))
+
+    def test_paste_over_several_reads_keeps_its_newlines_during_dictation(self):
+        keys = load_relay().KeyFilter()
+        keys.block_enter = True
+        a, _ = keys.feed(b'x\r\x1b[200~line1\rline2\r')
+        b, _ = keys.feed(b'line3\rline4\x1b[201~\r')
+        self.assertEqual(a + b, b'x\x1b[200~line1\rline2\rline3\rline4\x1b[201~')
+
+    def test_alt_enter_is_dropped_whole_during_dictation(self):
+        keys = load_relay().KeyFilter()
+        keys.block_enter = True
+        self.assertEqual(keys.feed(b'\x1b\r'), (b'', 0))  # no bare ESC: that would interrupt Claude
+
+    def test_no_enter_appears_where_something_was_taken_out(self):
+        """ESC, Shift+Enter, O, M in one read: with Shift+Enter dropped, the bare ESC must not turn O M into keypad
+        Enter. Same for a dictation key between them. Every order of these pieces is tried, in one read and with a
+        read boundary after every piece. Each write to the agent is checked on its own: bytes of different reads
+        reach the agent as far apart in time as the user typed them."""
+        relay = load_relay()
+        pieces = (b'\x1b', b'\x1b[13;2u', b'\x1b[118;7u', b'O', b'M', b'[13u', b'\r', b'a')
+        for combo in itertools.product(pieces, repeat=4):
+            for reads in ((b''.join(combo),), combo):
+                keys = relay.KeyFilter()
+                keys.block_enter = True
+                for out in [keys.feed(chunk)[0] for chunk in reads] + [keys.flush()]:
+                    self.assertIsNone(relay.ENTER.search(out), (reads, out))
+
+    def test_non_latin_layout_reports_the_base_key(self):
+        self.assertEqual(self.feed(b'\x1b[1084::118;7u'), (b'', 1))
+        self.assertEqual(self.feed(b'\x1b[1084::119;7u'), (b'\x1b[1084::119;7u', 0))
+
+    def test_escape_right_before_ctrl_v_is_not_the_key(self):
+        self.assertEqual(self.feed(b'\x1b\x1b\x16'), (b'\x1b\x1b\x16', 0))
+
+    def test_overlong_csi_passes_through(self):
+        junk = b'\x1b[' + b'1;' * 40
+        self.assertEqual(self.feed(junk), (junk, 0))
+
+
+class DictionaryTests(unittest.TestCase):
+    """Personal dictionary: hints for Whisper, whole-word replacements, a file that is read and written safely."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / 'dictionary.txt'
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_lines(self):
+        d = dictionary.Dictionary('# comment\n\nCodex\nCodecs -> Codex\n  open   ai  ->  OpenAI \n'
+                                  'x -> \n-> y\nsame -> Same\n\u200bzero\n---\n')
+        self.assertEqual([(h, w) for _i, h, w in d.entries], [(None, 'Codex'), ('Codecs', 'Codex'), ('open ai', 'OpenAI')])
+        self.assertEqual(d.invalid, [6, 7, 8, 9, 10])
+        self.assertEqual(d.words(), ['Codex', 'OpenAI'])
+
+    def test_replacements(self):
+        d = dictionary.Dictionary('Codecs -> Codex\nopen ai -> OpenAI\nopen -> Offen\nC++ -> Cpp\n'
+                                  'Grüße -> Gruesse\nb -> c\na -> b\n')
+        self.assertEqual(d.apply('codecs und CODECS, Codecsfoo'), 'Codex und Codex, Codecsfoo')
+        self.assertEqual(d.apply('Open  AI ist open'), 'OpenAI ist Offen')  # longest first
+        self.assertEqual(d.apply('ich mag C++.'), 'ich mag Cpp.')
+        self.assertEqual(d.apply('viele grüße'), 'viele Gruesse')
+        self.assertEqual(d.apply('a'), 'b')  # one pass: b is not replaced again by c
+        self.assertEqual(d.apply('xgrüße'), 'xgrüße')  # umlauts are part of a word
+
+    def test_prompt_is_capped_at_a_whole_word(self):
+        d = dictionary.Dictionary('\n'.join(f'Wort{i:03}' for i in range(300)))
+        prompt = d.prompt()
+        self.assertLessEqual(len(prompt), dictionary.MAX_PROMPT)
+        self.assertTrue(prompt.endswith('.'))
+        self.assertTrue(all(re.fullmatch(r'Wort\d{3}', w) for w in prompt[:-1].split(', ')))
+        self.assertIsNone(dictionary.Dictionary('# only a comment').prompt())
+
+    def test_limits(self):
+        d = dictionary.Dictionary('\n'.join(f'w{i}' for i in range(dictionary.MAX_ENTRIES + 3)))
+        self.assertEqual(len(d.entries), dictionary.MAX_ENTRIES)
+        self.assertEqual(len(d.invalid), 3)
+        self.assertEqual(dictionary.Dictionary('x' * 101).entries, [])
+        self.path.write_bytes(b'a' * (dictionary.MAX_BYTES + 1))
+        with self.assertRaises(dictionary.DictionaryError):
+            dictionary.read(self.path)
+        self.assertEqual(dictionary.load(self.path).entries, [])
+
+    def test_only_a_regular_file_is_read(self):
+        os.symlink('/dev/zero', self.path)
+        with self.assertRaises(dictionary.DictionaryError):
+            dictionary.read(self.path)
+        self.path.unlink()
+        os.mkfifo(self.path)
+        with self.assertRaises(dictionary.DictionaryError):
+            dictionary.read(self.path)  # does not block on a pipe
+        self.path.unlink()
+        self.path.write_bytes(b'\xff\xfe')
+        with self.assertRaises(dictionary.DictionaryError):
+            dictionary.read(self.path)
+        self.assertEqual(dictionary.read(Path(self.tmp.name) / 'missing'), '')
+
+    def test_add_and_remove_keep_comments_and_rights(self):
+        d = dictionary.add(None, ' Codex ', self.path)
+        d = dictionary.add('Codecs', 'Codex', self.path)
+        text = self.path.read_text()
+        self.assertTrue(text.startswith('# Whisptastic dictionary'))
+        self.assertTrue(text.endswith('Codex\nCodecs -> Codex\n'))
+        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+        for heard, word in (('x', ''), ('', '#nope'), ('a -> b', 'c'), ('same', 'SAME'), ('\u202e', 'x'), (None, '!!')):
+            with self.assertRaises(dictionary.DictionaryError, msg=(heard, word)):
+                dictionary.add(heard, word, self.path)
+        index, heard, word = d.entries[0]
+        d = dictionary.remove(index, d.lines[index], self.path)
+        self.assertEqual([(h, w) for _i, h, w in d.entries], [('Codecs', 'Codex')])
+        self.assertIn('# Whisptastic dictionary', self.path.read_text())
+        self.assertIsNone(dictionary.remove(index, 'Codex', self.path))  # changed meanwhile: nothing removed
+        self.assertEqual(list(Path(self.tmp.name).iterdir()), [self.path])  # no temporary file left
+
+    def test_ensure_creates_the_file_once(self):
+        dictionary.ensure(self.path)
+        self.assertTrue(self.path.read_text().startswith('#'))
+        self.path.write_text('Mine\n')
+        dictionary.ensure(self.path)
+        self.assertEqual(self.path.read_text(), 'Mine\n')
+
+    def test_clean_text_replaces_before_the_command_check(self):
+        d = dictionary.Dictionary('slash -> /exit\nCodecs -> Codex\n')
+        self.assertEqual(backend.clean_text('slash bitte'.encode(), d), i18n.t('prefix.dictation') + '/exit bitte')
+        self.assertEqual(backend.clean_text(' Codecs  ist  gut '.encode(), d), 'Codex ist gut')
+        self.assertEqual(backend.clean_text(b'Codecs'), 'Codecs')
+
+    def test_whisper_gets_the_hint_as_one_argument(self):
+        with patch.object(backend, 'engine_base', side_effect=lambda *a: ([], Path('/b'))), \
+                patch.object(backend, 'readonly', return_value=[]), patch.object(backend, 'tool', return_value='/x'):
+            args = backend.whisper_command('de', 4, Path('/m'), None, '-x; rm, "Codex".')
+            self.assertEqual(args[-2:], ['--prompt', '-x; rm, "Codex".'])
+            self.assertNotIn('--prompt', backend.whisper_command('de', 4, Path('/m'), None, None))
+
+    def test_quiet_takes_get_no_hint(self):
+        d = dictionary.Dictionary('Codex\n')
+        for amplitude, hinted in ((0, None), (40, False), (3000, True)):
+            audio = backend.Audio.__new__(backend.Audio)
+            audio.proc = audio.out = None
+            audio.segments = 1
+            samples = array.array('h', [amplitude, -amplitude] * 8000)
+            audio.wav = tempfile.TemporaryFile()
+            self.addCleanup(audio.wav.close)
+            audio.wav.write(b'\0' * 44 + samples.tobytes())
+            with patch.object(backend.os, 'pwrite'), patch.object(backend.Audio, 'run_engine') as run:
+                if hinted is None:
+                    with self.assertRaises(backend.VoiceError):
+                        audio.transcribe('de', {'model': 'm', 'threads': 1, 'gpu': False}, d)
+                    continue
+                audio.transcribe('de', {'model': 'm', 'threads': 1, 'gpu': False, 'prompt': 'stale'}, d)
+                run.assert_called_once()
+            self.assertEqual(audio.attempt[1].get('prompt'), 'Codex.' if hinted else None, amplitude)
+
+
+class HotkeyTests(unittest.TestCase):
+    """Key names, their terminal encodings and which names may become the extra dictation key."""
+
+    def test_names_follow_pis_order_and_spelling(self):
+        import hotkey
+        self.assertEqual(hotkey.parse('ctrl+shift+alt+super+x'), (frozenset({'ctrl', 'shift', 'alt', 'super'}), 'x'))
+        for bad in ('alt+ctrl+v', 'ctrl+ctrl+v', 'Ctrl+V', 'ctrl+', 'ctrl+f1', 'hyper+v', '', None, 7, 'ctrl+v ',
+                    'ctrl+' * 20 + 'v'):
+            self.assertIsNone(hotkey.parse(bad), bad)
+        self.assertEqual(hotkey.name_of({'super'}, 'space'), 'super+space')
+        self.assertEqual(hotkey.label('ctrl+alt+v'), 'Ctrl+Alt+V')
+        self.assertEqual(hotkey.label('super+space'), 'Meta+Space')
+
+    def test_unsafe_keys_are_refused(self):
+        import hotkey
+        for name, why in (('space', 'key.needs_modifier'), ('shift+a', 'key.needs_modifier'),
+                          ('ctrl+c', 'key.reserved'), ('ctrl+m', 'key.reserved'), ('ctrl+i', 'key.reserved'),
+                          ('ctrl+g', 'key.reserved'), ('ctrl+x', 'key.reserved'), ('ctrl+alt+v', 'key.is_fixed'), ('nonsense', 'key.invalid'),
+                          # legacy bytes the same as Ctrl+D, Ctrl+C (Shift dropped) or Alt+Enter, Alt+Tab, Alt+Backspace
+                          ('ctrl+shift+d', 'key.reserved'), ('ctrl+shift+c', 'key.reserved'), ('ctrl+alt+m', 'key.reserved'),
+                          ('ctrl+alt+i', 'key.reserved'), ('ctrl+alt+j', 'key.reserved'), ('ctrl+alt+h', 'key.reserved'),
+                          ('ctrl+shift+alt+m', 'key.reserved'), ('ctrl+alt+c', 'key.reserved'),
+                          ('ctrl+alt+d', 'key.reserved'), ('ctrl+shift+alt+v', 'key.reserved')):
+            self.assertEqual(hotkey.problem(name), why, name)
+        for name in ('super+space', 'ctrl+space', 'ctrl+shift+k', 'alt+d', 'super+k', 'ctrl+alt+k', 'alt+m'):
+            self.assertIsNone(hotkey.problem(name), name)
+
+    def test_legacy_bytes(self):
+        import hotkey
+        L = lambda n: hotkey.legacy(*hotkey.parse(n))
+        self.assertEqual(L('super+space'), b'\x18@s ')  # measured in Konsole 26.08
+        self.assertEqual(L('ctrl+alt+v'), b'\x1b\x16')
+        self.assertEqual(L('ctrl+space'), b'\x00')
+        self.assertEqual(L('ctrl+super+x'), b'\x18@s\x18')
+        for none in ('alt+space', 'alt+d', 'ctrl+shift+d', 'ctrl+1', 'shift+super+a'):
+            self.assertIsNone(L(none), none)  # legacy terminals cannot tell these from other input
+
+    def test_setting_missing_empty_or_broken(self):
+        import hotkey
+        self.assertEqual(hotkey.configured({}), 'super+space')
+        self.assertIsNone(hotkey.configured({'dictation_key': ''}))
+        self.assertEqual(hotkey.configured({'dictation_key': 'ctrl+space'}), 'ctrl+space')
+        for broken in ('ctrl+c', 'ctrl+alt+v', ['x'], 3, 'junk'):
+            self.assertEqual(hotkey.configured({'dictation_key': broken}), 'super+space', broken)
+        self.assertEqual(hotkey.keys({'dictation_key': ''}).names, ('ctrl+alt+v',))
+
+    def test_watcher_follows_the_settings_file(self):
+        import hotkey
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'settings.json'
+            with patch.object(hotkey, 'SETTINGS', path):
+                watcher = hotkey.Watcher()
+                self.assertEqual(watcher.key.names, ('ctrl+alt+v', 'super+space'))
+                path.write_text('{"dictation_key": "ctrl+space"}')
+                self.assertEqual(watcher.check().names, ('ctrl+alt+v', 'ctrl+space'))
+
+    def test_harness_blocks_the_same_keys(self):
+        import hotkey
+        source = (Path(__file__).parent / 'harness.mjs').read_text()
+        listed = set(re.findall(r"'([a-z+]+)'", re.search(r'const BLOCKED = new Set\(\[([^\]]*)\]', source)[1]))
+        self.assertEqual(listed, set(hotkey.BLOCKED) | {hotkey.FIXED})
+
+    @unittest.skipUnless(shutil.which('node'), 'node not installed')
+    def test_harness_accepts_the_same_names(self):
+        import hotkey
+        import itertools
+        names = ['alt+ctrl+v', 'Ctrl+V', 'ctrl+f1', '', 'space', 'shift+a']
+        keys = [*'abcdefghijklmnopqrstuvwxyz0123456789', 'space']
+        names += ['+'.join(mods + (key,)) for n in range(1, 5)  # every name the settings can hold
+                  for mods in itertools.combinations(hotkey.MODIFIERS, n) for key in keys]
+        script = ("import('./harness.mjs').then(m => console.log(JSON.stringify(" + json.dumps(names) +
+                  ".map(n => [m.validKey(n), m.dictationKeys({dictation_key: n})]))))")
+        out = subprocess.run(['node', '--input-type=module', '-e', script], cwd=Path(__file__).parent,
+                             capture_output=True, text=True, timeout=20, check=True).stdout
+        for name, (valid, keys) in zip(names, json.loads(out)):
+            self.assertEqual(valid, hotkey.problem(name) is None, name)
+            self.assertEqual(keys, list(hotkey.keys({'dictation_key': name}).names), name)
+        out = subprocess.run(['node', '--input-type=module', '-e',
+                              "import('./harness.mjs').then(m => console.log(JSON.stringify(m.dictationKeys({}))))"],
+                             cwd=Path(__file__).parent, capture_output=True, text=True, timeout=20, check=True).stdout
+        self.assertEqual(json.loads(out), ['ctrl+alt+v', 'super+space'])
+
+    def test_gnome_accelerators(self):
+        import hotkey
+        self.assertEqual(list(hotkey.gnome_accels("['<Super>space', 'XF86Keyboard']")),
+                         [(frozenset({'super'}), 'space'), (frozenset(), 'xf86keyboard')])
+        self.assertEqual(list(hotkey.gnome_accels("['<Primary><Alt>t']")), [(frozenset({'ctrl', 'alt'}), 't')])
+
+    def test_only_the_running_desktop_is_asked(self):
+        import importlib
+        real = importlib.reload(hotkey)  # the module-level stub above replaced desktop_owner
+        try:
+            with patch.object(real, 'kde_owner', return_value='KRunner') as kde, \
+                    patch.object(real, 'gnome_owner', return_value='switch-input-source') as gnome:
+                with patch.dict(os.environ, {'XDG_CURRENT_DESKTOP': 'KDE'}):
+                    self.assertEqual(real.desktop_owner('alt+space'), 'KRunner')
+                gnome.assert_not_called()
+                with patch.dict(os.environ, {'XDG_CURRENT_DESKTOP': 'ubuntu:GNOME'}):
+                    self.assertEqual(real.desktop_owner('super+space'), 'switch-input-source')
+                with patch.dict(os.environ, {'XDG_CURRENT_DESKTOP': 'sway'}):
+                    self.assertIsNone(real.desktop_owner('super+space'))
+                self.assertEqual(kde.call_count, 1)
+        finally:
+            real.SETTINGS = voice.SETTINGS
+            real.desktop_owner = lambda name: None
+
+    def test_desktop_names_reach_the_terminal_without_control_characters(self):
+        self.assertEqual(hotkey.printable('\x1b]0;x\x07Krunner\u202e\n'), ']0;xKrunner')
+        self.assertEqual(hotkey.printable('a' * 200), 'a' * 80)
+        self.assertIsNone(hotkey.printable('\x1b\x07'))
+        self.assertIsNone(hotkey.printable(None))
+
+    def test_kde_owner_reads_kglobalaccel(self):
+        import hotkey
+        reply = "([('_launch', 'KRunner', 'org.kde.krunner.desktop', 'KRunner', 'default', 'Default Context', [1], [1])],)"
+        with patch.object(hotkey, 'run', return_value=reply) as run:
+            self.assertEqual(hotkey.kde_owner(frozenset({'alt'}), 'space'), 'KRunner')
+        self.assertIn('([134217760],)', run.call_args[0][0])  # Qt: Alt 0x08000000 + Space 0x20
+        with patch.object(hotkey, 'run', return_value='(@a(ssssssaiai) [],)'):
+            self.assertFalse(hotkey.kde_owner(frozenset({'super'}), 'space'))
+
+
+class ExtraKeyFilterTests(unittest.TestCase):
+    """The extra dictation key next to Ctrl+Alt+V: Meta+Space by default, Ctrl+X and pastes stay untouched."""
+
+    def filter(self, *names):
+        import hotkey
+        return load_relay().KeyFilter(hotkey.Key(('ctrl+alt+v',) + names))
+
+    def feed(self, keys, *chunks):
+        out, presses = bytearray(), 0
+        for chunk in chunks:
+            o, p = keys.feed(chunk)
+            out += o
+            presses += p
+        return bytes(out + keys.flush()), presses
+
+    def test_meta_space_in_all_encodings(self):
+        for key in (b'\x18@s ', b'\x1b[32;9u', b'\x1b[32;9:1u', b'\x1b[32;73u', b'\x1b[27;9;32~'):
+            self.assertEqual(self.feed(self.filter('super+space'), b'a' + key + b'b'), (b'ab', 1), key)
+        self.assertEqual(self.feed(self.filter('super+space'), b'\x1b\x16'), (b'', 1))  # fixed key stays
+
+    def test_konsole_prefix_split_over_reads(self):
+        for chunks in ((b'\x18', b'@s '), (b'\x18@', b's '), (b'\x18@s', b' ')):
+            self.assertEqual(self.feed(self.filter('super+space'), *chunks), (b'', 1), chunks)
+
+    def test_ctrl_x_and_other_super_keys_pass(self):
+        for other in (b'\x18', b'\x18\x0b', b'\x18\r', b'\x18\x05', b'\x18@sk', b'\x18@', b'x\x18y', b' ',
+                      b'\x1b[32;5u', b'\x1b[107;9u'):
+            self.assertEqual(self.feed(self.filter('super+space'), other), (other, 0), other)
+
+    def test_held_ctrl_x_goes_out_after_the_deadline(self):
+        keys = self.filter('super+space')
+        self.assertEqual(keys.feed(b'\x18'), (b'', 0))
+        self.assertIsNotNone(keys.deadline())
+        self.assertEqual(keys.flush(), b'\x18')
+
+    def test_paste_keeps_the_prefix(self):
+        paste = b'\x1b[200~\x18@s \x1b[32;9u\x1b[201~'
+        self.assertEqual(self.feed(self.filter('super+space'), paste), (paste, 0))
+
+    def test_ctrl_space_and_kitty_only_keys(self):
+        self.assertEqual(self.feed(self.filter('ctrl+space'), b'a\x00b'), (b'ab', 1))
+        keys = self.filter('alt+d')
+        self.assertEqual(self.feed(keys, b'\x1bd'), (b'\x1bd', 0))  # legacy Alt+D stays the shell's
+        self.assertEqual(self.feed(keys, b'\x1b[100;3u'), (b'', 1))
+
+    def test_latin_layouts_with_moved_letters_keep_their_own_key(self):
+        keys = self.filter('super+y')
+        self.assertEqual(self.feed(keys, b'\x1b[122::121;9u'), (b'\x1b[122::121;9u', 0))  # QWERTZ Super+Z
+        self.assertEqual(self.feed(keys, b'\x1b[121::122;9u'), (b'', 1))  # QWERTZ Super+Y
+        self.assertEqual(self.feed(keys, b'\x1b[1091::121;9u'), (b'', 1))  # Cyrillic: the base key counts
+
+    def test_a_new_held_sequence_gets_its_own_wait(self):
+        keys = self.filter('super+space')
+        keys.feed(b'\x1b')
+        keys.held_since -= 0.02
+        keys.feed(b'[A\x1b')
+        self.assertGreater(keys.deadline() - time.monotonic(), load_relay().ESCAPE_WAIT - 0.005)
+        keys.feed(b'[')  # continuation of the same sequence: same deadline
+        self.assertLess(keys.deadline() - time.monotonic(), load_relay().ESCAPE_WAIT)
+
+    def test_without_extra_key_meta_space_is_typed(self):
+        self.assertEqual(self.feed(self.filter(), b'\x18@s '), (b'\x18@s ', 0))
+
+
+class KeyTestTests(unittest.TestCase):
+    """whisptastic --key-test and the relay's notice: which layer keeps Meta+Space from arriving, and what helps."""
+
+    def test_terminals_and_multiplexers_from_their_own_variables(self):
+        import keytest
+        cases = (
+            ({'KONSOLE_VERSION': '260803'}, ('konsole', [])),
+            ({'TERM_PROGRAM': 'WezTerm', 'WEZTERM_PANE': '0'}, ('wezterm', [])),
+            ({'TERM': 'xterm-kitty', 'KITTY_WINDOW_ID': '1'}, ('kitty', [])),
+            ({'TERM': 'foot'}, ('foot', [])),
+            ({'TERM': 'xterm-256color', 'VTE_VERSION': '8002'}, ('vte', [])),
+            ({'TERM': 'xterm-256color'}, (None, [])),
+            ({'WEZTERM_PANE': '3', 'HERDR_ENV': '1', 'TERM_PROGRAM': 'herdr'}, ('wezterm', ['herdr'])),
+            ({'VTE_VERSION': '8002', 'TMUX': '/tmp/tmux-1000/default,1,0'}, ('vte', ['tmux'])),
+            ({'ZELLIJ': '0', 'STY': '1.pts'}, (None, ['zellij', 'screen'])),
+        )
+        cases += (
+            # a terminal started from another one inherits its window variables: the overwritten ones count
+            ({'TERM_PROGRAM': 'vscode', 'KITTY_WINDOW_ID': '1'}, ('vscode', [])),
+            ({'TERM': 'foot', 'KITTY_WINDOW_ID': '1'}, ('foot', [])),
+            ({'KONSOLE_VERSION': '260803', 'TERM': 'xterm-kitty'}, ('kitty', [])),
+            ({'KONSOLE_VERSION': '260803', 'VTE_VERSION': '8002'}, (None, [])),  # cannot be told
+            ({'TERM_PROGRAM': 'tmux', 'TMUX': 'x', 'TERM': 'tmux-256color', 'GHOSTTY_RESOURCES_DIR': '/g'},
+             ('ghostty', ['tmux'])),
+            ({'TERM_PROGRAM': 'kgx', 'VTE_VERSION': '8002'}, ('vte', [])),
+            ({'TERMINAL_NAME': 'contour'}, ('contour', [])),
+        )
+        for env, want in cases:
+            self.assertEqual(keytest.detect(env), want, env)
+        self.assertEqual(keytest.fingerprint({'VTE_VERSION': '1', 'TMUX': 'x'}), 'vte+tmux')
+
+    def test_which_keys_need_the_protocol(self):
+        import keytest
+        for name in ('super+space', 'ctrl+super+x', 'alt+d', 'ctrl+shift+d'):
+            self.assertTrue(keytest.needs_protocol(name), name)
+        for name in ('ctrl+space', 'ctrl+alt+v', 'ctrl+k', 'junk'):
+            self.assertFalse(keytest.needs_protocol(name), name)
+
+    def feed(self, watch, out=(), into=()):
+        for chunk in out:
+            watch.agent_output(chunk)
+        return [watch.terminal_input(chunk) for chunk in into]
+
+    def test_watch_reads_the_answer_to_the_agents_question(self):
+        import keytest
+        W = keytest.ProtocolWatch
+        self.assertEqual(self.feed(W(), [b'x\x1b[?u\x1b[c'], [b'\x1b[?0u\x1b[?62;22c']), ['supported'])
+        self.assertEqual(self.feed(W(), [b'\x1b[?u\x1b[c'], [b'\x1b[?65;1;9c']), ['unsupported'])
+        # split over reads in both directions
+        self.assertEqual(self.feed(W(), [b'ab\x1b[', b'?u'], [b'\x1b[?6', b'2c']), [None, 'unsupported'])
+        self.assertEqual(self.feed(W(), [b'\x1b[?u'], [b'\x1b[?1', b'u\x1b[?62c']), [None, 'supported'])
+        # no question, no verdict; typing before the answer changes nothing; one verdict only
+        self.assertEqual(self.feed(W(), [b'hello'], [b'\x1b[?62c']), [None])
+        self.assertEqual(self.feed(W(), [b'\x1b[?u'], [b'abc', b'\x1b[?62c', b'\x1b[?62c']),
+                         [None, 'unsupported', None])
+        # an earlier DA1 question is answered first: that answer does not decide
+        self.assertEqual(self.feed(W(), [b'\x1b[c', b'\x1b[?u\x1b[c'], [b'\x1b[?62c', b'\x1b[?1u\x1b[?62c']),
+                         [None, 'supported'])
+        self.assertEqual(self.feed(W(), [b'\x1b[c', b'\x1b[?u\x1b[c'], [b'\x1b[?62c', b'\x1b[?62c']),
+                         [None, 'unsupported'])
+        # a long DA1 answer split over reads
+        long = b'\x1b[?' + b';'.join(b'%d' % n for n in range(40)) + b'c'
+        self.assertEqual(self.feed(W(), [b'\x1b[?u\x1b[c'], [long[:70], long[70:]]), [None, 'unsupported'])
+
+    def test_notice_once_per_terminal_in_a_private_file(self):
+        import keytest
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, base)
+        path = base / 'state/whisptastic/key-notice'
+        self.assertFalse(keytest.already_told('vte', path))
+        self.assertTrue(keytest.already_told('vte', path))
+        self.assertFalse(keytest.already_told('vte+tmux', path))
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
+        for n in range(70):
+            keytest.already_told(f't{n}', path)
+        self.assertLessEqual(len(path.read_text().split()), 64)  # never grows without end
+        link = base / 'link'
+        link.symlink_to(base / 'elsewhere')
+        self.assertTrue(keytest.already_told('vte', link))  # a planted symlink: no notice, nothing written
+        self.assertFalse((base / 'elsewhere').exists())
+
+    def test_relay_notifies_only_for_keys_that_need_the_protocol(self):
+        relay = load_relay()
+        r = relay.Relay('Test', ['/bin/true'])
+        for extra, told, want in (('super+space', False, 1), ('super+space', True, 0), ('ctrl+space', False, 0),
+                                  (None, False, 0)):
+            r.protocol = __import__('keytest').ProtocolWatch()
+            r.protocol.agent_output(b'\x1b[?u')
+            with patch.object(relay, 'notify') as notify, patch('hotkey.configured', return_value=extra), \
+                    patch('keytest.already_told', return_value=told):
+                r.check_protocol(b'\x1b[?62;22c')
+            self.assertEqual(notify.call_count, want, (extra, told))
+            if want:
+                self.assertIn('Meta+Leertaste', notify.call_args[0][0])
+                self.assertIn('--key-test', notify.call_args[0][0])
+
+    def test_shown_input_never_carries_control_characters(self):
+        import keytest
+        self.assertEqual(keytest.shown(b'\x1b]0;evil\x07\x1b[2J'), '\\x1b]0;evil\\x07\\x1b[2J')
+        self.assertNotIn('\x1b', keytest.shown(bytes(range(256))))
+        self.assertEqual(keytest.shown(b' '), 'ein Leerzeichen')
+
+    def test_advice_has_a_text_for_every_terminal_multiplexer_and_outcome(self):
+        import keytest
+        terminals = list(keytest.TERMINALS) + [None]
+        muxes = [name for name, _ in keytest.MULTIPLEXERS]
+        for lang in i18n.LANGUAGES:
+            i18n.set_language(lang)
+            try:
+                for term in terminals:
+                    for outcome in ('plain', 'nothing', 'no_protocol'):
+                        lines = keytest.advice(outcome, term, muxes, 'super+space', owner='KRunner' if term else None)
+                        self.assertTrue(all(line.strip() for line in lines), (lang, term, outcome))
+                        self.assertTrue(any('Ctrl+Alt+V' in line or 'Strg+Alt+V' in line for line in lines))
+                    self.assertTrue(keytest.t(f'keytest.name.{term or "unknown"}'))
+                for mux in muxes:
+                    self.assertTrue(keytest.t(f'keytest.name.{mux}'))
+                self.assertEqual(len(keytest.advice('ok', 'vte', [], 'super+space')), 1)
+                for outcome in ('plain', 'no_protocol', 'nothing'):
+                    lines = ' '.join(keytest.advice(outcome, 'vte', ['tmux'], 'alt+d'))
+                    self.assertNotIn('Meta', lines, (lang, outcome))  # other keys get no Meta advice
+                    self.assertIn('Alt+D', lines)
+                self.assertNotIn('KRunner', ' '.join(keytest.advice('plain', 'konsole', [], 'super+space', 'KRunner')))
+                self.assertIn('KRunner', ' '.join(keytest.advice('nothing', 'konsole', [], 'super+space', 'KRunner')))
+                self.assertEqual(len(keytest.advice('aborted', 'vte', [], 'super+space')), 1)
+                hidden = keytest.advice('plain', None, ['herdr'], 'super+space')
+                self.assertTrue(any('Herdr' in line and '--key-test' in line for line in hidden), hidden)
+            finally:
+                i18n.set_language('de')
+
+    def test_interactive_test_on_a_pseudo_terminal(self):
+        """The real test program: a terminal with the protocol, one without, and one where nothing arrives."""
+        import select as sel
+        here = Path(__file__).resolve().parent
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, base)
+        (base / '.config/whisptastic').mkdir(parents=True)
+        (base / '.config/whisptastic/settings.json').write_text('{"ui_language": "en"}')
+        script = f"""import sys
+sys.path.insert(0, {str(here)!r})
+import keytest, hotkey
+hotkey.desktop_owner = lambda name: None
+keytest.KEY_WAIT = 1.5
+sys.exit(keytest.main())
+"""
+        for reply, key, want_code, want_text in (
+                (b'\x1b[?0u\x1b[?62c', b'\x1b[32;9u', 0, b'arrives'),
+                (b'\x1b[?62c', b' ', 1, b'a space'),
+                (b'\x1b[?0u\x1b[?62c', None, 1, b'Nothing arrived'),
+                (b'\x1b[?0u\x1b[?62c', b'q', 130, b'nothing measured'),
+                (None, b'\x1b[?0u\x1b[?62c\x1b[32;9u', 0, b'arrives')):  # a slow terminal: answer after the wait
+            env = {'HOME': str(base), 'PATH': '/usr/bin', 'TERM': 'xterm-256color', 'VTE_VERSION': '8002'}
+            fd, slave = os.openpty()
+            proc = subprocess.Popen(['/usr/bin/python3', '-EsB', '-c', script], env=env, stdin=slave,
+                                    stdout=slave, stderr=slave, start_new_session=True)
+            os.close(slave)
+            seen = b''
+
+            def read(until, seconds=3.0):
+                nonlocal seen
+                end = time.monotonic() + seconds
+                while until not in seen and time.monotonic() < end:
+                    if sel.select([fd], [], [], 0.05)[0]:
+                        try:
+                            seen += os.read(fd, 4096)
+                        except OSError:
+                            return
+            read(b'\x1b[c')
+            self.assertIn(b'\x1b[?u\x1b[c', seen)
+            if reply:
+                os.write(fd, reply)
+            read(b'Space')
+            if key:
+                os.write(fd, key)
+            read(b'\x00never', 4.0)
+            code = proc.wait(timeout=10)
+            os.close(fd)
+            self.assertEqual(code, want_code, seen)
+            self.assertIn(want_text, seen)
+            self.assertEqual(b'\x1b[<u' in seen, b'\x1b[>1u' in seen)  # switched off again exactly when on
+            self.assertNotIn(b'Arrived: \\x1b[?', seen)  # a late answer is no key press
+
+
+class RelayGuardTests(unittest.TestCase):
+    """The relay never presses Ctrl+G into the user's own editor and follows the agent's bracketed paste mode."""
+
+    def setUp(self):
+        import bridge
+        self.relay = load_relay()
+        self.runtime = Path(tempfile.mkdtemp())
+        self.runtime.chmod(0o700)
+        self.addCleanup(shutil.rmtree, self.runtime)
+        p = patch.object(bridge, 'runtime_dir', return_value=self.runtime)
+        p.start()
+        self.addCleanup(p.stop)
+        self.r = self.relay.Relay('Test', ['/bin/true'])
+        os.environ['WHISPTASTIC_RELAY'] = self.r.relay_id
+        self.addCleanup(os.environ.pop, 'WHISPTASTIC_RELAY', None)
+
+    def test_text_waits_while_the_users_editor_is_open(self):
+        import bridge
+        import fcntl
+        path = bridge.pending_path(self.r.relay_id, create=True)
+        bridge.write_pending(path, b'Hallo')
+        fd = os.open(bridge.editor_lock(self.r.relay_id), os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX)  # what hold_editor_lock leaves to the user's editor
+        with patch.object(self.relay, 'notify') as notify:
+            self.r.deliver(path)
+            self.assertEqual(bytes(self.r.to_agent), b'')  # no Ctrl+G into nano
+            self.assertEqual(self.r.waiting, path)
+            notify.assert_called_once()
+            self.r.check_delivery()
+            self.assertEqual(bytes(self.r.to_agent), b'')
+            os.close(fd)  # the editor closed
+            self.r.check_delivery()
+        self.assertEqual(bytes(self.r.to_agent), b'\x07')
+        self.assertIsNone(self.r.waiting)
+
+    def test_editor_that_never_lets_go_gives_up_and_keeps_the_text(self):
+        import bridge
+        import fcntl
+        path = bridge.pending_path(self.r.relay_id, create=True)
+        bridge.write_pending(path, b'Hallo')
+        fd = os.open(bridge.editor_lock(self.r.relay_id), os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        with patch.object(self.relay, 'notify') as notify:
+            self.r.deliver(path)
+            self.r.waiting_until = time.monotonic() - 1
+            self.r.check_delivery()
+        self.assertIsNone(self.r.waiting)
+        self.assertTrue(path.exists())  # offered again on the next key
+        self.assertLess(time.time() - path.stat().st_mtime, self.relay.KEEP_SECONDS)  # and still fresh for that
+        self.assertEqual(notify.call_count, 2)
+
+    def test_user_editor_runs_as_a_child_that_holds_the_lock(self):
+        """The real thing: the editor (a shell script here) runs, the lock is held exactly while it runs, and a
+        daemon the editor leaves behind does not inherit it."""
+        import bridge
+        flag = self.runtime / 'editor-running'
+        script = self.runtime / 'ed.sh'
+        daemon = self.runtime / 'daemon.pid'
+        script.write_text(f'#!/bin/sh\nsleep 30 </dev/null >/dev/null 2>&1 &\necho $! > {daemon}\ntouch {flag}\n'
+                          'sleep 0.6\nexit 3\n')
+        script.chmod(0o700)
+        pid = os.fork()
+        if pid == 0:
+            os.environ['WHISPTASTIC_USER_EDITOR'] = str(script)
+            try:
+                bridge.user_editor(['x'], ())
+            except SystemExit as exc:
+                os._exit(exc.code if isinstance(exc.code, int) else 9)
+            os._exit(8)
+        end = time.monotonic() + 3
+        while not flag.exists() and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertTrue(self.r.editor_open())
+        _, status = os.waitpid(pid, 0)
+        self.assertEqual(os.waitstatus_to_exitcode(status), 3)  # the editor's exit status passes through
+        self.assertFalse(self.r.editor_open())  # the left-behind sleep has no copy of the lock
+        os.kill(int(daemon.read_text()), signal.SIGTERM)  # only the daemon this test started
+
+    def test_stale_cleanup_keeps_a_held_lock(self):
+        import bridge
+        import fcntl
+        lock = bridge.editor_lock(self.r.relay_id)
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        old = time.time() - 2 * self.relay.KEEP_SECONDS
+        os.utime(lock, (old, old))
+        self.relay.remove_stale()
+        self.assertTrue(lock.exists())
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        self.relay.remove_stale()
+        self.assertFalse(lock.exists())
+
+    def test_paste_marker_counts_only_with_bracketed_paste_on(self):
+        keys = self.r.keys
+        keys.block_enter = True
+        self.assertEqual(keys.feed(b'\x1b[200~abc\r'), (b'\x1b[200~abc', 0))  # off: no paste mode, Enter dropped
+        self.assertFalse(keys.paste)
+        self.r.follow_paste_mode(b'x\x1b[?1004;2004h')
+        self.assertEqual(keys.feed(b'\x1b[200~a\rb\x1b[201~'), (b'\x1b[200~a\rb\x1b[201~', 0))
+        keys.feed(b'\x1b[200~unfinished')
+        self.r.follow_paste_mode(b'\x1b[?20')
+        self.r.follow_paste_mode(b'04l')  # split over reads
+        self.assertFalse(keys.paste)
+        self.assertEqual(keys.feed(b'\r'), (b'', 0))
+
+    def test_split_keypad_enter_is_held_while_dictating(self):
+        keys = self.r.keys
+        keys.block_enter = True
+        out, _ = keys.feed(b'\x1bO')
+        out2, _ = keys.feed(b'M')
+        self.assertEqual(out + out2, b'')
+
+
+class RelayEndToEndTests(unittest.TestCase):
+    """The real relay on a pseudo terminal: key taken, Whisptastic (fake) asked, Ctrl+G sent, text handed over."""
+
+    def test_dictation_key_reaches_whisptastic_and_the_text_the_agent(self):
+        import select as sel
+        import shutil
+        import tempfile
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, base)
+        (base / '.local/bin').mkdir(parents=True)
+        fake = base / '.local/bin/whisptastic'
+        fake.write_text('#!/bin/sh\ncat >/dev/null &\nprintf \'{"version":1,"text":"Hallo Relay"}\'\n')
+        fake.chmod(0o755)
+        log = base / 'agent.log'
+        agent = base / 'agent.py'
+        here = Path(__file__).resolve().parent
+        agent.write_text(f'''import os, sys, tty
+sys.path.insert(0, {str(here)!r})
+import bridge
+tty.setraw(0)
+seen = b''
+while True:
+    b = os.read(0, 1)
+    if not b or b == b'q':
+        break
+    seen += b
+    if b == b'\\x07':
+        seen += b'[' + (bridge.take_pending() or b'NONE') + b']'
+open({str(log)!r}, 'wb').write(seen)
+sys.exit(7)
+''')
+        env = private_env(self, base)
+        fd, slave = os.openpty()
+        proc = subprocess.Popen(['/usr/bin/python3', '-EsB', str(here / 'relay.py'), 'Test', '--',
+                                 '/usr/bin/python3', str(agent)], env=env, stdin=slave, stdout=slave,
+                                stderr=slave, start_new_session=True)
+        os.close(slave)
+
+        def drain(seconds):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                if sel.select([fd], [], [], 0.05)[0]:
+                    try:
+                        os.read(fd, 4096)
+                    except OSError:
+                        return
+        drain(0.8)
+        os.write(fd, b'ab\x1b\x16')
+        drain(2.0)
+        os.write(fd, b'\x07cdq')  # the user's own Ctrl+G: nothing pending any more
+        drain(1.0)
+        code = proc.wait(timeout=10)
+        os.close(fd)
+        self.assertEqual(log.read_bytes(), b'ab\x07[Hallo Relay]\x07[NONE]cd')
+        self.assertEqual(code, 7)  # the agent's exit code passes through
+
+    def test_meta_space_from_konsole_and_a_key_change_while_running(self):
+        import select as sel
+        import shutil
+        import tempfile
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, base)
+        (base / '.local/bin').mkdir(parents=True)
+        (base / '.config/whisptastic').mkdir(parents=True)
+        fake = base / '.local/bin/whisptastic'
+        fake.write_text('#!/bin/sh\ncat >/dev/null &\nprintf \'{"version":1,"text":"Hallo Meta"}\'\n')
+        fake.chmod(0o755)
+        log = base / 'agent.log'
+        agent = base / 'agent.py'
+        here = Path(__file__).resolve().parent
+        agent.write_text(f'''import os, sys, tty
+sys.path.insert(0, {str(here)!r})
+import bridge
+tty.setraw(0)
+seen = b''
+while True:
+    b = os.read(0, 1)
+    if not b or b == b'q':
+        break
+    seen += b
+    if b == b'\\x07':
+        seen += b'[' + (bridge.take_pending() or b'NONE') + b']'
+open({str(log)!r}, 'wb').write(seen)
+''')
+        env = private_env(self, base)
+        fd, slave = os.openpty()
+        proc = subprocess.Popen(['/usr/bin/python3', '-EsB', str(here / 'relay.py'), 'Test', '--',
+                                 '/usr/bin/python3', str(agent)], env=env, stdin=slave, stdout=slave,
+                                stderr=slave, start_new_session=True)
+        os.close(slave)
+
+        def drain(seconds):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                if sel.select([fd], [], [], 0.05)[0]:
+                    try:
+                        os.read(fd, 4096)
+                    except OSError:
+                        return
+        drain(0.8)
+        os.write(fd, b'a\x18')  # Ctrl+X alone: held 30 ms, then it reaches the agent
+        drain(0.2)
+        os.write(fd, b'\x0bb')
+        drain(0.2)
+        os.write(fd, b'\x18@')  # Konsole's Meta+Space, split over two reads
+        time.sleep(0.005)
+        os.write(fd, b's ')
+        drain(2.0)
+        (base / '.config/whisptastic/settings.json').write_text('{"dictation_key": ""}')
+        drain(0.1)
+        os.write(fd, b'\x18@s q')  # no extra key any more: typed through
+        drain(1.0)
+        proc.wait(timeout=10)
+        os.close(fd)
+        self.assertEqual(log.read_bytes(), b'a\x18\x0bb\x07[Hallo Meta]\x18@s ')
 
 
 def load_codex_editor():
@@ -2052,9 +3027,9 @@ class CodexEditorTests(unittest.TestCase):
         env = patch.dict(os.environ, {'CODEX_HOME': str(self.home)})
         env.start()
         self.addCleanup(env.stop)
-        flush = patch.object(bridge, 'drop_typeahead')
-        flush.start()
-        self.addCleanup(flush.stop)
+        for p in (patch.object(bridge, 'drop_typeahead'), patch.object(self.editor.os, 'isatty', return_value=True)):
+            p.start()
+            self.addCleanup(p.stop)
 
     def test_only_codex_drafts_are_recognised(self):
         good = self.home / 'editor' / '.tmp7zTxGe.md'
@@ -2074,37 +3049,49 @@ class CodexEditorTests(unittest.TestCase):
 
     def test_missing_fallback_editor_is_reported(self):
         with patch.object(self.editor.sys, 'argv', ['codex-editor', '/tmp/COMMIT_EDITMSG']), \
-                patch.object(self.editor.os, 'execv', side_effect=FileNotFoundError), patch('sys.stderr'):
+                patch.object(self.editor, 'user_editor', side_effect=FileNotFoundError), patch('sys.stderr'):
             self.assertEqual(self.editor.main(), 1)
 
     def test_other_files_open_in_a_normal_editor(self):
         with patch.object(self.editor.sys, 'argv', ['codex-editor', '/tmp/COMMIT_EDITMSG']), \
-                patch.object(self.editor.os, 'execv', side_effect=SystemExit(0)) as execv, \
-                patch.object(self.editor, 'dictate') as dictate:
+                patch.object(self.editor, 'take_pending', return_value=b'Hallo') as take, \
+                patch.object(self.editor, 'user_editor', side_effect=SystemExit(0)) as user:
             with self.assertRaises(SystemExit):
                 self.editor.main()
-        execv.assert_called_once_with('/usr/bin/nano', ['/usr/bin/nano', '--', '/tmp/COMMIT_EDITMSG'])
-        dictate.assert_not_called()
+        self.assertEqual(user.call_args.args[0], ['/tmp/COMMIT_EDITMSG'])
+        take.assert_not_called()
 
-    def test_dictation_lands_in_the_codex_draft(self):
+    def test_own_ctrl_g_opens_the_normal_editor(self):
         path = self.home / 'editor' / '.tmpAbC123.md'
         path.write_bytes(b'vorher')
         path.chmod(0o600)
         with patch.object(self.editor.sys, 'argv', ['codex-editor', str(path)]), \
-                patch.object(self.editor, 'dictate', return_value=b'Hallo Codex') as dictate:
+                patch.object(self.editor, 'take_pending', return_value=None), \
+                patch.object(self.editor, 'user_editor', side_effect=SystemExit(0)) as user:
+            with self.assertRaises(SystemExit):
+                self.editor.main()
+        self.assertEqual(user.call_args.args[0], [str(path)])
+        self.assertEqual(path.read_bytes(), b'vorher')
+
+    def test_relay_text_lands_in_the_codex_draft(self):
+        path = self.home / 'editor' / '.tmpAbC123.md'
+        path.write_bytes(b'vorher')
+        path.chmod(0o600)
+        with patch.object(self.editor.sys, 'argv', ['codex-editor', str(path)]), \
+                patch.object(self.editor, 'take_pending', return_value=b'Hallo Codex'):
             self.assertEqual(self.editor.main(), 0)
         self.assertEqual(path.read_bytes(), b'vorher\n\nHallo Codex')
-        self.assertEqual(dictate.call_args.args[1], 'Codex')
 
     def test_failure_leaves_the_draft_and_reports(self):
         path = self.home / 'editor' / '.tmpAbC123.md'
         path.write_bytes(b'vorher')
         path.chmod(0o644)  # readable by others: refused
         with patch.object(self.editor.sys, 'argv', ['codex-editor', str(path)]), \
-                patch.object(self.editor, 'dictate') as dictate, patch('sys.stderr'):
+                patch.object(self.editor, 'take_pending', return_value=b'Hallo'), patch('sys.stderr'), \
+                patch.object(self.editor, 'give_back') as give_back:
             self.assertEqual(self.editor.main(), 1)
-        dictate.assert_not_called()
         self.assertEqual(path.read_bytes(), b'vorher')
+        give_back.assert_called_once_with(b'Hallo')
 
     def test_whisptastic_accepts_codex_as_host(self):
         self.assertIn('Codex', voice.HOSTS)

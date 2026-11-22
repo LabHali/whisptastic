@@ -1,18 +1,20 @@
 #!/usr/bin/python3 -EsB
-"""Adapter for Claude Code's documented chat:externalEditor file contract."""
-import json
+"""Adapter for Claude Code's documented chat:externalEditor file contract.
+
+Claude calls $VISUAL with its draft file on Ctrl+G. If the relay of claude-voice just finished a dictation
+(Ctrl+Alt+V) and pressed Ctrl+G itself, the text is appended to the draft. Otherwise this is the user's own
+Ctrl+G and the user's normal editor opens, so Claude's editor key keeps its meaning.
+"""
 import os
 from pathlib import Path
 import re
 import shutil
-import signal
 import stat
 import subprocess
 import sys
-import time
 
-from backend import VoiceError, clean_text, runtime_dir
-from bridge import dictate as run_dictation, fill_draft
+from backend import VoiceError, runtime_dir
+from bridge import fill_draft, give_back, take_pending, user_editor
 from i18n import t
 
 PROMPT_NAME = re.compile(r'claude-prompt-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.md')
@@ -45,25 +47,20 @@ def open_draft(value):
         os.close(a)
 
 
-PENDING_DIR = 'whisptastic-pending'  # in $XDG_RUNTIME_DIR, not in Claude's TMPDIR where its tools write
-TAKE_SECONDS = 15  # the editor accepts a pending text only this soon after overlay() pressed Ctrl+G
-KEEP_SECONDS = 600  # an undelivered text is offered again on the next Ctrl+Alt+V for this long
 PANE = re.compile(r'[A-Za-z0-9][A-Za-z0-9:_.-]{0,63}')
-EDITOR = Path.home() / '.local/share/whisptastic/claude-editor'
-# Claude sessions started with claude-voice before 1.7.0 keep the old names until they are restarted.
-# Accepted here so dictation keeps working in those sessions; nothing else changes for them.
-OLD_EDITOR = Path.home() / '.local/share/herdr-voice/claude-editor'
-TMP_VARS = (b'WHISPTASTIC_CLAUDE_TMP', b'HERDR_VOICE_CLAUDE_TMP')
+# Claude sessions started with claude-voice before 1.7.0 keep the old folder names until they are restarted.
 ROOT_PREFIXES = ('whisptastic-claude.', 'herdr-voice-claude.')
+TMP_VARS = ('WHISPTASTIC_CLAUDE_TMP', 'HERDR_VOICE_CLAUDE_TMP')
+OWN = {'claude-editor', 'codex-editor'}
 
 
 def draft_root_env():
     """This Claude's private draft folder from the environment (new name first)."""
     for name in TMP_VARS:
-        value = os.environ.get(name.decode())
+        value = os.environ.get(name)
         if value:
             return value
-    raise KeyError(TMP_VARS[0].decode())
+    raise KeyError(TMP_VARS[0])
 
 
 def herdr_binary():
@@ -73,284 +70,52 @@ def herdr_binary():
     return found if found and os.path.isabs(found) else str(Path.home() / '.local/bin/herdr')
 
 
-def private_root(value):
-    """The draft folder that claude-voice created for one Claude process (validated like open_draft)."""
-    root = Path(value)
-    if root.parent != runtime_dir() or not root.name.startswith(ROOT_PREFIXES):
-        raise VoiceError('Not a private Claude draft folder.')
-    info = os.lstat(root)
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-        raise VoiceError('Unsafe Claude draft folder.')
-    return root
-
-
-def pending_path(root, create=False):
-    """Pending text of one Claude (named after its draft folder) in a private 0700 folder."""
-    folder = runtime_dir() / PENDING_DIR
-    if create:
-        try:
-            os.mkdir(folder, 0o700)
-        except FileExistsError:
-            pass
-    info = os.lstat(folder)
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-        raise VoiceError('Unsafe Whisptastic folder.')
-    return folder / root.name
-
-
-def take_pending():
-    """Text that Whisptastic finished while Claude stayed visible (see overlay()); consumed exactly once,
-    and only right after overlay() asked for it."""
-    try:
-        path = pending_path(private_root(draft_root_env()))
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-    except (KeyError, OSError, VoiceError):
-        return None
-    try:
-        info = os.fstat(fd)
-        if time.time() - info.st_mtime > TAKE_SECONDS:
-            return None  # not requested just now: leave it for overlay(), start a normal dictation
-        os.unlink(path)  # consumed or rejected: it never stays behind
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077
-                or info.st_nlink != 1):
-            return None
-        reply = json.loads(os.read(fd, 256 * 1024).decode('utf-8'))
-        if reply.get('version') != 1 or not isinstance(reply.get('text'), str):
-            return None
-        return clean_text(reply['text'].encode('utf-8')).encode('utf-8') or None
-    except (OSError, ValueError, AttributeError, VoiceError):
-        return None
-    finally:
-        os.close(fd)
-
-
-def write_pending(path, text):
-    """Atomic: a half-written file is never visible (temporary name, then rename)."""
-    tmp = path.with_name(f'.{path.name}.{os.getpid()}')
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-    try:
-        with os.fdopen(fd, 'wb') as f:
-            f.write(json.dumps({'version': 1, 'text': text.decode('utf-8')}, ensure_ascii=False).encode('utf-8'))
-        os.rename(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-
-
-def herdr(*args):
-    env = {k: os.environ[k] for k in ('HERDR_SOCKET_PATH', 'XDG_RUNTIME_DIR') if k in os.environ}
-    env.update(HOME=str(Path.home()), PATH='/usr/bin', LANG='C.UTF-8')
-    result = subprocess.run([herdr_binary(), *args], env=env, cwd='/', capture_output=True, timeout=5, check=True)
-    return json.loads(result.stdout.decode('utf-8') or '{}')
-
-
-def process_env(pid):
-    if os.stat(f'/proc/{pid}').st_uid != os.getuid():
-        raise PermissionError(pid)
-    with open(f'/proc/{pid}/environ', 'rb') as f:
-        return dict(item.split(b'=', 1) for item in f.read().split(b'\0') if b'=' in item)
-
-
-def process_info(pid):
-    """(parent pid, state letter) from /proc/<pid>/stat."""
-    with open(f'/proc/{pid}/stat', 'rb') as f:
-        fields = f.read().rsplit(b')', 1)[1].split()
-    return int(fields[1]), fields[0].decode()
-
-
-def claude_in_pane(pane):
-    """(pid, draft folder) of a running Claude started with claude-voice in this pane, else None.
-
-    The pid is the topmost matching foreground process (the claude-voice wrapper), not one of Claude's
-    children such as MCP servers, so its pidfd only fires when Claude itself ends. A stopped Claude
-    (Ctrl+Z) does not count: the key would reach the shell instead.
-    """
-    info = herdr('pane', 'get', pane)['result']['pane']
-    if (info.get('agent_session') or {}).get('agent') != 'claude':
-        return None
-    processes = herdr('pane', 'process-info', '--pane', pane)['result']['process_info']['foreground_processes']
-    pids = {p.get('pid') for p in processes if isinstance(p, dict) and isinstance(p.get('pid'), int) and p['pid'] > 1}
-    matches = {}
-    for pid in sorted(pids):
-        try:
-            parent, state = process_info(pid)
-            env = process_env(pid)
-            if env.get(b'VISUAL') in (str(EDITOR).encode(), str(OLD_EDITOR).encode()):
-                root = next(env[name] for name in TMP_VARS if env.get(name))
-                matches[pid] = (parent, state, root.decode())
-        except (OSError, KeyError, ValueError, IndexError, StopIteration):
-            continue
-    for pid, (parent, state, root) in matches.items():
-        # claude-voice exports VISUAL after its own start, so Claude itself is the topmost match; its
-        # children (MCP servers, tools) inherit the variables but have a matching parent.
-        if parent in matches or state in ('T', 't', 'Z'):
-            continue
-        try:
-            return pid, private_root(root)
-        except (OSError, VoiceError):
-            return None
-    return None
-
-
-def notify(title, body):
-    try:
-        herdr('notification', 'show', title, '--body', body)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        pass
-
-
-def overlay():
-    """Ctrl+Alt+V via a Herdr key binding: Whisptastic opens while Claude stays visible and readable.
-
-    Only when the text is finished, Claude's own external-editor contract is triggered (Ctrl+G); the
-    editor (this file, normal mode) then takes the pending text and appends it as a draft at once.
-    Never sends text or Enter to the terminal. Other panes (Pi, OMP, a plain shell) get the key unchanged.
-    """
+def forward_key():
+    """Herdr key binding written by Whisptastic before 1.10.0. The relay in claude-voice now handles
+    Ctrl+Alt+V in every terminal, so the binding only passes the key on to the pane unchanged."""
     pane = os.environ.get('HERDR_ACTIVE_PANE_ID', '')
     if not PANE.fullmatch(pane):
         return 1
+    env = {k: os.environ[k] for k in ('HERDR_SOCKET_PATH', 'XDG_RUNTIME_DIR') if k in os.environ}
+    env.update(HOME=str(Path.home()), PATH='/usr/bin', LANG='C.UTF-8')
     try:
-        found = claude_in_pane(pane)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
-        found = None
-    if found is None:
-        try:
-            herdr('pane', 'send-keys', pane, 'ctrl+alt+v')  # Pi/OMP keep their own dictation
-        except (OSError, ValueError, subprocess.SubprocessError):
-            return 1
-        return 0
-    pid, root = found
-    target = pending_path(root, create=True)
-    try:
-        if time.time() - os.lstat(target).st_mtime > KEEP_SECONDS:
-            target.unlink()  # too old to deliver: start fresh
-    except OSError:
-        pass
-    if not os.path.lexists(target):
-        parent = os.pidfd_open(pid)  # Claude gone = dictation cancelled
-        try:
-            text = dictate(parent)
-        finally:
-            os.close(parent)
-        if not text:
-            return 0
-        write_pending(target, text)
-    # Deliver only if the same Claude is still in front (not stopped, not replaced by another program).
-    try:
-        still = claude_in_pane(pane)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
-        still = None
-    if still != (pid, root):
-        notify('Whisptastic', t('claude.not_taken'))
-        return 0
-    os.utime(target, follow_symlinks=False)  # opens the short window in which the editor accepts it
-    herdr('pane', 'send-keys', pane, 'ctrl+g')
-    deadline = time.monotonic() + 8
-    while time.monotonic() < deadline:
-        if not os.path.lexists(target):
-            return 0
-        time.sleep(0.1)
-    notify('Whisptastic', t('claude.not_taken'))
+        subprocess.run([herdr_binary(), 'pane', 'send-keys', pane, 'ctrl+alt+v'], env=env, cwd='/',
+                       capture_output=True, timeout=5, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return 1
     return 0
-
-
-def claude_tui():
-    """Claude's "tui" setting as Claude resolves it: project local, project, then user settings."""
-    try:
-        here = Path.cwd()
-    except OSError:  # Claude's working folder was deleted: only the user settings remain
-        here = None
-    paths = ([here / '.claude/settings.local.json', here / '.claude/settings.json'] if here else [])
-    for path in paths + [Path.home() / '.claude/settings.json']:
-        try:
-            with open(path, encoding='utf-8') as f:
-                value = json.load(f).get('tui')
-        except (OSError, ValueError, AttributeError):
-            continue
-        if isinstance(value, str):
-            return value
-    return 'default'
-
-
-def raise_exit(signum, _frame):
-    raise SystemExit(128 + signum)
-
-
-class ConversationView:
-    """Keep the conversation readable while Whisptastic runs (Claude's classic, non-fullscreen mode).
-
-    Measured with Claude Code 2.1.328: for the external editor, classic Claude switches to the alternate screen
-    (ESC[?1049h) and clears only that; the conversation stays on the main screen. Switching back
-    (ESC[?1049l) shows it again; ESC[?1049h before returning restores what Claude expects. Fullscreen
-    Claude instead clears its own buffer (ESC[2J), there is nothing to show: use the Herdr key binding.
-    Only these two mode switches are written; nothing reaches Claude's input.
-    """
-
-    def __init__(self):
-        self.fd = None
-
-    def __enter__(self):
-        # SIGTERM/SIGHUP while dictating must still run __exit__ (restore Claude's screen): turn them into
-        # SystemExit, which unwinds through the with block.
-        for sig in (signal.SIGTERM, signal.SIGHUP):
-            signal.signal(sig, raise_exit)
-        if claude_tui() != 'fullscreen':
-            try:
-                self.fd = os.open('/dev/tty', os.O_WRONLY | os.O_NOCTTY | os.O_CLOEXEC)
-                os.write(self.fd, b'\x1b[?1049l')
-            except OSError:
-                self.close()
-        return self
-
-    def __exit__(self, *_):
-        if self.fd is not None:
-            try:
-                os.write(self.fd, b'\x1b[?1049h')
-            except OSError:
-                pass
-        self.close()
-
-    def close(self):
-        if self.fd is not None:
-            os.close(self.fd)
-            self.fd = None
-
-
-def dictate(parent):
-    return run_dictation(parent, 'Claude Code')
 
 
 def main():
     if sys.argv[1:] == ['--overlay']:
-        try:
-            return overlay()
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, VoiceError, subprocess.SubprocessError):
-            notify('Whisptastic', t('claude.overlay_failed'))
-            return 1
+        return forward_key()
     if len(sys.argv) != 2 or not PROMPT_NAME.fullmatch(Path(sys.argv[1]).name):
-        # Claude also uses $VISUAL for non-prompt documents; keep the pre-existing editor there.
-        try:
-            os.execv('/usr/bin/nano', ['/usr/bin/nano', '--', *sys.argv[1:]])
-        except OSError:
-            print(t('editor.no_fallback'), file=sys.stderr)
-            return 1
-    def produce(parent):
-        text = take_pending()
-        if text is None:
-            with ConversationView():
-                text = dictate(parent)
-        return text
-
+        # Claude also uses $VISUAL for other documents: they open in the user's own editor.
+        return normal_editor(sys.argv[1:])
+    text = take_pending()
+    if text is None:
+        # Ctrl+G pressed by the user: Claude's external editor, as without Whisptastic.
+        return normal_editor(sys.argv[1:])
     try:
         with open_draft(sys.argv[1]) as draft:
-            fill_draft(draft, produce)
-    except (OSError, KeyError, ValueError, TypeError, AttributeError, VoiceError, subprocess.SubprocessError):
+            fill_draft(draft, lambda _parent: text)
+    except (OSError, KeyError, ValueError, TypeError, AttributeError, VoiceError):
+        give_back(text)
         print(t('editor.failed'), file=sys.stderr)
         return 1
     return 0
+
+
+def normal_editor(args):
+    if not os.isatty(0):
+        # A tool the agent runs (git commit without -m) inherits $VISUAL: fail fast instead of blocking.
+        print(t('editor.no_terminal'), file=sys.stderr)
+        return 1
+    try:
+        user_editor(args, OWN)
+    except OSError:
+        print(t('editor.no_fallback'), file=sys.stderr)
+    return 1
 
 
 if __name__ == '__main__':

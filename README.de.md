@@ -77,18 +77,24 @@ cd whisptastic
 ```
 
 Paketlisten für Fedora, Debian/Ubuntu und Arch: [docs/de/einrichtung.md](docs/de/einrichtung.md#pakete). `install.sh`
-darf beliebig oft laufen. Es ändert nie die Einstellungen deines Agenten oder Terminals. Es legt nur eine eigene
-Erweiterungsdatei für Pi und OMP an und fasst die Herdr-Konfiguration nur für die eigene Taste an (`--herdr`).
+darf beliebig oft laufen. Es ändert nie die Einstellungen deines Agenten oder Terminals, außer dass es die
+Herdr-Tastenbelegung von Versionen vor 1.10.0 entfernt (mit Sicherung). Es legt nur eine eigene
+Erweiterungsdatei für Pi und OMP an.
 
 ### Benutzen
 
 | Agent | Starten | Diktieren |
 | --- | --- | --- |
-| Claude Code | `claude-voice` (statt `claude`, alle Argumente gehen durch) | **Strg+G** |
-| Codex | `codex-voice` (statt `codex`) | **Strg+G** |
-| Pi | wie immer, nach `/reload` | `/voice` oder **Strg+Alt+V** |
-| OMP | wie immer, nach einem Neustart | `/voice-local` oder **Strg+Alt+V** |
+| Claude Code | `claude-voice` (statt `claude`, alle Argumente gehen durch) | **Meta+Leertaste** oder **Strg+Alt+V** |
+| Codex | `codex-voice` (statt `codex`) | **Meta+Leertaste** oder **Strg+Alt+V** |
+| Pi | wie immer, nach `/reload` | `/voice`, **Meta+Leertaste** oder **Strg+Alt+V** |
+| OMP | wie immer, nach einem Neustart | `/voice-local`, **Meta+Leertaste** oder **Strg+Alt+V** |
 | keiner | Anwendungsmenü › **Whisptastic** | Text kommt über den Kopieren-Knopf in die Zwischenablage |
+
+Strg+Alt+V geht in jedem Terminal (xterm braucht `metaSendsEscape: true`). Meta+Leertaste (die Windows-Taste) braucht nur eine Hand, geht, wo das Terminal die
+Meta-Taste meldet (getestet in Konsole und WezTerm, `whisptastic --key-test` prüft deins), und lässt sich in den Einstellungen ändern. Wörter, die du auf deine Art
+geschrieben haben willst, kommen ins **Wörterbuch** in den Einstellungen, siehe
+[einrichtung.md](docs/de/einrichtung.md#wörterbuch).
 
 Im Whisptastic-Fenster:
 
@@ -116,7 +122,7 @@ Alle Tasten, Ansichten und Einstellungen: [docs/de/bedienung.md](docs/de/bedienu
               │ private Pipe: {"version":1,"text":"…"}
               ▼
  ┌──────────────────────────┐
- │ Adapter deines Agenten   │   Claude Code, Codex: externer Editor ($VISUAL)
+ │ Adapter deines Agenten   │   Claude Code, Codex: Terminal-Relay, dann externer Editor ($VISUAL)
  │                          │   Pi, OMP: Erweiterung, setEditorText()
  └────────────┬─────────────┘
               ▼
@@ -140,7 +146,7 @@ Ideen und Wünsche gern als Issue.
 
 ## Doku
 
-- [docs/de/einrichtung.md](docs/de/einrichtung.md): Installation, Einrichtung je Agent, Herdr-Option, Update, Deinstallation
+- [docs/de/einrichtung.md](docs/de/einrichtung.md): Installation, Einrichtung je Agent, Tasten, Update, Deinstallation
 - [docs/de/bedienung.md](docs/de/bedienung.md): Ansichten, Tasten, Space-Modi, Einstellungen, Mikrofone und Bluetooth
 - [docs/de/modelle.md](docs/de/modelle.md): Modellkatalog, Modell ergänzen, wie ich messe
 - [docs/de/sicherheit.md](docs/de/sicherheit.md): Sandboxen, was wo bleibt, akzeptierte Restrisiken

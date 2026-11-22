@@ -17,17 +17,22 @@ network from the tests. The same job checks the shell scripts and the model cata
 Covered: Space modes, start on key down, discard with confirmation, start-up guard, focus loss, failed segments, signal
 loss, the 15 minute limit, GPU to CPU fallback, file size limits, level meter and mute detection, the device list
 (system names, USB, internal, Bluetooth states, fallback, hostile device names), GPU choice, settings validation,
-placement and views, the sandbox layout, and the Claude and Codex draft hand-over.
+placement and views, the sandbox layout, the terminal relay (key detection, pass-through, Enter guard, pending text)
+and the Claude and Codex draft hand-over.
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
 | `voice.py` | overlay window (standard and mini, position), key state machine, level display |
-| `settings_window.py` | settings window, mic test |
+| `settings_window.py` | settings window, mic test, key recorder, dictionary editor |
 | `backend.py` | recording, sandboxes, device list, model choice, GPU |
 | `i18n.py` | all visible texts in English and German, language choice |
-| `bridge.py` | shared part of the external-editor adapters: start Whisptastic, append to the draft |
+| `bridge.py` | shared part of the external-editor adapters: start Whisptastic, pending text, append to the draft |
+| `relay.py` | terminal relay of `claude-voice` and `codex-voice`: takes the dictation keys out, presses Ctrl+G after a dictation |
+| `hotkey.py` | dictation key names, their terminal encodings, which keys are refused, desktop check |
+| `keytest.py` | `whisptastic --key-test`: measures whether the extra key reaches programs in this terminal, and the relay's one-time notice |
+| `dictionary.py` | personal dictionary: file format, Whisper hint, replacements |
 | `claude-editor`, `bin/claude-voice` | Claude Code adapter and launcher |
 | `codex-editor`, `bin/codex-voice` | Codex adapter and launcher |
 | `harness.mjs` | Pi and OMP adapter (`registerVoice`) |
@@ -48,8 +53,8 @@ A thin adapter starts `~/.local/bin/whisptastic --host <name>` with private stdi
 - The adapter checks that its session still exists and inserts the text **only as a draft**.
 - Allowed names are in `voice.HOSTS`.
 
-If the agent can open an external editor (`$VISUAL`) for its input, `bridge.py` does most of the work, see
-`codex-editor` (about 50 lines). A new model in an agent that is already connected needs no adapter.
+If the agent can open an external editor (`$VISUAL`) for its input, `bridge.py` and `relay.py` do most of the
+work, see `codex-editor` and `bin/codex-voice` (about 90 lines together). A new model in an agent that is already connected needs no adapter.
 
 ## Tested versions
 

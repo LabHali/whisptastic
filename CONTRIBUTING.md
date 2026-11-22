@@ -2,8 +2,8 @@
 
 **English** · [Deutsch](#deutsch)
 
-Whisptastic is a personal project. All code is written and reviewed by the maintainer. **Code contributions are not
-accepted**: pull requests are turned off, and patches or code in issues are not merged or copied.
+Whisptastic is a personal project with one maintainer, who alone decides what goes into the code. **Code contributions
+are not accepted**: pull requests are turned off, and patches or code in issues are not merged or copied.
 
 What helps a lot, in plain words:
 
@@ -26,9 +26,9 @@ as a product that competes with Whisptastic.
 
 ## Deutsch
 
-Whisptastic ist ein persönliches Projekt. Den gesamten Code schreibt und prüft der Maintainer selbst. **Code-Beiträge
-werden nicht angenommen**: Pull Requests sind abgeschaltet, Patches oder Code in Issues werden weder übernommen noch
-kopiert.
+Whisptastic ist ein persönliches Projekt mit einem Maintainer, der allein entscheidet, was in den Code kommt.
+**Code-Beiträge werden nicht angenommen**: Pull Requests sind abgeschaltet, Patches oder Code in Issues werden weder
+übernommen noch kopiert.
 
 Sehr willkommen, in eigenen Worten:
 

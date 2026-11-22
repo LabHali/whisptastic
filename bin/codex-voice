@@ -1,6 +1,7 @@
 #!/usr/bin/bash
-# Opt-in Codex launcher: Ctrl+G in Codex opens Whisptastic instead of a text editor.
-# Uses Codex' own external-editor contract ($VISUAL), no key injection into the terminal.
+# Opt-in Codex launcher. Codex runs behind Whisptastic's terminal relay: Ctrl+Alt+V dictates, and the relay hands
+# the text over through Codex' own external-editor contract ($VISUAL, the relay presses Ctrl+G, never text or
+# Enter). Ctrl+G by the user keeps opening the normal editor.
 set -eu
 self=$(readlink -f -- "${BASH_SOURCE[0]}")
 codex=
@@ -20,5 +21,6 @@ export WHISPTASTIC_CODEX_VOICE=1
 drafts="${CODEX_HOME:-$HOME/.codex}/editor"
 if [[ ! -e $drafts ]]; then mkdir -p -m 700 -- "$drafts"
 elif [[ -d $drafts && ! -L $drafts && -O $drafts ]]; then chmod 700 -- "$drafts"; fi
+export WHISPTASTIC_USER_EDITOR="${VISUAL:-${EDITOR:-}}"
 export VISUAL="$HOME/.local/share/whisptastic/codex-editor" EDITOR="$HOME/.local/share/whisptastic/codex-editor"
-exec "$codex" "$@"
+exec /usr/bin/python3 -EsB "$HOME/.local/share/whisptastic/relay.py" "Codex" -- "$codex" "$@"

@@ -4,6 +4,8 @@
 # The library is looked up in the folder of the system's own loader, which holds the 64-bit libraries
 # (Fedora /usr/lib64, Debian and Ubuntu /usr/lib/x86_64-linux-gnu, Arch /usr/lib).
 unset LD_PRELOAD
+# The key test runs in the terminal only: no window, no GTK.
+if [[ ${1-} == --key-test ]]; then exec /usr/bin/python3 -EsB "$HOME/.local/share/whisptastic/keytest.py"; fi
 loader=$(readlink -f /lib64/ld-linux-x86-64.so.2 2>/dev/null) || loader=
 layer=${loader%/*}/libgtk4-layer-shell.so.0
 if [[ -n $loader && -f $layer ]]; then export LD_PRELOAD=$layer; fi

@@ -130,6 +130,8 @@ und drückt nie Enter.
 Geplant, noch nicht unterstützt. Jeder Punkt bekommt einen Adapter und gilt erst nach einem echten Test als unterstützt:
 
 - Weitere Agenten: OpenCode, Gemini CLI, Cursor Agent CLI, Aider
+- Agenten mit lokalen Modellen (Ollama, llama.cpp und ähnliche), damit die ganze Kette von der Stimme bis zur Antwort
+  auf deinem Rechner bleibt
 - Grafikkarten außer AMD (Vulkan auf Intel und NVIDIA)
 - Weitere Distributionen mit echtem Desktop getestet, nicht nur im Container
 

@@ -129,6 +129,8 @@ never presses Enter.
 Planned, not supported yet. Each one gets an adapter and is only listed as supported after a real test:
 
 - More agents: OpenCode, Gemini CLI, Cursor Agent CLI, Aider
+- Agents on local models (Ollama, llama.cpp and similar), so the whole chain from voice to answer stays on your
+  machine
 - GPUs other than AMD (Vulkan on Intel and NVIDIA)
 - More distributions tested with a real desktop, not only in containers
 

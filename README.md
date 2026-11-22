@@ -17,7 +17,7 @@ You talk faster than you type. Most dictation tools send your voice to a cloud s
 Whisptastic records your voice, turns it into text **on your own machine** and drops the text into your coding agent
 as an editable draft. You read it, fix it, press Enter yourself. Nothing is sent before that.
 
-It works with **Claude Code**, **Codex**, **Pi** and **OMP** in any terminal, and on its own as a dictation window
+It works with **Claude Code**, **Codex**, **Pi** and **OMP** in a terminal session, and on its own as a dictation window
 with a copy button. More agents are planned, see [Roadmap](#roadmap).
 
 ## Features
@@ -60,7 +60,7 @@ different numbers. How to measure and add models: [docs/models.md](docs/models.m
 
 ### Requirements
 
-- Linux (x86_64) with a Wayland session and PipeWire. Any terminal.
+- Linux (x86_64) with a Wayland session and PipeWire.
 - Tested: **Fedora 44 with KDE Plasma 6**: everything, with a real mic and an AMD GPU. **Debian 13, Ubuntu 24.04,
   Arch Linux**: installer, unit tests and speech recognition (CPU) in containers, not yet on a real desktop.
 - GPU optional. Only **AMD** cards (Mesa RADV, Vulkan) are used. Everything else runs on the CPU.

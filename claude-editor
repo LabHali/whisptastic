@@ -196,7 +196,7 @@ def notify(title, body):
 
 
 def overlay():
-    """Strg+Alt+V via a Herdr key binding: Whisptastic opens while Claude stays visible and readable.
+    """Ctrl+Alt+V via a Herdr key binding: Whisptastic opens while Claude stays visible and readable.
 
     Only when the text is finished, Claude's own external-editor contract is triggered (Ctrl+G); the
     editor (this file, normal mode) then takes the pending text and appends it as a draft at once.

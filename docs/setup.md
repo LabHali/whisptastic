@@ -16,7 +16,7 @@ sudo dnf install vulkan-headers vulkan-loader-devel glslc spirv-headers-devel me
 **Debian, Ubuntu**
 
 ```sh
-sudo apt install python3-gi gir1.2-gtk-4.0 bubblewrap pipewire-bin util-linux curl git cmake make g++
+sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-4.0 bubblewrap pipewire-bin util-linux curl git cmake make g++
 sudo apt install libgtk4-layer-shell0 gir1.2-gtk4layershell-1.0  # floating layer, Debian 13 and newer, not in Ubuntu 24.04
 sudo apt install libvulkan-dev glslc spirv-headers mesa-vulkan-drivers  # AMD GPU, optional
 ```
@@ -24,7 +24,7 @@ sudo apt install libvulkan-dev glslc spirv-headers mesa-vulkan-drivers  # AMD GP
 **Arch Linux**
 
 ```sh
-sudo pacman -S --needed python-gobject gtk4 gtk4-layer-shell bubblewrap pipewire pipewire-audio util-linux curl git cmake make gcc
+sudo pacman -S --needed python-gobject python-cairo gtk4 gtk4-layer-shell bubblewrap pipewire pipewire-audio util-linux curl git cmake make gcc
 sudo pacman -S --needed vulkan-headers vulkan-icd-loader shaderc spirv-headers vulkan-radeon  # AMD GPU, optional
 ```
 
@@ -32,8 +32,8 @@ Only for the integration tests: `espeak-ng` and `ffmpeg`.
 
 Other distributions: the same libraries under their names. `install.sh` checks commands and files, not package names.
 
-**Desktop:** Whisptastic needs a Wayland session. On desktops with layer-shell support (KDE Plasma, Sway, Hyprland and
-others) it floats above the chat. Elsewhere, for example on GNOME, it opens as a normal window.
+**Desktop:** Whisptastic needs a Wayland session. On KDE Plasma it floats above the chat (tested). Other desktops with
+layer-shell support, such as Sway or Hyprland, should work the same, untested. Elsewhere, for example on GNOME, it opens as a normal window.
 
 ## install.sh
 
@@ -70,7 +70,7 @@ Do not copy models from another machine. Let `install.sh` download and verify th
 Start Claude with `claude-voice` instead of `claude`. All arguments pass through (`claude-voice --resume`).
 `claude-voice` sets Claude's external editor (`$VISUAL`) to Whisptastic. Then:
 
-- **Ctrl+G** works right away, in any terminal. It is Claude's default key for the external editor.
+- **Ctrl+G** works right away and does not depend on terminal settings. It is Claude's default key for the external editor.
 - **Ctrl+Alt+V** is optional. Add it in `~/.claude/keybindings.json`:
 
   ```json

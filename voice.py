@@ -21,8 +21,8 @@ os.environ['GDK_BACKEND'] = 'wayland'
 os.environ['GTK_IM_MODULE'] = 'simple'
 # The launcher preloads gtk4-layer-shell (it must be loaded before libwayland). Only then the floating
 # layer is used; the variable is dropped at once so no child process ever inherits it.
-LAYER_LIB = 'libgtk4-layer-shell.so.0'
-LAYER_PRELOADED = any(os.path.basename(entry) == LAYER_LIB for entry in os.environ.pop('LD_PRELOAD', '').split(':'))
+LAYER_LIBS = tuple(f'{folder}/libgtk4-layer-shell.so.0' for folder in ('/usr/lib64', '/usr/lib/x86_64-linux-gnu', '/usr/lib'))
+LAYER_PRELOADED = any(entry in LAYER_LIBS for entry in os.environ.pop('LD_PRELOAD', '').split(':'))
 import gi
 
 gi.require_version('Gtk', '4.0')

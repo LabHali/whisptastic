@@ -17,7 +17,7 @@ Sprechen geht schneller als Tippen. Die meisten Diktat-Tools schicken deine Stim
 Whisptastic nimmt deine Stimme auf, macht daraus **auf deinem eigenen Rechner** Text und legt ihn als bearbeitbaren
 Entwurf in deinen Coding-Agenten. Du liest, korrigierst und drückst selbst Enter. Vorher wird nichts gesendet.
 
-Läuft mit **Claude Code**, **Codex**, **Pi** und **OMP** in jedem Terminal, und ohne Agent als Diktatfenster mit
+Läuft mit **Claude Code**, **Codex**, **Pi** und **OMP** in einer Terminal-Sitzung, und ohne Agent als Diktatfenster mit
 Kopieren-Knopf. Weitere Agenten sind geplant, siehe [Roadmap](#roadmap).
 
 ## Features
@@ -61,7 +61,7 @@ Fachwörtern kommen andere Zahlen raus. Messen und Modelle ergänzen: [docs/de/m
 
 ### Voraussetzungen
 
-- Linux (x86_64) mit Wayland-Sitzung und PipeWire. Beliebiges Terminal.
+- Linux (x86_64) mit Wayland-Sitzung und PipeWire.
 - Getestet: **Fedora 44 mit KDE Plasma 6**: alles, mit echtem Mikro und AMD-Grafikkarte. **Debian 13, Ubuntu 24.04,
   Arch Linux**: Installer, Unit-Tests und Spracherkennung (Prozessor) im Container, noch nicht auf echtem Desktop.
 - Grafikkarte optional. Genutzt werden nur **AMD**-Karten (Mesa RADV, Vulkan). Alles andere rechnet auf dem Prozessor.

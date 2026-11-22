@@ -11,16 +11,18 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [1.8.0] - 2026-11-22
 
-Runs on more Linux distributions, not only Fedora.
+First steps beyond Fedora. Debian 13, Ubuntu 24.04 and Arch Linux are tested in containers (installer, unit tests,
+speech recognition on the CPU). Recording, GPU and the interface are not tested there yet.
 
 ### Added
-- Debian, Ubuntu and Arch Linux: the sandboxes find the system libraries where the distribution keeps them
-  (`/usr/lib64`, `/usr/lib/x86_64-linux-gnu` or `/usr/lib`), the launcher finds `gtk4-layer-shell` the same way.
+- The sandboxes find the system libraries where the distribution keeps them (`/usr/lib64`,
+  `/usr/lib/x86_64-linux-gnu` or `/usr/lib`), the launcher finds `gtk4-layer-shell` the same way.
 - `install.sh` detects dnf, apt and pacman and prints the matching package names. All checks look at commands and
   files instead of package names.
 
 ### Changed
-- Ctrl+G is the default dictation key for Claude Code and Codex, it works in any terminal. Ctrl+Alt+V stays optional.
+- Ctrl+G is the default dictation key for Claude Code and Codex, it does not depend on terminal settings. Ctrl+Alt+V
+  stays optional.
 - `install.sh` no longer lists terminal or Claude key bindings as open items, they are optional.
 - `install.sh`, launchers and internal error messages are in English.
 

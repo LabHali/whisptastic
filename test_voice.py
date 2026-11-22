@@ -1373,6 +1373,47 @@ class SettingsWindowTests(unittest.TestCase):
             i18n.set_language('de')
 
 
+class LibraryLayoutTests(unittest.TestCase):
+    """Sandboxes find the system libraries on Fedora, Debian/Ubuntu and Arch layouts."""
+
+    def setUp(self):
+        import tempfile
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__('shutil').rmtree, self.root)
+
+    def layout(self, real):
+        libdir = self.root / real.lstrip('/')
+        libdir.mkdir(parents=True, exist_ok=True)
+        (libdir / 'ld-linux-x86-64.so.2').write_bytes(b'')
+        link = self.root / 'lib64-ld'
+        link.unlink(missing_ok=True)
+        link.symlink_to(libdir / 'ld-linux-x86-64.so.2')
+        return link, libdir
+
+    def test_lib_dir_follows_the_real_loader(self):
+        for real in ('/usr/lib64', '/usr/lib/x86_64-linux-gnu', '/usr/lib'):
+            link, libdir = self.layout(real)
+            self.assertEqual(backend.system_lib_dir(str(link)), libdir, real)
+
+    def test_missing_loader_falls_back_instead_of_guessing(self):
+        self.assertEqual(backend.system_lib_dir(str(self.root / 'nothing')), Path('/usr/lib64'))
+
+    def test_cpu_sandbox_mounts_shell_libs_that_exist_and_sets_the_search_path(self):
+        libdir = self.root / 'lib'
+        libdir.mkdir()
+        (libdir / 'libreadline.so.8').write_bytes(b'')
+        with patch.object(backend, 'LIB_DIR', libdir):
+            args, _ = backend.engine_base(())
+            self.assertIn(str(libdir), backend.library_path().split(':'))
+        self.assertIn(str(libdir / 'libreadline.so.8'), args)
+        self.assertNotIn(str(libdir / 'libncursesw.so.6'), args)
+        self.assertEqual(args[args.index('LD_LIBRARY_PATH') + 1], '/lib64')
+
+    def test_tools_are_found_with_or_without_merged_usr(self):
+        self.assertTrue(backend.tool('bash').is_file())
+        self.assertEqual(backend.tool('does-not-exist'), Path('/usr/bin/does-not-exist'))
+
+
 class LevelDisplayTests(unittest.TestCase):
     """The recorder writes 128 ms blocks (measured); the display must still move evenly and honestly."""
 

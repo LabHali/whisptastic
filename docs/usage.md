@@ -4,9 +4,9 @@
 
 ## Views
 
-Whisptastic floats as an overlay layer above the chat (`gtk4-layer-shell`, on desktops that support it such as KDE
-Plasma, Sway or Hyprland), without a taskbar entry. Elsewhere, for example on GNOME, it opens as a normal window with
-the same interface.
+Whisptastic floats as an overlay layer above the chat (`gtk4-layer-shell`, tested on KDE Plasma, other layer-shell desktops
+such as Sway or Hyprland untested), without a taskbar entry. Elsewhere, for example on GNOME, it opens as a normal window with the same
+interface.
 
 - **Standard**: big timer, live dot, waveform, key hints, record/pause and done buttons.
 - **Mini**: one compact bar with timer, waveform, record/pause and done.

@@ -15,13 +15,17 @@ Found a vulnerability? See [SECURITY.md](../SECURITY.md).
 - Own network, PID and user namespace, `--new-session`.
 - No home folder, no Wayland, no D-Bus, no PipeWire.
 - Readable: only the program, its libraries and the model.
-- With GPU: only the render node (`/dev/dri/renderD*`, never `card*`), `/usr/lib64`, the Radeon driver and the matching
-  sysfs branch, all read-only. Shader cache off. No writable path on disk.
+- With GPU: only the render node (`/dev/dri/renderD*`, never `card*`), the system library folder, the Radeon driver
+  and the matching sysfs branch, all read-only. Shader cache off. No writable path on disk.
 
 **Recorder (`pw-record`)**
 
 - No network, no devices (`/dev/snd` is missing). The only way out is the local PipeWire socket.
+- Readable: `pw-record`, bash, PipeWire's data folder and the system library folder, all read-only.
 - coreutils' `libstdbuf` is mounted read-only, so `pw-record` writes unbuffered.
+
+The system library folder is the one of the distribution's loader: `/usr/lib64` (Fedora), `/usr/lib/x86_64-linux-gnu`
+(Debian, Ubuntu) or all of `/usr/lib` (Arch). Everything in it is public system software and can only be read.
 
 **Limits**
 

@@ -15,13 +15,18 @@ Sicherheitslücke gefunden? Siehe [SECURITY.md](../../SECURITY.md).
 - Eigener Netzwerk-, PID- und Benutzer-Namespace, `--new-session`.
 - Kein Home-Ordner, kein Wayland, kein D-Bus, kein PipeWire.
 - Lesbar: nur das Programm, seine Bibliotheken und das Modell.
-- Mit Grafikkarte: nur der Render-Knoten (`/dev/dri/renderD*`, nie `card*`), `/usr/lib64`, der Radeon-Treiber und der
-  passende sysfs-Zweig, alles schreibgeschützt. Shader-Cache aus. Kein beschreibbarer Pfad auf der Festplatte.
+- Mit Grafikkarte: nur der Render-Knoten (`/dev/dri/renderD*`, nie `card*`), der Ordner der Systembibliotheken, der
+  Radeon-Treiber und der passende sysfs-Zweig, alles schreibgeschützt. Shader-Cache aus. Kein beschreibbarer Pfad auf der Festplatte.
 
 **Aufnahme (`pw-record`)**
 
 - Kein Netzwerk, keine Geräte (`/dev/snd` fehlt). Einziger Weg nach draußen ist der lokale PipeWire-Socket.
+- Lesbar: `pw-record`, bash, der Datenordner von PipeWire und der Ordner der Systembibliotheken, alles schreibgeschützt.
 - `libstdbuf` aus coreutils ist schreibgeschützt eingebunden, damit `pw-record` ungepuffert schreibt.
+
+Der Ordner der Systembibliotheken ist der des Systemladers der Distribution: `/usr/lib64` (Fedora),
+`/usr/lib/x86_64-linux-gnu` (Debian, Ubuntu) oder ganz `/usr/lib` (Arch). Alles darin ist öffentliche Systemsoftware und
+nur lesbar.
 
 **Grenzen**
 

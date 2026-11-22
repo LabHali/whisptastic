@@ -43,8 +43,10 @@ LOADER = '/lib64/ld-linux-x86-64.so.2'
 
 
 def system_lib_dir(loader=LOADER):
+    """Folder of the real loader file. Without one (not x86_64) the sandboxes cannot start: bwrap then fails on
+    the missing path, nothing is opened."""
     try:
-        return Path(os.path.realpath(loader)).parent
+        return Path(os.path.realpath(loader, strict=True)).parent
     except OSError:
         return Path('/usr/lib64')
 

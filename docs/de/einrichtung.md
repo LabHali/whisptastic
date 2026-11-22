@@ -16,7 +16,7 @@ sudo dnf install vulkan-headers vulkan-loader-devel glslc spirv-headers-devel me
 **Debian, Ubuntu**
 
 ```sh
-sudo apt install python3-gi gir1.2-gtk-4.0 bubblewrap pipewire-bin util-linux curl git cmake make g++
+sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-4.0 bubblewrap pipewire-bin util-linux curl git cmake make g++
 sudo apt install libgtk4-layer-shell0 gir1.2-gtk4layershell-1.0  # schwebende Ebene, ab Debian 13, nicht in Ubuntu 24.04
 sudo apt install libvulkan-dev glslc spirv-headers mesa-vulkan-drivers  # AMD-Grafik, optional
 ```
@@ -24,7 +24,7 @@ sudo apt install libvulkan-dev glslc spirv-headers mesa-vulkan-drivers  # AMD-Gr
 **Arch Linux**
 
 ```sh
-sudo pacman -S --needed python-gobject gtk4 gtk4-layer-shell bubblewrap pipewire pipewire-audio util-linux curl git cmake make gcc
+sudo pacman -S --needed python-gobject python-cairo gtk4 gtk4-layer-shell bubblewrap pipewire pipewire-audio util-linux curl git cmake make gcc
 sudo pacman -S --needed vulkan-headers vulkan-icd-loader shaderc spirv-headers vulkan-radeon  # AMD-Grafik, optional
 ```
 
@@ -33,8 +33,8 @@ Nur für die Integrationstests: `espeak-ng` und `ffmpeg`.
 Andere Distributionen: dieselben Bibliotheken unter ihren Namen. `install.sh` prüft Befehle und Dateien, keine
 Paketnamen.
 
-**Desktop:** Whisptastic braucht eine Wayland-Sitzung. Auf Desktops mit Layer-Shell-Unterstützung (KDE Plasma, Sway,
-Hyprland und andere) schwebt es über dem Chat. Sonst, zum Beispiel unter GNOME, öffnet es ein normales Fenster.
+**Desktop:** Whisptastic braucht eine Wayland-Sitzung. Unter KDE Plasma schwebt es über dem Chat (getestet). Andere Desktops mit
+Layer-Shell-Unterstützung wie Sway oder Hyprland sollten genauso gehen, ungetestet. Sonst, zum Beispiel unter GNOME, öffnet es ein normales Fenster.
 
 ## install.sh
 
@@ -71,7 +71,7 @@ Modelle nicht von einem anderen Rechner kopieren. `install.sh` lädt und prüft 
 Claude mit `claude-voice` statt `claude` starten. Alle Argumente gehen durch (`claude-voice --resume`). `claude-voice`
 setzt Claudes externen Editor (`$VISUAL`) auf Whisptastic. Dann:
 
-- **Strg+G** geht sofort, in jedem Terminal. Das ist Claudes Standardtaste für den externen Editor.
+- **Strg+G** geht sofort und hängt nicht von Terminal-Einstellungen ab. Das ist Claudes Standardtaste für den externen Editor.
 - **Strg+Alt+V** ist optional. Eintragen in `~/.claude/keybindings.json`:
 
   ```json

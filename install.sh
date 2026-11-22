@@ -111,20 +111,21 @@ case " ${ID:-} ${ID_LIKE:-} " in
     GPU_PKGS="vulkan-headers vulkan-loader-devel glslc spirv-headers-devel mesa-vulkan-drivers" ;;
   *" debian "*|*" ubuntu "*)
     PKG="sudo apt install"
-    BASE_PKGS="python3-gi gir1.2-gtk-4.0 bubblewrap pipewire-bin util-linux curl git cmake make g++"
+    BASE_PKGS="python3-gi python3-gi-cairo gir1.2-gtk-4.0 bubblewrap pipewire-bin util-linux curl git cmake make g++"
     LAYER_PKGS="libgtk4-layer-shell0 gir1.2-gtk4layershell-1.0 (Debian 13 and newer, not packaged in Ubuntu 24.04)"
     GPU_PKGS="libvulkan-dev glslc spirv-headers mesa-vulkan-drivers" ;;
   *" arch "*)
     PKG="sudo pacman -S --needed"
-    BASE_PKGS="python-gobject gtk4 bubblewrap pipewire pipewire-audio util-linux curl git cmake make gcc"
+    BASE_PKGS="python-gobject python-cairo gtk4 bubblewrap pipewire pipewire-audio util-linux curl git cmake make gcc"
     LAYER_PKGS="gtk4-layer-shell"
     GPU_PKGS="vulkan-headers vulkan-icd-loader shaderc spirv-headers vulkan-radeon" ;;
   *)
     PKG="install with your package manager:"
-    BASE_PKGS="PyGObject, GTK 4, bubblewrap, PipeWire tools (pw-record, pw-dump), util-linux, curl, git, cmake, make, a C++ compiler"
+    BASE_PKGS="PyGObject with cairo support, GTK 4, bubblewrap, PipeWire tools (pw-record, pw-dump), util-linux, curl, git, cmake, make, a C++ compiler"
     LAYER_PKGS="gtk4-layer-shell with its GObject introspection data"
     GPU_PKGS="Vulkan headers and loader, glslc, SPIR-V headers, Mesa RADV" ;;
 esac
+[[ -e /lib64/ld-linux-x86-64.so.2 ]] || { printf 'Whisptastic supports x86_64 Linux only (no /lib64/ld-linux-x86-64.so.2).\n' >&2; exit 1; }
 LIB_DIR=$(dirname -- "$(readlink -f /lib64/ld-linux-x86-64.so.2)")
 
 step "1. System packages"
@@ -132,8 +133,8 @@ missing=()
 for cmd in python3 bwrap pw-record pw-dump prlimit flock findmnt sha256sum curl git cmake make c++; do
   command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
 done
-/usr/bin/python3 -c 'import gi; gi.require_version("Gtk", "4.0"); from gi.repository import Gtk' 2>/dev/null \
-  || missing+=("PyGObject/GTK 4")
+/usr/bin/python3 -c 'import cairo, gi; gi.require_foreign("cairo"); gi.require_version("Gtk", "4.0"); from gi.repository import Gtk' \
+  2>/dev/null || missing+=("PyGObject with cairo/GTK 4")
 if ((${#missing[@]})); then
   fail "Missing: ${missing[*]}
         $PKG $BASE_PKGS"

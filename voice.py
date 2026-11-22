@@ -63,7 +63,7 @@ MODES = {'pause': 'mode.pause', 'tap': 'mode.tap', 'hold': 'mode.hold'}  # i18n 
 DEFAULT_MODE = 'pause'
 SPACE_HINT = {'tap': 'hint.tap', 'pause': 'hint.pause', 'hold': 'hint.hold'}  # i18n keys
 VIEWS = ('studio', 'pill')  # shown as Standard / Mini; settings.json "start_view" picks one, P toggles
-PLACEMENTS = ('top', 'bottom', 'last')  # settings.json "placement"; last = where it was dragged to
+PLACEMENTS = ('top', 'center', 'bottom', 'last')  # settings.json "placement"; last = where it was dragged to
 DEFAULT_PLACEMENT = 'last'  # the behaviour before the setting existed
 DRAG_THRESHOLD = 4  # px; less is a click with a shaky hand and moves nothing
 LAYER_BOTTOM = 28  # px between the floating layer and the bottom screen edge
@@ -269,6 +269,8 @@ def placed_margin(placement, position, lift, area, size):
     width, height = area
     if placement == 'top':
         return layer_margin(0.5, width, size[0]), clamp_margin(height - size[1] - LAYER_BOTTOM, height, size[1])
+    if placement == 'center':
+        return layer_margin(0.5, width, size[0]), clamp_margin((height - size[1]) / 2, height, size[1])
     if placement == 'bottom':
         return layer_margin(0.5, width, size[0]), clamp_margin(LAYER_BOTTOM, height, size[1])
     bottom = LAYER_BOTTOM if lift is None else lift * height
@@ -280,10 +282,13 @@ def clock(seconds):
 
 
 class FramePacer:
-    """Plays 25 ms level frames out at their real rate. Audio arrives in 128 ms bursts; releasing it
-    evenly with a small buffer turns that into a steady 40 frames per second instead of jumps."""
+    """Plays 25 ms level frames out at their real rate. Audio arrives in bursts (about 43 ms unbuffered,
+    128 ms through stdio); releasing it evenly with a buffer of one burst plus one frame turns that into a
+    steady 40 frames per second instead of jumps, with no more delay than the bursts force."""
     FRAME = 0.025
-    PREBUFFER = 6  # 150 ms: one recorder block plus margin
+    PREBUFFER = 6  # most frames buffered: 150 ms, one 128 ms block plus margin
+    MIN_PREBUFFER = 2
+    BURSTS = 20  # the largest of the last 20 bursts sets the buffer
     MAX_QUEUE = 16  # more than 400 ms behind: drop the oldest frames and catch up
     SILENCE_AFTER = 0.3  # s without any audio: fall to silence instead of freezing
 
@@ -292,15 +297,20 @@ class FramePacer:
         self.primed = False
         self.clock = 0.0
         self.last_in = 0.0
+        self.bursts = deque(maxlen=self.BURSTS)
 
     def add(self, frames, now):
         if frames:
             self.queue.extend(frames)
             self.last_in = now
+            self.bursts.append(len(frames))
+
+    def prebuffer(self):
+        return max(self.MIN_PREBUFFER, min(self.PREBUFFER, max(self.bursts, default=0) + 1))
 
     def take(self, now):
         if not self.primed:
-            if len(self.queue) >= self.PREBUFFER:
+            if len(self.queue) >= self.prebuffer():
                 self.primed, self.clock = True, now
             elif not self.queue and now - self.last_in > self.SILENCE_AFTER and now - self.clock >= self.FRAME:
                 self.clock = now
@@ -815,8 +825,8 @@ class VoiceWindow:
             return False
         self.span = area
         self.placed_size = size
-        # Top needs the free height (panels excluded); until it is measured, bottom is the safe spot.
-        placement = 'bottom' if self.placement == 'top' and not self.free_height else self.placement
+        # Top and centre need the free height (panels excluded); until it is measured, bottom is the safe spot.
+        placement = 'bottom' if self.placement in ('top', 'center') and not self.free_height else self.placement
         self.set_margin(placed_margin(placement, self.position, self.lift, area, size))
         return True
 

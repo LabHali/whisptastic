@@ -1192,6 +1192,7 @@ class UiTests(unittest.TestCase):
         self.assertEqual(voice.placed_margin('bottom', 0.1, 0.9, area, size), (centre, voice.LAYER_BOTTOM))
         self.assertEqual(voice.placed_margin('top', 0.1, 0.9, area, size),
                          (centre, 1396 - 400 - voice.LAYER_BOTTOM))  # same gap to the top edge
+        self.assertEqual(voice.placed_margin('center', 0.1, 0.9, area, size), (centre, (1396 - 400) // 2))
         self.assertEqual(voice.placed_margin('last', 0.25, 0.5, area, size),
                          (voice.layer_margin(0.25, 2560, 600), 698))
         self.assertEqual(voice.placed_margin('last', 0.5, None, area, size), (centre, voice.LAYER_BOTTOM))
@@ -1375,6 +1376,30 @@ class LevelDisplayTests(unittest.TestCase):
         self.assertGreater(sum(steady) / len(steady), 0.9)  # ~1 frame per 25 ms tick, no long gaps
         self.assertLessEqual(max((len(list(g)) for k, g in __import__('itertools').groupby(steady) if k == 0), default=0), 2)
 
+    def test_pacer_buffers_only_what_the_bursts_need(self):
+        """Unbuffered pw-record delivers about every 43 ms (1-2 frames): playback starts after 3 frames
+        (75 ms) instead of the 150 ms that 128 ms blocks need."""
+        pacer = voice.FramePacer()
+        pacer.add([(-20.0, -26.0)] * 2, 1.0)
+        self.assertEqual(pacer.take(1.0), [])
+        pacer.add([(-20.0, -26.0)], 1.043)
+        pacer.take(1.043)
+        self.assertTrue(pacer.primed)
+        slow = voice.FramePacer()
+        slow.add([(-20.0, -26.0)] * 5, 1.0)
+        self.assertEqual(slow.prebuffer(), voice.FramePacer.PREBUFFER)
+
+    def test_recorder_writes_unbuffered_when_the_library_exists(self):
+        with patch.object(backend, 'STDBUF_LIB', Path('/nonexistent/libstdbuf.so')):
+            cmd = backend.recorder_command(Path('/tmp'), 'alsa_input.test')
+        self.assertEqual(cmd[cmd.index('voice-capture') + 2], '')
+        self.assertNotIn('/nonexistent/libstdbuf.so', cmd)
+        lib = Path(__file__)  # any existing file stands in for the library
+        with patch.object(backend, 'STDBUF_LIB', lib):
+            cmd = backend.recorder_command(Path('/tmp'), 'alsa_input.test')
+        self.assertEqual(cmd[cmd.index('voice-capture') + 2], str(lib))
+        self.assertIn('--ro-bind', cmd[cmd.index(str(lib)) - 1:cmd.index(str(lib))])
+
     def test_pacer_falls_silent_when_audio_stops(self):
         pacer = voice.FramePacer()
         pacer.add([(-20.0, -26.0)] * 6, 1.0)
@@ -1414,7 +1439,8 @@ class LevelDisplayTests(unittest.TestCase):
         meter, _values = settle(-15.0)
         falling = [meter.push(-62.0) for _ in range(12)]
         drops = [a - b for a, b in zip([loud] + falling, falling)]
-        self.assertLess(max(drops), 0.15)  # falls smoothly instead of jumping to zero
+        self.assertLess(max(drops), 0.25)  # falls in steps instead of jumping to zero ...
+        self.assertLess(falling[7], loud * 0.2)  # ... yet is nearly empty after 200 ms, not sluggish
         self.assertGreater(meter.peak, meter.level)  # peak marker holds above the falling bar
 
 

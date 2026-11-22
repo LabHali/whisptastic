@@ -86,7 +86,7 @@ Weicht eine Prüfsumme ab oder ist `models.json` fehlerhaft, bricht es ab und be
 
 - **Standard** (im Code `studio`): großer Timer, Live-Punkt (pulsiert, sobald Ton ankommt), Welle, Fußleiste mit Tasten und zwei runden Knöpfen wie in Mini: Aufnahme (roter Punkt) bzw. Pause und **Fertig** (Haken).
 - **Mini** (im Code `pill`): kompakte Leiste mit Timer, Welle, Aufnahme/Pause und Fertig. Bei einem Fehler oder einer Warnung (stummes Mikrofon, Ersatzmikrofon, Restzeit, Rückfrage) wechselt Whisptastic von selbst in die Standardansicht.
-- Einstellungen › **Bedienung**: **Ansicht beim Öffnen** (`start_view`: `studio`/`pill`, Vorgabe Standard) und **Position** (`placement`: `top` Oben Mitte, `bottom` Unten Mitte, `last` Letzte Position, Vorgabe). Wer das Fenster bei Oben oder Unten wegzieht, wechselt damit auf Letzte Position; die Stelle wird gemerkt und beim nächsten Öffnen benutzt.
+- Einstellungen › **Bedienung**: **Ansicht beim Öffnen** (`start_view`: `studio`/`pill`, Vorgabe Standard) und **Position** (`placement`: `top` Oben Mitte, `center` Bildschirmmitte, `bottom` Unten Mitte, `last` Letzte Position, Vorgabe). Wer das Fenster bei Oben oder Unten wegzieht, wechselt damit auf Letzte Position; die Stelle wird gemerkt und beim nächsten Öffnen benutzt.
 - **Verschieben**: auf eine freie Fläche klicken (die Hand schließt sich) und frei in alle Richtungen ziehen. Die Position wird gespeichert (`position`, `lift`) und auf den Bereich zwischen den Leisten begrenzt.
 - **Hell/Dunkel** folgt der Systemeinstellung, auch während Whisptastic offen ist.
 - Ohne `gtk4-layer-shell` öffnet sich ein normales Fenster mit derselben Oberfläche.

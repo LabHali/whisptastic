@@ -557,9 +557,17 @@ def whisper_command(language, threads=4, model=None, gpu=None):
 
 # EOF on the control pipe is the only graceful stop. The sandbox has its own wall-clock
 # watchdog even if GTK is stuck and the audio graph is producing no samples.
+# pw-record writes stdout through stdio: 4096-byte blocks, one every 128 ms at 16 kHz (measured). With
+# coreutils' libstdbuf (what `stdbuf -o0` preloads) each PipeWire cycle is written at once, about every
+# 43 ms, so the level display follows the voice three times sooner. Without the library: 128 ms blocks.
+STDBUF_LIB = Path('/usr/libexec/coreutils/libstdbuf.so')
 RECORD_CONTROL = r'''
-limit=$1; shift
-/usr/bin/pw-record "$@" </dev/null &
+limit=$1; unbuffered=$2; shift 2
+if [[ -n $unbuffered ]]; then
+    LD_PRELOAD=$unbuffered _STDBUF_O=0 /usr/bin/pw-record "$@" </dev/null &
+else
+    /usr/bin/pw-record "$@" </dev/null &
+fi
 rec=$!
 IFS= read -r -t "$limit" unused
 if (( $? != 1 )); then
@@ -578,12 +586,14 @@ def recorder_command(path, target):
     return box() + [*readonly('/usr/lib64', '/usr/lib64'), '--symlink', 'usr/lib64', '/lib64',
                     *readonly('/usr/share/pipewire', '/usr/share/pipewire'),
                     *readonly('/usr/bin/pw-record', '/usr/bin/pw-record'),
+                    *(readonly(STDBUF_LIB, STDBUF_LIB) if STDBUF_LIB.is_file() else []),
                     *readonly('/usr/bin/bash', '/usr/bin/bash'),
                     *readonly(path / 'pipewire-0', '/run/voice/pipewire-0'),
                     '--setenv', 'XDG_RUNTIME_DIR', '/run/voice',
                     '--setenv', 'PIPEWIRE_RUNTIME_DIR', '/run/voice',
                     '--remount-ro', '/', '--', '/usr/bin/bash', '-c', RECORD_CONTROL,
-                    'voice-capture', str(HOLD_SECONDS + 2), '--remote=pipewire-0',
+                    'voice-capture', str(HOLD_SECONDS + 2), str(STDBUF_LIB) if STDBUF_LIB.is_file() else '',
+                    '--remote=pipewire-0',
                     '--media-category=Capture', '--rate=16000', '--channels=1', '--format=s16',
                     '-P', '{ node.dont-reconnect = true node.dont-fallback = true }',
                     '--latency=20ms', '--raw', f'--sample-count={RATE * (HOLD_SECONDS + 2)}',

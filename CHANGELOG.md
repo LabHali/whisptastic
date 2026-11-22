@@ -9,6 +9,18 @@ Versionsnummern nach [Semantic Versioning](https://semver.org/lang/de/): MAJOR.M
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-11-22
+
+### Added
+- Position **Bildschirmmitte** (`placement: "center"`), mittig in der Höhe zwischen den Leisten.
+
+### Changed
+- Pegelanzeige reagiert etwa doppelt so schnell. `pw-record` schrieb über den stdio-Puffer nur alle 128 ms
+  (4096 Byte); mit `libstdbuf` aus coreutils (wie `stdbuf -o0`, nur lesend in die Sandbox eingebunden)
+  kommt der Ton alle ~43 ms, gemessen durch die Sandbox. Fehlt die Bibliothek, bleibt es bei 128 ms.
+- Der Anzeigepuffer richtet sich nach der gemessenen Paketgröße: 75 ms statt fest 150 ms.
+- Pegeltest: Balken steigt in ~50 ms (vorher ~75 ms) und fällt in ~200 ms (vorher ~300 ms).
+
 ## [1.5.0] - 2026-11-22
 
 ### Added

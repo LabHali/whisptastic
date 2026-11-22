@@ -93,8 +93,8 @@ class VoiceMeter:
     FLOOR_DB = -60.0  # empty bar
     TOP_DB = -9.0  # full bar: loud speech close to the microphone
     GATE_DB = 6.0  # dB above room noise that still counts as silence
-    RISE = 0.55  # per 25 ms frame: reaches a syllable within ~75 ms
-    FALL = 0.12  # per 25 ms frame: falls over ~300 ms, so gaps between words do not flicker
+    RISE = 0.7  # per 25 ms frame: reaches a syllable within ~50 ms
+    FALL = 0.22  # per 25 ms frame: falls within ~200 ms, quick but no flicker between words
     HOLD_FRAMES = 32  # peak marker stays 0.8 s
     NOISE_RISE = 0.05  # dB per 25 ms frame the room-noise estimate may climb
 

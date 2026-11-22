@@ -154,7 +154,7 @@ def runtime_dir():
 
 
 def lock_runtime(path):
-    fd = os.open(path / 'herdr-voice.lock', os.O_CLOEXEC | os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600)
+    fd = os.open(path / 'whisptastic.lock', os.O_CLOEXEC | os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError as exc:
@@ -389,8 +389,9 @@ class Hardware:
         return self.gpu_ready or (self.gpus[0] if self.gpus else None)
 
 
-def pci_name(vendor, device, sources=PCI_IDS):
+def pci_name(vendor, device, sources=None):
     """Marketing name from the system's pci.ids, e.g. 'Phoenix1 [Radeon 740M / 760M / 780M]'."""
+    sources = PCI_IDS if sources is None else sources  # looked up at call time, so tests can swap it
     vendor, device = vendor.lower().removeprefix('0x'), device.lower().removeprefix('0x')
     for path in sources:
         try:
@@ -424,6 +425,7 @@ def gpu_title(sysfs):
 
 def narrow(name, cpu):
     brand, _, models = name.partition(' ')
+    models = models.removesuffix(' Graphics')  # pci.ids: 'Radeon 740M / 760M / 780M Graphics'
     options = [m.strip() for m in models.split('/') if m.strip()]
     if len(options) == 1:
         return f'{brand} {options[0]}'  # 'Radeon 780M /' -> 'Radeon 780M'
@@ -559,7 +561,7 @@ def whisper_command(language, threads=4, model=None, gpu=None):
 # watchdog even if GTK is stuck and the audio graph is producing no samples.
 # pw-record writes stdout through stdio: 4096-byte blocks, one every 128 ms at 16 kHz (measured). With
 # coreutils' libstdbuf (what `stdbuf -o0` preloads) each PipeWire cycle is written at once, so the level display
-# follows the voice three times sooner. Measured 22.11.2026 (PipeWire 1.6.11, KDE laptop), timestamps of each read()
+# follows the voice three times sooner. Measured with PipeWire 1.6.11, timestamps of each read()
 # on the pipe: plain 4096 bytes every 128-130 ms; unbuffered 1310-1366 bytes every ~43 ms; through Audio.frames()
 # in this sandbox a median of 41 ms between new frames. --latency=20ms is only a request; the graph quantum wins.
 # Without the library: 128 ms blocks.

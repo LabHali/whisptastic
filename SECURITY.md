@@ -8,8 +8,7 @@ issue. Report them privately via GitHub: **Security › Report a vulnerability**
 Helpful: affected version (`VERSION`), steps to reproduce, expected and actual behaviour. I usually answer within a
 week. Only the latest version is supported.
 
-How Whisptastic is sandboxed and which residual risks are accepted on purpose is described in the README, section
-"Security and privacy".
+How Whisptastic is sandboxed and which residual risks are accepted on purpose: [docs/security.md](docs/security.md).
 
 ## Deutsch
 
@@ -19,5 +18,4 @@ melden, sondern privat über GitHub: Reiter **Security › Report a vulnerabilit
 Hilfreich sind: betroffene Version (`VERSION`), Schritte zum Nachstellen, erwartetes und tatsächliches Verhalten. Ich
 antworte in der Regel innerhalb einer Woche. Unterstützt wird jeweils nur die neueste Version.
 
-Wie Whisptastic abgeschottet ist und welche Restrisiken bewusst akzeptiert sind, steht in der README im Abschnitt
-„Sicherheit und Datenschutz“.
+Wie Whisptastic abgeschottet ist und welche Restrisiken bewusst akzeptiert sind: [docs/de/sicherheit.md](docs/de/sicherheit.md).

@@ -9,7 +9,7 @@ import stat
 import subprocess
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 import wave
 
 import backend
@@ -19,7 +19,7 @@ import voice
 i18n.set_language('de')  # the assertions below read German texts; English has its own tests
 
 # Never touch the real user preferences from tests.
-voice.SETTINGS = Path(backend.runtime_dir()) / f'herdr-voice-test-{os.getpid()}' / 'settings.json'
+voice.SETTINGS = Path(backend.runtime_dir()) / f'whisptastic-test-{os.getpid()}' / 'settings.json'
 
 
 class BackendTests(unittest.TestCase):
@@ -45,9 +45,9 @@ class BackendTests(unittest.TestCase):
 
     def test_lock_and_anonymous_inode(self):
         # Private lock directory: independent of a VOX window that may be open right now.
-        runtime = Path(backend.runtime_dir()) / f'herdr-voice-locktest-{os.getpid()}'
+        runtime = Path(backend.runtime_dir()) / f'whisptastic-locktest-{os.getpid()}'
         runtime.mkdir(mode=0o700)
-        self.addCleanup(lambda: (runtime / 'herdr-voice.lock').unlink(missing_ok=True) or runtime.rmdir())
+        self.addCleanup(lambda: (runtime / 'whisptastic.lock').unlink(missing_ok=True) or runtime.rmdir())
         fd = backend.lock_runtime(runtime)
         try:
             with self.assertRaises(backend.VoiceError):
@@ -236,7 +236,7 @@ class BackendTests(unittest.TestCase):
         self.assertIn('--new-session', cmd)
 
     def test_gpu_choice_prefers_amd_card_with_most_vram(self):
-        root = Path(backend.runtime_dir()) / f'herdr-voice-gputest-{os.getpid()}'
+        root = Path(backend.runtime_dir()) / f'whisptastic-gputest-{os.getpid()}'
         self.addCleanup(subprocess.run, ['/usr/bin/rm', '-r', '--', str(root)], check=False)
         cards = {'renderD128': ('0x1002', '536870912'),     # laptop iGPU (512 MB)
                  'renderD129': ('0x1002', '17163091968'),   # dedicated card (16 GB)
@@ -433,7 +433,7 @@ class HardwareTests(unittest.TestCase):
 
     def test_cpu_cores_threads_and_gpu_name(self):
         cpuinfo, drm, ids = self.fake_system()
-        with patch('backend.PCI_IDS', (ids,)), patch.object(backend.pci_name, '__defaults__', ((ids,),)), patch('backend.gpu_device', return_value=None):
+        with patch('backend.PCI_IDS', (ids,)), patch('backend.gpu_device', return_value=None):
             hw = backend.detect_hardware(cpuinfo, drm)
         self.assertEqual((hw.cores, hw.threads), (2, 4))
         self.assertEqual(hw.cpu, 'AMD Ryzen 7 7840U w/ Radeon 780M')
@@ -442,7 +442,7 @@ class HardwareTests(unittest.TestCase):
 
     def test_other_vendor_is_named_but_not_used(self):
         cpuinfo, drm, ids = self.fake_system('0x10de', '0x2684')
-        with patch('backend.PCI_IDS', (ids,)), patch.object(backend.pci_name, '__defaults__', ((ids,),)), patch('backend.gpu_device', return_value=None):
+        with patch('backend.PCI_IDS', (ids,)), patch('backend.gpu_device', return_value=None):
             hw = backend.detect_hardware(cpuinfo, drm)
         self.assertEqual(hw.gpus, ['NVIDIA GeForce RTX 4090'])
         import settings_window
@@ -452,16 +452,18 @@ class HardwareTests(unittest.TestCase):
     def test_odd_sysfs_and_names(self):
         cpuinfo, drm, ids = self.fake_system()
         (self.tmp / 'pci' / 'vendor').write_bytes(b'\xff\xfe')
-        with patch('backend.PCI_IDS', (ids,)), patch.object(backend.pci_name, '__defaults__', ((ids,),)), patch('backend.gpu_device', return_value=None):
+        with patch('backend.PCI_IDS', (ids,)), patch('backend.gpu_device', return_value=None):
             self.assertEqual(backend.detect_hardware(cpuinfo, drm).gpus, [])  # undecodable: skipped, no crash
         self.assertEqual(backend.narrow('AMD Radeon 780M /', 'Ryzen w/ Radeon 780M'), 'AMD Radeon 780M')
+        self.assertEqual(backend.narrow('AMD Radeon 740M / 760M / 780M Graphics', 'AMD Ryzen 7 7840U w/ Radeon 780M'),
+                         'AMD Radeon 780M')  # pci.ids writes 'Graphics' after the last model
         dev = self.tmp / 'intel'
         dev.mkdir()
         (dev / 'vendor').write_text('0x8086')
         (dev / 'device').write_text('0x7d55')
         intel_ids = self.tmp / 'intel.ids'
         intel_ids.write_text('8086  Intel Corporation\n\t7d55  Meteor Lake-P [Intel Arc Graphics]\n')
-        with patch('backend.PCI_IDS', (intel_ids,)), patch.object(backend.pci_name, '__defaults__', ((intel_ids,),)):
+        with patch('backend.PCI_IDS', (intel_ids,)):
             self.assertEqual(backend.gpu_title(dev), 'Intel Arc Graphics')
 
     def test_subtitle_names_the_amd_card_next_to_intel(self):
@@ -725,7 +727,7 @@ class KeyStateTests(unittest.TestCase):
         return silence, speech
 
     def test_wave_hides_room_noise_and_follows_speech(self):
-        # Two real USB microphone measurements: low gain (-50/-37/-7) and high gain (-38/-20/-9 dBFS).
+        # Two real USB condenser mic measurements: low gain (-50/-37/-7) and high gain (-38/-20/-9 dBFS).
         for silence_db, speech_dbs in ((-50.5, (-42, -36, -30, -24, -7)), (-37.6, (-30, -24, -20, -14, -9))):
             with self.subTest(silence=silence_db):
                 silence, speech = self.wave_run(silence_db, speech_dbs)
@@ -850,19 +852,19 @@ class KeyStateTests(unittest.TestCase):
         self.w.audio.start.assert_called_once_with('test-mic')
 
     @staticmethod
-    def pipewire(default='alsa_input.usb-microphone', bluetooth_source=False, bluetooth_idle=False):
+    def pipewire(default='alsa_input.usb-mic', bluetooth_source=False, bluetooth_idle=False):
         """Shape of real `pw-dump` output (trimmed to the fields VOX reads)."""
         objects = [
             {'id': 45, 'type': 'PipeWire:Interface:Device', 'info': {'props': {
-                'device.description': 'Ryzen HD Audio Controller', 'device.bus': 'pci', 'device.api': 'alsa'}}},
+                'device.description': 'HD Audio Controller', 'device.bus': 'pci', 'device.api': 'alsa'}}},
             {'id': 107, 'type': 'PipeWire:Interface:Device', 'info': {'props': {
-                'device.description': 'Generic USB Microphone', 'device.bus': 'usb', 'device.api': 'alsa'}}},
+                'device.description': 'USB Mic', 'device.bus': 'usb', 'device.api': 'alsa'}}},
             {'id': 60, 'type': 'PipeWire:Interface:Node', 'info': {'props': {
                 'media.class': 'Audio/Source', 'node.name': 'alsa_input.pci-mic1', 'device.id': 45,
-                'node.description': 'Ryzen HD Audio Controller Digital Microphone', 'priority.session': 2000}}},
+                'node.description': 'HD Audio Controller Digital Microphone', 'priority.session': 2000}}},
             {'id': 111, 'type': 'PipeWire:Interface:Node', 'info': {'props': {
-                'media.class': 'Audio/Source', 'node.name': 'alsa_input.usb-microphone', 'device.id': 107,
-                'node.description': 'Generic USB Microphone Analoges Stereo', 'priority.session': 2109}}},
+                'media.class': 'Audio/Source', 'node.name': 'alsa_input.usb-mic', 'device.id': 107,
+                'node.description': 'USB Mic Analoges Stereo', 'priority.session': 2109}}},
             {'id': 70, 'type': 'PipeWire:Interface:Node', 'info': {'props': {
                 'media.class': 'Audio/Sink', 'node.name': 'alsa_output.hdmi', 'node.description': 'HDMI'}}},
             {'id': 0, 'type': 'PipeWire:Interface:Metadata', 'props': {'metadata.name': 'default'},
@@ -870,25 +872,25 @@ class KeyStateTests(unittest.TestCase):
         ]
         if bluetooth_source or bluetooth_idle:
             objects.append({'id': 200, 'type': 'PipeWire:Interface:Device', 'info': {
-                'props': {'device.description': 'BT Headphones', 'device.api': 'bluez5', 'device.bus': 'bluetooth'},
+                'props': {'device.description': 'BT Headset', 'device.api': 'bluez5', 'device.bus': 'bluetooth'},
                 'params': {'EnumProfile': [{'name': 'a2dp-sink', 'available': 'yes'},
                                            {'name': 'headset-head-unit', 'available': 'yes'}]}}})
         if bluetooth_source:
             objects.append({'id': 201, 'type': 'PipeWire:Interface:Node', 'info': {'props': {
                 'media.class': 'Audio/Source', 'node.name': 'bluez_input.02_00_00_00_00_01.0', 'device.id': 200,
-                'node.description': 'BT Headphones', 'priority.session': 2010}}})
+                'node.description': 'BT Headset', 'priority.session': 2010}}})
         return objects
 
     def test_inventory_uses_system_names_and_connection_type(self):
         inv = backend.parse_inventory(self.pipewire())
         self.assertEqual([m.title for m in inv.microphones],
-                         ['Generic USB Microphone Analoges Stereo · USB', 'Ryzen HD Audio Controller Digital Microphone · Intern'])
-        self.assertEqual(inv.default, 'alsa_input.usb-microphone')
+                         ['HD Audio Controller Digital Microphone · Intern', 'USB Mic Analoges Stereo · USB'])
+        self.assertEqual(inv.default, 'alsa_input.usb-mic')
         self.assertEqual(inv.idle_headsets, [])
 
     def test_bluetooth_headset_is_detected_with_and_without_active_microphone(self):
         active = backend.parse_inventory(self.pipewire(bluetooth_source=True))
-        self.assertIn('BT Headphones · Bluetooth', [m.title for m in active.microphones])
+        self.assertIn('BT Headset · Bluetooth', [m.title for m in active.microphones])
         self.assertEqual(active.idle_headsets, [])
         idle = backend.parse_inventory(self.pipewire(bluetooth_idle=True))
         self.assertNotIn('bluetooth', [m.kind for m in idle.microphones])
@@ -896,9 +898,9 @@ class KeyStateTests(unittest.TestCase):
         self.assertIn('Profil „Headset“', idle.idle_headsets[0])
 
     def test_bluetooth_headset_with_voice_profile_disabled_in_system(self):
-        # Real Bluetooth headphones: WirePlumber allows only A2DP (bluez5.roles), no HFP/HSP.
+        # Headset whose WirePlumber config allows only A2DP (bluez5.roles), no HFP/HSP.
         objects = self.pipewire() + [{'id': 139, 'type': 'PipeWire:Interface:Device', 'info': {
-            'props': {'device.description': 'BT Headphones', 'device.api': 'bluez5', 'device.bus': 'bluetooth',
+            'props': {'device.description': 'BT Headset', 'device.api': 'bluez5', 'device.bus': 'bluetooth',
                       'device.form-factor': 'headset'},
             'params': {'EnumProfile': [{'name': 'off', 'available': 'yes'}, {'name': 'a2dp-sink', 'available': 'yes'}]}}}]
         inv = backend.parse_inventory(objects)
@@ -910,12 +912,12 @@ class KeyStateTests(unittest.TestCase):
         inv = backend.parse_inventory(self.pipewire(default='alsa_input.pci-mic1'))
         self.assertEqual(backend.resolve_microphone('auto', inv)[0].name, 'alsa_input.pci-mic1')
         unplugged = backend.parse_inventory(self.pipewire(default='alsa_input.gone'))
-        self.assertEqual(backend.resolve_microphone('auto', unplugged)[0].name, 'alsa_input.usb-microphone')
+        self.assertEqual(backend.resolve_microphone('auto', unplugged)[0].name, 'alsa_input.usb-mic')
 
     def test_fixed_microphone_falls_back_when_disconnected(self):
         inv = backend.parse_inventory(self.pipewire(default='alsa_input.pci-mic1'))
-        self.assertEqual(backend.resolve_microphone('alsa_input.usb-microphone', inv),
-                         (inv.find('alsa_input.usb-microphone'), None))
+        self.assertEqual(backend.resolve_microphone('alsa_input.usb-mic', inv),
+                         (inv.find('alsa_input.usb-mic'), None))
         mic, note = backend.resolve_microphone('bluez_input.gone', inv)
         self.assertEqual(mic.name, 'alsa_input.pci-mic1')
         self.assertIn('nicht verbunden', note)
@@ -1485,7 +1487,7 @@ class MicrophoneMenuTests(unittest.TestCase):
         with patch('voice.load_settings', return_value={}):
             self.w = voice.VoiceWindow(SimpleNamespace(host='Pi', language='de'))
         self.inventory = backend.AudioInventory(
-            [backend.Microphone('usb-mic', 'Generic USB Microphone', 'usb', 1000), backend.Microphone('int-mic', 'Intern', 'internal', 500)],
+            [backend.Microphone('usb-mic', 'USB Mic', 'usb', 1000), backend.Microphone('int-mic', 'Intern', 'internal', 500)],
             'usb-mic', [])
 
     def tearDown(self):
@@ -1632,9 +1634,9 @@ class ClaudeOverlayTests(unittest.TestCase):
         import tempfile
         self.editor = load_claude_editor()
         self.runtime = Path(tempfile.mkdtemp())
-        self.root = self.runtime / 'herdr-voice-claude.test'
+        self.root = self.runtime / 'whisptastic-claude.test'
         self.root.mkdir(mode=0o700)
-        self.env = patch.dict(os.environ, {'HERDR_VOICE_CLAUDE_TMP': str(self.root)})
+        self.env = patch.dict(os.environ, {'WHISPTASTIC_CLAUDE_TMP': str(self.root)})
         self.env.start()
         self.runtime_patch = patch.object(self.editor, 'runtime_dir', return_value=self.runtime)
         self.runtime_patch.start()
@@ -1686,7 +1688,7 @@ class ClaudeOverlayTests(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in path.parent.iterdir()), [path.name])  # no temp file left
 
     def test_only_the_topmost_running_claude_process_counts(self):
-        env = {b'VISUAL': str(self.editor.EDITOR).encode(), b'HERDR_VOICE_CLAUDE_TMP': str(self.root).encode()}
+        env = {b'VISUAL': str(self.editor.EDITOR).encode(), b'WHISPTASTIC_CLAUDE_TMP': str(self.root).encode()}
         replies = {('pane', 'get', 'wH:p1'): {'result': {'pane': {'agent_session': {'agent': 'claude'}}}},
                    ('pane', 'process-info', '--pane', 'wH:p1'): {'result': {'process_info': {
                        'foreground_processes': [{'pid': 300}, {'pid': 200}, {'pid': 100}]}}}}
@@ -1744,12 +1746,181 @@ class ClaudeOverlayTests(unittest.TestCase):
             self.assertEqual(self.editor.overlay(), 0)
         herdr.assert_not_called()
 
+    def test_editor_appends_dictation_to_claudes_draft(self):
+        folder = self.root / f'claude-{os.getuid()}'
+        folder.mkdir(mode=0o700)
+        draft = folder / 'claude-prompt-12345678-1234-1234-1234-123456789abc.md'
+        draft.write_bytes(b'vorher')
+        draft.chmod(0o600)
+        import bridge
+        with patch.object(self.editor.sys, 'argv', ['claude-editor', str(draft)]), \
+                patch.object(self.editor, 'ConversationView', MagicMock()), \
+                patch.object(bridge, 'drop_typeahead') as flush, \
+                patch.object(self.editor, 'dictate', return_value=b'Hallo Claude'):
+            self.assertEqual(self.editor.main(), 0)
+        self.assertEqual(draft.read_bytes(), b'vorher\n\nHallo Claude')
+        flush.assert_called_once()
+
     def test_bad_pane_ids_are_rejected(self):
         for bad in ('wH:p1; rm -rf ~', '--help', ''):
             with patch.dict(os.environ, {'HERDR_ACTIVE_PANE_ID': bad}), \
                     patch.object(self.editor, 'herdr') as herdr:
                 self.assertEqual(self.editor.overlay(), 1, bad)
         herdr.assert_not_called()
+
+
+def load_codex_editor():
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_loader
+    loader = SourceFileLoader('codex_editor', str(Path(__file__).with_name('codex-editor')))
+    module = module_from_spec(spec_from_loader('codex_editor', loader))
+    loader.exec_module(module)
+    return module
+
+
+class DraftBridgeTests(unittest.TestCase):
+    """Shared editor contract of Claude and Codex: append as a draft, never send, never clobber."""
+
+    def setUp(self):
+        import tempfile
+        import bridge
+        self.bridge = bridge
+        self.folder = Path(tempfile.mkdtemp())
+        self.folder.chmod(0o700)
+        self.addCleanup(__import__('shutil').rmtree, self.folder)
+        flush = patch.object(bridge, 'drop_typeahead')
+        self.flush = flush.start()
+        self.addCleanup(flush.stop)
+
+    def draft(self, text=b'', mode=0o600, name='draft.md'):
+        path = self.folder / name
+        path.write_bytes(text)
+        path.chmod(mode)
+        return path
+
+    def fill(self, path, produce):
+        with self.bridge.open_in_private_folder(self.folder, path.name) as draft:
+            self.bridge.fill_draft(draft, produce)
+        return path.read_bytes()
+
+    def test_dictation_is_appended_after_a_blank_line(self):
+        self.assertEqual(self.fill(self.draft(b'vorher'), lambda parent: b'Hallo'), b'vorher\n\nHallo')
+        self.assertEqual(self.fill(self.draft(b''), lambda parent: b'Hallo'), b'Hallo')
+        self.flush.assert_called()  # typed-ahead Enter never reaches the harness
+
+    def test_empty_or_cancelled_dictation_changes_nothing(self):
+        self.assertEqual(self.fill(self.draft(b'vorher'), lambda parent: None), b'vorher')
+        self.assertEqual(self.fill(self.draft(b'vorher'), lambda parent: b''), b'vorher')
+
+    def test_nothing_is_written_when_the_harness_ended(self):
+        path = self.draft(b'vorher')
+        with patch.object(self.bridge.select, 'select', return_value=([1], [], [])):
+            self.assertEqual(self.fill(path, lambda parent: b'Hallo'), b'vorher')
+
+    def test_draft_changed_meanwhile_is_left_alone(self):
+        path = self.draft(b'vorher')
+
+        def produce(parent):
+            path.write_bytes(b'anders')
+            return b'Hallo'
+        with self.assertRaises(backend.VoiceError):
+            self.fill(path, produce)
+        self.assertEqual(path.read_bytes(), b'anders')
+
+    def test_unsafe_files_are_refused(self):
+        with self.assertRaises(backend.VoiceError):
+            self.fill(self.draft(b'x', mode=0o644), lambda parent: b'Hallo')
+        target = self.draft(b'x', name='target.md')
+        (self.folder / 'link.md').symlink_to(target)
+        with self.assertRaises(OSError):
+            self.fill(self.folder / 'link.md', lambda parent: b'Hallo')
+        os.link(target, self.folder / 'second.md')
+        with self.assertRaises(backend.VoiceError):
+            self.fill(target, lambda parent: b'Hallo')
+        self.folder.chmod(0o750)
+        with self.assertRaises(backend.VoiceError):
+            self.fill(self.draft(b'x', name='other.md'), lambda parent: b'Hallo')
+
+    def test_harness_name_is_passed_to_whisptastic(self):
+        seen = []
+
+        def popen(argv, **kwargs):
+            seen.append(argv)
+            raise FileNotFoundError
+        with patch.object(self.bridge.subprocess, 'Popen', side_effect=popen), self.assertRaises(FileNotFoundError):
+            self.bridge.dictate(0, 'Codex')
+        self.assertEqual(seen, [[str(Path.home() / '.local/bin/whisptastic'), '--host', 'Codex']])
+
+
+class CodexEditorTests(unittest.TestCase):
+    """Codex CLI: Ctrl+G opens $VISUAL with $CODEX_HOME/editor/.tmpXXXXXX.md (measured, codex-cli 0.165.0)."""
+
+    def setUp(self):
+        import tempfile
+        import bridge
+        self.editor = load_codex_editor()
+        self.home = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__('shutil').rmtree, self.home)
+        (self.home / 'editor').mkdir(mode=0o700)
+        env = patch.dict(os.environ, {'CODEX_HOME': str(self.home)})
+        env.start()
+        self.addCleanup(env.stop)
+        flush = patch.object(bridge, 'drop_typeahead')
+        flush.start()
+        self.addCleanup(flush.stop)
+
+    def test_only_codex_drafts_are_recognised(self):
+        good = self.home / 'editor' / '.tmp7zTxGe.md'
+        self.assertTrue(self.editor.is_codex_draft(str(good)))
+        for bad in (self.home / '.tmp7zTxGe.md', self.home / 'editor' / 'notes.md',
+                    self.home / 'editor' / '.tmp7zTxGe.txt', self.home / 'other' / 'editor' / '.tmp7zTxGe.md',
+                    Path('/tmp/.tmp7zTxGe.md')):
+            self.assertFalse(self.editor.is_codex_draft(str(bad)), bad)
+
+    def test_codex_home_via_symlink_or_dots_still_matches(self):
+        link = self.home.parent / f'{self.home.name}-link'
+        link.symlink_to(self.home)
+        self.addCleanup(link.unlink)
+        with patch.dict(os.environ, {'CODEX_HOME': str(link)}):
+            self.assertTrue(self.editor.is_codex_draft(str(self.home / 'editor' / '.tmp7zTxGe.md')))
+        self.assertTrue(self.editor.is_codex_draft(str(self.home / 'editor' / '..' / 'editor' / '.tmp7zTxGe.md')))
+
+    def test_missing_fallback_editor_is_reported(self):
+        with patch.object(self.editor.sys, 'argv', ['codex-editor', '/tmp/COMMIT_EDITMSG']), \
+                patch.object(self.editor.os, 'execv', side_effect=FileNotFoundError), patch('sys.stderr'):
+            self.assertEqual(self.editor.main(), 1)
+
+    def test_other_files_open_in_a_normal_editor(self):
+        with patch.object(self.editor.sys, 'argv', ['codex-editor', '/tmp/COMMIT_EDITMSG']), \
+                patch.object(self.editor.os, 'execv', side_effect=SystemExit(0)) as execv, \
+                patch.object(self.editor, 'dictate') as dictate:
+            with self.assertRaises(SystemExit):
+                self.editor.main()
+        execv.assert_called_once_with('/usr/bin/nano', ['/usr/bin/nano', '--', '/tmp/COMMIT_EDITMSG'])
+        dictate.assert_not_called()
+
+    def test_dictation_lands_in_the_codex_draft(self):
+        path = self.home / 'editor' / '.tmpAbC123.md'
+        path.write_bytes(b'vorher')
+        path.chmod(0o600)
+        with patch.object(self.editor.sys, 'argv', ['codex-editor', str(path)]), \
+                patch.object(self.editor, 'dictate', return_value=b'Hallo Codex') as dictate:
+            self.assertEqual(self.editor.main(), 0)
+        self.assertEqual(path.read_bytes(), b'vorher\n\nHallo Codex')
+        self.assertEqual(dictate.call_args.args[1], 'Codex')
+
+    def test_failure_leaves_the_draft_and_reports(self):
+        path = self.home / 'editor' / '.tmpAbC123.md'
+        path.write_bytes(b'vorher')
+        path.chmod(0o644)  # readable by others: refused
+        with patch.object(self.editor.sys, 'argv', ['codex-editor', str(path)]), \
+                patch.object(self.editor, 'dictate') as dictate, patch('sys.stderr'):
+            self.assertEqual(self.editor.main(), 1)
+        dictate.assert_not_called()
+        self.assertEqual(path.read_bytes(), b'vorher')
+
+    def test_whisptastic_accepts_codex_as_host(self):
+        self.assertIn('Codex', voice.HOSTS)
 
 
 def time_now():

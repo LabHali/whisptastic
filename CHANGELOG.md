@@ -9,23 +9,46 @@ Versionsnummern nach [Semantic Versioning](https://semver.org/lang/de/): MAJOR.M
 
 ## [Unreleased]
 
-## [1.6.2] - 2026-11-22
+## [1.7.0] - 2026-11-22
 
-Dokumentation, Lizenz und Sicherheitsrichtlinie.
+Neu: Anschluss für Codex. Programm, Einstellungen und Starter heißen einheitlich `whisptastic`.
+
+### Added
+- Codex-Anschluss: `codex-voice` startet Codex mit Whisptastic als externem Editor, Diktat mit Strg+G. Gemessen mit
+  codex-cli 0.165.0: Codex zeigt das Gespräch während des Diktats weiter an, der Text wird an den Entwurf angehängt,
+  nichts wird gesendet. Neue Datei `codex-editor`, Host `Codex`.
+- `bridge.py`: gemeinsamer Teil der Editor-Adapter (Whisptastic starten, Entwurf sicher öffnen, anhängen, Tippen
+  währenddessen verwerfen). `claude-editor` nutzt ihn ebenfalls.
+- Tests für den Codex-Adapter und den gemeinsamen Entwurfsweg (154 Unit-Tests).
+
+### Changed
+- Interne Namen von `herdr-voice` auf `whisptastic`: Programmordner `~/.local/share/whisptastic/`, Einstellungen
+  `~/.config/whisptastic/`, Starter `~/.local/bin/whisptastic`, Erweiterungen `whisptastic.ts`, Umgebungsvariable
+  `WHISPTASTIC_CLAUDE_TMP`. `install.sh` übernimmt alte Einstellungen, entfernt alte Starter und Erweiterungen (nur wenn
+  ihr Inhalt von Whisptastic stammt) und stellt die Herdr-Taste mit Sicherung um.
+- Fehlermeldung der Editor-Adapter vereinheitlicht (`editor.failed`).
+- `install.sh`: Herdr-Zeile wird wörtlich ersetzt und danach geprüft, Pfade werden aufgelöst verglichen (`pwd -P`),
+  `--check` schreibt auch keinen Python-Cache mehr.
+- `codex-voice` legt den Entwurfsordner von Codex privat an (Codex selbst nutzt die umask, gemessen 0755 bei umask
+  022) und bricht ab, wenn es sich über eine zweite Kopie im PATH selbst aufrufen würde.
+- Hinweis „Kein Erkennungsmodell“ verweist auf `./install.sh` statt auf die README.
+
+### Fixed
+- Grafikkarten-Name: `pci.ids` schreibt bei manchen Karten „Graphics“ hinter das letzte Modell
+  (z. B. „Radeon 740M / 760M / 780M Graphics“). Die Zuordnung über den Prozessornamen klappt jetzt auch dann.
+- Hardware-Test las die `pci.ids` des Testrechners statt der Testdatei (Standardwert zur Ladezeit gebunden).
+
+## [1.6.2] - 2026-11-22
 
 ### Added
 - `LICENSE` (PolyForm Shield 1.0.0), `THIRD_PARTY.md` (fremde Bestandteile, Lizenzen, Namensnennung für NVIDIA
   Parakeet), `SECURITY.md` (Sicherheitslücken privat melden).
-- Englische README (`README.md`) und englische Modell-Doku (`MODELS.md`); die deutschen Fassungen heißen
+- Englische README (`README.md`) und englische Modell-Doku (`MODELS.md`). Die deutschen Fassungen heißen
   `README.de.md` und `MODELLE.md`, oben jeweils ein Sprachumschalter.
-- Screenshots in `docs/screenshots/` (Standard, Mini, Einstellungen; Deutsch/Englisch; hell/dunkel passend zum
+- Screenshots in `docs/screenshots/` (Standard, Mini, Einstellungen, Deutsch/Englisch, hell/dunkel passend zum
   GitHub-Design).
 - Automatische Tests auf GitHub (`.github/workflows/tests.yml`): Fedora 44 im Container, GTK auf weston ohne
   Bildschirm, Prüfung der Shell-Skripte und des Modellkatalogs. Nur Leserechte, Action per Commit-Hash fest.
-
-### Changed
-- Private Angaben aus der Doku entfernt (Name im Text, eigene Geräte-Einrichtung, Sicherungspfade).
-- Installation per `git clone` beschrieben; Abschnitt „Warum lokal“.
 
 ### Fixed
 - Zwei Tests setzten stillschweigend ein installiertes Modell voraus und scheiterten auf einem frischen System.
@@ -34,9 +57,9 @@ Dokumentation, Lizenz und Sicherheitsrichtlinie.
 
 ### Fixed
 - Mit mehreren Bildschirmen öffnete Whisptastic unten links statt an der eingestellten Position. KWin meldet den
-  Bildschirm erst, wenn eine Fläche etwas zeigt; Whisptastic war bis zur Platzierung ganz unsichtbar (Deckkraft 0)
+  Bildschirm erst, wenn eine Fläche etwas zeigt. Whisptastic war bis zur Platzierung ganz unsichtbar (Deckkraft 0)
   und wartete auf genau diese Meldung. Jetzt 1 % Deckkraft bis zur Platzierung (nicht sichtbar), und bei jeder
-  Bildschirm-Meldung wird neu platziert. Live geprüft auf drei Bildschirmen: alle vier Positionen in Standard und
+  Bildschirm-Meldung wird neu platziert. Live geprüft auf mehreren Bildschirmen: alle vier Positionen in Standard und
   Mini sowie der Wechsel über die Einstellungen.
 
 - Brach der Ton ab, während der Anzeigepuffer halb voll war, fror die
@@ -46,7 +69,7 @@ Dokumentation, Lizenz und Sicherheitsrichtlinie.
 
 ### Changed
 - Pegeltest: 36 schmale Segmente statt 10 breiter, Anzeige so breit wie die Felder. Die Kante gleitet mit jedem
-  Bildschirmbild (Teil-Segment leuchtet anteilig) statt in 25-ms-Schritten zu springen; ohne Bewegung wird nichts
+  Bildschirmbild (Teil-Segment leuchtet anteilig) statt in 25-ms-Schritten zu springen. Ohne Bewegung wird nichts
   gezeichnet.
 
 ### Added
@@ -61,7 +84,7 @@ Dokumentation, Lizenz und Sicherheitsrichtlinie.
 
 ### Changed
 - Pegelanzeige reagiert etwa doppelt so schnell. `pw-record` schrieb über den stdio-Puffer nur alle 128 ms
-  (4096 Byte); mit `libstdbuf` aus coreutils (wie `stdbuf -o0`, nur lesend in die Sandbox eingebunden)
+  (4096 Byte). Mit `libstdbuf` aus coreutils (wie `stdbuf -o0`, nur lesend in die Sandbox eingebunden)
   kommt der Ton alle ~43 ms, gemessen durch die Sandbox. Fehlt die Bibliothek, bleibt es bei 128 ms.
 - Der Anzeigepuffer richtet sich nach der gemessenen Paketgröße: 75 ms statt fest 150 ms.
 - Pegeltest: Balken steigt in ~50 ms (vorher ~75 ms) und fällt in ~200 ms (vorher ~300 ms).
@@ -70,7 +93,7 @@ Dokumentation, Lizenz und Sicherheitsrichtlinie.
 
 ### Added
 - Einstellung **Position** (Bedienung): Oben Mitte, Unten Mitte oder Letzte Position. Gespeichert als
-  `placement`; fehlt der Wert oder ist er ungültig, gilt Letzte Position (das bisherige Verhalten).
+  `placement`. Fehlt der Wert oder ist er ungültig, gilt Letzte Position (das bisherige Verhalten).
   Zieht man das Fenster bei Oben oder Unten weg, springt die Einstellung auf Letzte Position.
   Vorbild: Handy („Overlay Position“) und die Idee „Custom position“ aus dessen Issue #2390.
 
@@ -78,13 +101,13 @@ Dokumentation, Lizenz und Sicherheitsrichtlinie.
 - Die kleine Ansicht heißt „Mini“ statt „Pille“, wie „Mini Recorder“ bei VoiceInk und „Mini Player“ bei
   Spotube und Cider.
 - Umschalt-Knopf: Bild-im-Bild-Symbol ohne Text (wie Spotube/Cider), zurück mit Pfeilen nach außen.
-  Symbole liegen jetzt in `icons/` (`whisptastic-mini-symbolic.svg`, `whisptastic-expand-symbolic.svg`); nur dieser
+  Symbole liegen jetzt in `icons/` (`whisptastic-mini-symbolic.svg`, `whisptastic-expand-symbolic.svg`). Nur dieser
   Ordner ist Suchpfad für Symbole. `install.sh` entfernt die beiden Dateien aus 1.4.0.
 
 ### Fixed
 - Ein Klick mit leichtem Verwackeln (bis 4 px) verschiebt nichts mehr und schaltet Oben/Unten nicht auf
   Letzte Position.
-- Oben wartet auf die gemessene freie Höhe (ohne Leisten); bis dahin steht das Fenster unten statt halb über
+- Oben wartet auf die gemessene freie Höhe (ohne Leisten). Bis dahin steht das Fenster unten statt halb über
   der oberen Leiste.
 - Die Zeile Position erscheint nur, wenn Whisptastic sich selbst platziert (gtk4-layer-shell), sonst hätte sie
   keine Wirkung.
@@ -93,51 +116,53 @@ Dokumentation, Lizenz und Sicherheitsrichtlinie.
 
 ### Added
 - Einstellung **Ansicht beim Öffnen** (Bedienung): Standard oder Pille. Gespeichert als `start_view` in
-  settings.json; fehlt der Wert oder ist er ungültig, öffnet Whisptastic wie bisher in der Standardansicht.
+  settings.json. Fehlt der Wert oder ist er ungültig, öffnet Whisptastic wie bisher in der Standardansicht.
   Vorbild: „Recorder Style“ in VoiceInk und „Overlay Style“ in Handy.
 
 ### Changed
 - Der Knopf zur Pille war ein Pfeil nach unten direkt neben dem Pfeil des Mikrofon-Menüs und las sich wie ein
-  zweites Ausklappmenü. Jetzt ein beschrifteter Knopf „Pille“ mit Kapsel-Symbol; in der Pille führt ein
+  zweites Ausklappmenü. Jetzt ein beschrifteter Knopf „Pille“ mit Kapsel-Symbol. In der Pille führt ein
   Fenster-Symbol zurück. Eigene Symbole `whisptastic-pill-symbolic.svg` und `whisptastic-studio-symbolic.svg`.
-- Aufnahmeknopf zeigt einen roten Punkt wie in üblichen Aufnahme-Apps; der Pause-Knopf bleibt neutral.
+- Aufnahmeknopf zeigt einen roten Punkt wie in üblichen Aufnahme-Apps. Der Pause-Knopf bleibt neutral.
 - Sichtbarer Name „Studio“ heißt jetzt „Standard“ (Code-Name `studio` bleibt).
 
 ## [1.3.1] - 2026-11-22
 
+Sicherheits- und Stabilitätskorrekturen.
+
 ### Fixed
-- Esc bei offenem Mikrofon-Menü schloss die ganze App samt Aufnahme; Space/Enter starteten oder beendeten
+- Esc bei offenem Mikrofon-Menü schloss die ganze App samt Aufnahme, Space/Enter starteten oder beendeten
   dahinter ein Diktat. Tasten gehören jetzt dem offenen Menü, Esc schließt nur das Menü.
-- Menü per Tastatur bedienbar; Tastaturfokus zeigt einen dezenten grauen Ring (nie blau) statt gar nichts.
+- Menü per Tastatur bedienbar, Tastaturfokus zeigt einen dezenten grauen Ring (nie blau) statt gar nichts.
 - `install.sh` lief bei kaputtem `models.json` mit halbem Katalog weiter. Jetzt dieselbe strenge Prüfung wie in
   der App (alle Felder mit Typ, genau ein Standardmodell, keine Doppelten), sonst Abbruch.
-- Ein fehlerhafter Katalogeintrag (z. B. Wortfehler als Text) konnte den Start der App verhindern; er wird jetzt
+- Ein fehlerhafter Katalogeintrag (z. B. Wortfehler als Text) konnte den Start der App verhindern. Er wird jetzt
   übersprungen. `"model": []` in settings.json führte zu einem Absturz beim Transkribieren.
 - App nutzt ein Modell nur, wenn seine Größe exakt zum Katalog passt.
 - Downloads: Ordner im Modellverzeichnis (atomares Verschieben), Größenlimit, nur HTTPS auch bei Weiterleitung.
 - `--herdr`: lehnt Herdr die geänderte Konfiguration ab, wird der alte Stand wiederhergestellt.
 - `--model ""` meldet „Unbekanntes Modell“.
 - Hardware: unlesbare sysfs-Daten stürzen nicht mehr ab, „Intel Arc Graphics“ statt „Intel Intel …“, bei
-  Intel plus AMD wird die AMD-Karte genannt. Erkennung läuft bei jedem Öffnen der Einstellungen; der
+  Intel plus AMD wird die AMD-Karte genannt. Erkennung läuft bei jedem Öffnen der Einstellungen. Der
   wirkungslose zusätzliche Aufruf beim Start ist entfernt.
 - Pegel: Hochpass startet auf dem Signal (kein Sprung bei Gleichspannungsanteil), Raumrauschen steigt nur
   2 dB/s (Dauersprechen leert den Balken nicht), Taktfehler im FramePacer (0,025/0,025 ergab 0).
 - Mikrofon-Menü: eine PipeWire-Abfrage statt drei, Hinweis statt stiller Ablehnung während einer Aufnahme.
-- `claude-editor`: gelöschter Arbeitsordner bricht das Diktat nicht mehr ab; bei SIGTERM/SIGHUP wird Claudes
+- `claude-editor`: gelöschter Arbeitsordner bricht das Diktat nicht mehr ab. Bei SIGTERM/SIGHUP wird Claudes
   Bildschirm trotzdem wiederhergestellt.
 
 ### Changed
 - Hinweis zu 1.1.0: Whisper Turbo und Klein sind seitdem in der Auswahl sichtbar, wenn installiert (vorher nur
-  per settings.json); die Info-Karte nennt ihre schlechteren Messwerte.
+  per settings.json). Die Info-Karte nennt ihre schlechteren Messwerte.
 
 ## [1.3.0] - 2026-11-22
 
 ### Added
 - Hardware-Erkennung automatisch bei jedem Öffnen der Einstellungen: Prozessor mit Kernen und Threads,
-  Grafikkarte mit Namen aus `pci.ids` des Systems. Nur `/proc` und `/sys`, kein Fremdprogramm, gemessen 1,3–1,5 ms.
-- Einstellungen zeigen „AMD Radeon 780M · Vulkan“ statt fest „AMD · Vulkan“, und bei anderen Karten den Grund,
-  warum sie nicht genutzt wird (nicht unterstützt, Vulkan-Build fehlt, keine Karte).
-- Neue Zeile „Prozessor“ mit Modell, Kernen und Threads; die Thread-Zahl ist einstellbar, wenn die Grafikkarte
+  Grafikkarte mit Namen aus `pci.ids` des Systems. Nur `/proc` und `/sys`, kein Fremdprogramm, gemessen 1,3 bis 1,5 ms.
+- Einstellungen zeigen zum Beispiel „AMD Radeon 780M · Vulkan“ statt fest „AMD · Vulkan“, und bei anderen Karten den
+  Grund, warum sie nicht genutzt wird (nicht unterstützt, Vulkan-Build fehlt, keine Karte).
+- Neue Zeile „Prozessor“ mit Modell, Kernen und Threads. Die Thread-Zahl ist einstellbar, wenn die Grafikkarte
   aus ist.
 
 ## [1.2.0] - 2026-11-22
@@ -145,7 +170,7 @@ Dokumentation, Lizenz und Sicherheitsrichtlinie.
 ### Added
 - Mikrofon direkt im Hauptfenster wählen: Klick auf den Mikrofon-Chip öffnet ein Menü mit „Automatisch“ und
   allen verbundenen Mikrofonen (Haken am gewählten), unten „Pegeltest und Einstellungen …“. Während einer
-  Aufnahme ist der Chip gesperrt; ein laufender Abschnitt behält sein Gerät.
+  Aufnahme ist der Chip gesperrt. Ein laufender Abschnitt behält sein Gerät.
 
 ### Changed
 - Die Mikrofonliste baut Hauptfenster und Einstellungen aus derselben Funktion (`microphone_choices`).
@@ -186,7 +211,7 @@ Dokumentation, Lizenz und Sicherheitsrichtlinie.
 Erste Version.
 
 ### Added
-- Diktat-Overlay für Pi, OMP und Claude Code in HerdR, lokale Erkennung mit whisper.cpp (Parakeet TDT 0.6B v3).
+- Diktat-Overlay für Pi, OMP und Claude Code, lokale Erkennung mit whisper.cpp (Parakeet TDT 0.6B v3).
 - Aufnahme und Erkennung in Sandboxen ohne Netzwerk, Audio nur als namenlose Datei im Arbeitsspeicher.
 - Text landet immer als bearbeitbarer Entwurf, nie automatisch gesendet.
 - Einstellungen: Mikrofon mit Live-Test, Modell, Grafikkarte (AMD/Vulkan), Threads, Leertasten-Modus, Sprache

@@ -1,0 +1,61 @@
+#!/usr/bin/python3 -EsB
+"""Adapter for Codex CLI's external editor (Ctrl+G opens $VISUAL with the current draft).
+
+Measured with codex-cli 0.165.0: Codex writes the draft to $CODEX_HOME/editor/.tmpXXXXXX.md
+(folder 0700, file 0600), keeps the conversation on screen ("Save and close external editor to continue")
+and loads the file back as the new draft once the editor exits. The file is deleted by Codex afterwards.
+Whisptastic appends the dictation there. Sending stays the user's own Enter.
+"""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+from backend import VoiceError
+from bridge import dictate, fill_draft, open_in_private_folder
+from i18n import t
+
+DRAFT_NAME = re.compile(r'\.tmp[A-Za-z0-9]{6}\.md')
+
+
+def codex_home():
+    value = os.environ.get('CODEX_HOME')
+    return Path(value) if value else Path.home() / '.codex'
+
+
+def is_codex_draft(value):
+    """True for Codex' own draft file. Both sides resolved, so a relative or symlinked CODEX_HOME still matches."""
+    path = Path(value)
+    if not DRAFT_NAME.fullmatch(path.name):
+        return False
+    try:
+        return path.parent.resolve(strict=True) == (codex_home() / 'editor').resolve(strict=True)
+    except OSError:
+        return False
+
+
+def normal_editor(args):
+    try:
+        os.execv('/usr/bin/nano', ['/usr/bin/nano', '--', *args])
+    except OSError:
+        print(t('editor.no_fallback'), file=sys.stderr)
+        return 1
+
+
+def main():
+    if len(sys.argv) != 2 or not is_codex_draft(sys.argv[1]):
+        # Tools started by Codex inherit $VISUAL; anything that is not Codex' own draft gets a normal editor.
+        return normal_editor(sys.argv[1:])
+    path = Path(sys.argv[1])
+    try:
+        with open_in_private_folder(path.parent.resolve(strict=True), path.name) as draft:
+            fill_draft(draft, lambda parent: dictate(parent, 'Codex'))
+    except (OSError, KeyError, ValueError, TypeError, AttributeError, VoiceError, subprocess.SubprocessError):
+        print(t('editor.failed'), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

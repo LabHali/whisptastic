@@ -78,10 +78,10 @@ DEFAULT_POSITION = 0.5  # horizontal centre of the layer as a share of the monit
 HIDDEN_OPACITY = 0.01
 WAVE_BARS = 128  # 25 ms per point: the last ~3 s of speech
 WAVE_FRAME = 0.02  # s between redraws (~50 fps cap)
-WAVE_NOISE = -55.0  # dBFS start guess; measured rooms with a USB microphone: -50 (low gain) and -38 (high gain)
+WAVE_NOISE = -55.0  # dBFS start guess; typical USB condenser mics: about -50 (low gain) to -38 (high gain)
 NOISE_WINDOW = 120  # 3 s of 25 ms frames; quietest 10 % = room noise, loudest 10 % = full height
 WAVE_GATE = 4.0  # dB above the tracked noise that still shows as flat
-MUTED_DB = -72.0  # a muted USB microphone delivers about -84 dBFS; a real room is near -50
+MUTED_DB = -72.0  # a muted mic delivers about -84 dBFS; a real room is near -50
 MUTED_TICKS = 80  # 2 s of 25 ms frames
 WAVE_MIN_SPAN = 14.0  # dB from flat to full height at least, so noise never fills the meter
 WAVE_CURVE = 0.7  # < 1 lifts quiet syllables so soft speech moves the wave visibly
@@ -106,7 +106,7 @@ DOT = {
 DOT_COLOUR = {'idle': 'idle', 'paused': 'idle', 'connecting': 'rec', 'live': 'rec', 'processing': 'accent',
               'done': 'ok', 'failed': 'warn'}
 DOT_PULSE = 1.6  # s per ring of the live indicator
-SETTINGS = Path.home() / '.config/herdr-voice/settings.json'
+SETTINGS = Path.home() / '.config/whisptastic/settings.json'
 
 
 def load_settings():
@@ -1487,11 +1487,14 @@ class VoiceWindow:
         return self.exit_code
 
 
+HOSTS = ('Pi', 'OMP', 'Claude Code', 'Codex')  # harnesses with an adapter that takes the text as a draft
+
+
 def main():
     harden_process()
     parser = argparse.ArgumentParser(description=t('app.description'))
     parser.add_argument('--language', default='de', choices=('de', 'en', 'auto'))
-    parser.add_argument('--host', choices=('Pi', 'OMP', 'Claude Code'), help=argparse.SUPPRESS)
+    parser.add_argument('--host', choices=HOSTS, help=argparse.SUPPRESS)
     parser.add_argument('--pi', dest='host', action='store_const', const='Pi', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.host and not all(stat.S_ISFIFO(os.fstat(fd).st_mode) or stat.S_ISSOCK(os.fstat(fd).st_mode)

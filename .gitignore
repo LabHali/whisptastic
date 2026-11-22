@@ -1,6 +1,31 @@
+# Python
 __pycache__/
 *.pyc
+
+# Local state, never published
 .claude/
+.codex/
+.vscode/
+.idea/
+.env
+.env.*
 settings.json
+whisptastic-pending*
+
+# Recordings and logs (Whisptastic never writes these, this is a safety net)
 *.wav
+*.mp3
+*.flac
+*.ogg
+*.opus
+*.m4a
+*.webm
+*.pcm
+*.raw
 *.log
+
+# Editor and backup leftovers
+*.bak
+*.orig
+*.swp
+*~

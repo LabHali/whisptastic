@@ -10,7 +10,7 @@ from pathlib import Path
 
 LANGUAGES = ('en', 'de')
 CHOICES = ('auto', 'en', 'de')
-SETTINGS = Path.home() / '.config/herdr-voice/settings.json'
+SETTINGS = Path.home() / '.config/whisptastic/settings.json'
 
 STRINGS = {
     # language picker
@@ -18,8 +18,8 @@ STRINGS = {
     'lang.en': {'en': 'English', 'de': 'English'},
     'lang.de': {'en': 'Deutsch', 'de': 'Deutsch'},
     # window, buttons, tooltips
-    'app.description': {'en': 'Whisptastic – local dictation for Wayland', 'de': 'Whisptastic – lokales Diktat für Wayland'},
-    'app.recording_title': {'en': '● Whisptastic – recording', 'de': '● Whisptastic – Aufnahme'},
+    'app.description': {'en': 'Whisptastic: local dictation for Wayland', 'de': 'Whisptastic: lokales Diktat für Wayland'},
+    'app.recording_title': {'en': '● Whisptastic · recording', 'de': '● Whisptastic · Aufnahme'},
     'tip.close': {'en': 'Close (Esc)', 'de': 'Schließen (Esc)'},
     'tip.compact': {'en': 'Mini view (P)', 'de': 'Mini-Ansicht (P)'},
     'view.studio': {'en': 'Standard', 'de': 'Standard'},
@@ -92,7 +92,7 @@ STRINGS = {
     'error.runtime_missing': {'en': 'No private tmpfs runtime folder available.', 'de': 'Kein privates tmpfs-Runtime-Verzeichnis verfügbar.'},
     'error.already_open': {'en': 'A dictation window is already open.', 'de': 'Ein Sprachfenster ist bereits geöffnet.'},
     'error.no_microphone': {'en': 'No microphone found. Connect one or check PipeWire.', 'de': 'Kein Mikrofon gefunden. Gerät anschließen oder PipeWire prüfen.'},
-    'error.no_model': {'en': 'No recognition model installed. See the README.', 'de': 'Kein Erkennungsmodell installiert. Siehe README.'},
+    'error.no_model': {'en': 'No recognition model installed. Run ./install.sh in the Whisptastic folder.', 'de': 'Kein Erkennungsmodell installiert. ./install.sh im Whisptastic-Ordner ausführen.'},
     'error.stuck': {'en': 'A local process does not exit; nothing sent.', 'de': 'Lokaler Prozess beendet sich nicht; nichts gesendet.'},
     'error.too_big': {'en': 'Transcript too large; nothing sent.', 'de': 'Transkript ist zu groß; nichts gesendet.'},
     'error.utf8': {'en': 'Speech recognition returned invalid UTF-8.', 'de': 'Spracherkennung lieferte ungültiges UTF-8.'},
@@ -219,11 +219,13 @@ STRINGS = {
     'model.more': {'en': 'More models: ./install.sh --list-models in the Whisptastic folder',
                    'de': 'Weitere Modelle: ./install.sh --list-models im Whisptastic-Ordner'},
     # Claude adapter
-    'claude.failed': {'en': 'Local dictation failed – Claude draft not changed.',
-                      'de': 'Lokales Diktat fehlgeschlagen – Claude-Entwurf nicht übernommen.'},
     'claude.not_taken': {'en': 'Claude did not take the draft. Press Ctrl+Alt+V in the Claude input to try again.',
                          'de': 'Claude hat den Entwurf nicht übernommen. Strg+Alt+V im Claude-Eingabefeld versucht es erneut.'},
-    'claude.overlay_failed': {'en': 'Dictation failed – nothing inserted.', 'de': 'Diktat fehlgeschlagen – nichts eingefügt.'},
+    'editor.failed': {'en': 'Local dictation failed. Draft not changed.',
+                      'de': 'Lokales Diktat fehlgeschlagen. Entwurf nicht verändert.'},
+    'editor.no_fallback': {'en': 'This file is not a chat draft, and /usr/bin/nano is missing to open it.',
+                           'de': 'Diese Datei ist kein Chat-Entwurf, und /usr/bin/nano zum Öffnen fehlt.'},
+    'claude.overlay_failed': {'en': 'Dictation failed. Nothing inserted.', 'de': 'Diktat fehlgeschlagen. Nichts eingefügt.'},
 }
 
 _current = ['en']

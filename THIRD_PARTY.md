@@ -1,12 +1,12 @@
 # Third-party components · Fremde Bestandteile
 
 Whisptastic itself is licensed under PolyForm Shield 1.0.0 (see `LICENSE`). It bundles **no** third-party code and **no** model weights.
-Everything below is downloaded on your own machine from the original source or is part of the operating system; the
+Everything below is downloaded on your own machine from the original source or is part of the operating system. The
 respective project licenses apply.
 
 Whisptastic selbst steht unter der PolyForm Shield 1.0.0 (siehe `LICENSE`). Es enthält **keinen** fremden Code und **keine**
 Modellgewichte. Alles Folgende wird auf dem eigenen Rechner aus der Originalquelle geladen oder ist Teil des
-Betriebssystems; es gelten die Lizenzen der jeweiligen Projekte.
+Betriebssystems. Es gelten die Lizenzen der jeweiligen Projekte.
 
 | Bestandteil | Woher | Lizenz | Nutzung |
 |---|---|---|---|
@@ -20,16 +20,16 @@ Betriebssystems; es gelten die Lizenzen der jeweiligen Projekte.
 | coreutils `libstdbuf` | Systempaket | GPL-3.0-or-later | ungepufferte Aufnahme (nur zur Laufzeit geladen, nicht mitgeliefert) |
 
 Attribution for the Parakeet weights under CC-BY-4.0: "Parakeet TDT 0.6B v3" © NVIDIA Corporation, licensed under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); converted to ggml by ggml-org. Whisptastic does not modify
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Converted to ggml by ggml-org. Whisptastic does not modify
 the weights.
 
-Product names mentioned (Claude Code, Pi, OMP, HerdR, KDE, Fedora, NVIDIA, OpenAI, Hugging Face and others) belong to
+Product names mentioned (Claude Code, Codex, Pi, OMP, Herdr, KDE, Fedora, NVIDIA, OpenAI, Hugging Face and others) belong to
 their owners and are only used to describe what Whisptastic works with. Whisptastic is not affiliated with any of them.
 
 Namensnennung für die Parakeet-Gewichte nach CC-BY-4.0: „Parakeet TDT 0.6B v3“ © NVIDIA Corporation, lizenziert
-unter [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); in ggml umgewandelt von ggml-org. Whisptastic
+unter [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). In ggml umgewandelt von ggml-org. Whisptastic
 verändert die Gewichte nicht.
 
-Genannte Produktnamen (Claude Code, Pi, OMP, HerdR, KDE, Fedora, NVIDIA, OpenAI, Hugging Face und andere) gehören
+Genannte Produktnamen (Claude Code, Codex, Pi, OMP, Herdr, KDE, Fedora, NVIDIA, OpenAI, Hugging Face und andere) gehören
 ihren Inhabern und dienen nur der Beschreibung, womit Whisptastic zusammenarbeitet. Whisptastic ist mit keinem dieser
 Anbieter verbunden.

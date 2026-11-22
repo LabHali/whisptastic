@@ -10,19 +10,19 @@ const TEXT = {
   en: {
     desc: 'Local dictation as a draft (Ctrl+Alt+V)', help: 'Local dictation in the Whisptastic window · Esc cancels',
     usage: (c) => `Usage: /${c} [de|en|auto]`, busy: 'Dictation needs an idle session.',
-    cancelled: 'Dictation cancelled – nothing inserted.', invalidReply: 'Invalid dictation reply – nothing inserted.',
-    unavailable: 'Dictation window not available.', ended: 'Dictation ended – nothing inserted.',
-    failed: 'Dictation window failed.', empty: 'Invalid or empty dictation – nothing inserted.',
-    changed: 'Session or editor changed – nothing inserted.', inserted: 'Dictation inserted – not sent.',
+    cancelled: 'Dictation cancelled. Nothing inserted.', invalidReply: 'Invalid dictation reply. Nothing inserted.',
+    unavailable: 'Dictation window not available.', ended: 'Dictation ended. Nothing inserted.',
+    failed: 'Dictation window failed.', empty: 'Invalid or empty dictation. Nothing inserted.',
+    changed: 'Session or editor changed. Nothing inserted.', inserted: 'Dictation inserted. Not sent.',
     conflict: (c) => `Shortcut already taken. Use /${c} instead.`,
   },
   de: {
     desc: 'Lokales Diktat als Entwurf (Strg+Alt+V)', help: 'Lokales Diktat im Whisptastic-Fenster · Esc bricht ab',
     usage: (c) => `Verwendung: /${c} [de|en|auto]`, busy: 'Diktat benötigt eine freie Sitzung.',
-    cancelled: 'Diktat abgebrochen – nichts eingefügt.', invalidReply: 'Ungültige Diktat-Antwort – nichts eingefügt.',
-    unavailable: 'Diktatfenster nicht verfügbar.', ended: 'Diktat beendet – nichts eingefügt.',
-    failed: 'Diktatfenster fehlgeschlagen.', empty: 'Ungültiges oder leeres Diktat – nichts eingefügt.',
-    changed: 'Sitzung oder Editor hat sich verändert – nichts eingefügt.', inserted: 'Diktat eingefügt – nicht gesendet.',
+    cancelled: 'Diktat abgebrochen. Nichts eingefügt.', invalidReply: 'Ungültige Diktat-Antwort. Nichts eingefügt.',
+    unavailable: 'Diktatfenster nicht verfügbar.', ended: 'Diktat beendet. Nichts eingefügt.',
+    failed: 'Diktatfenster fehlgeschlagen.', empty: 'Ungültiges oder leeres Diktat. Nichts eingefügt.',
+    changed: 'Sitzung oder Editor hat sich verändert. Nichts eingefügt.', inserted: 'Diktat eingefügt. Nicht gesendet.',
     conflict: (c) => `Tastenkürzel bereits belegt. Stattdessen /${c} verwenden.`,
   },
 };
@@ -30,7 +30,7 @@ const TEXT = {
 function uiLanguage() {
   let choice = 'auto';
   try {
-    const saved = JSON.parse(readFileSync(join(homedir(), '.config/herdr-voice/settings.json'), 'utf8')).ui_language;
+    const saved = JSON.parse(readFileSync(join(homedir(), '.config/whisptastic/settings.json'), 'utf8')).ui_language;
     if (saved === 'de' || saved === 'en') choice = saved;
   } catch {}
   if (choice !== 'auto') return choice;
@@ -78,7 +78,7 @@ export function registerVoice(pi, host, matchesKey, truncateToWidth, command = '
       const env = { HOME: home, PATH: '/usr/bin', LANG: 'C.UTF-8',
         XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY,
         XDG_ACTIVATION_TOKEN: process.env.XDG_ACTIVATION_TOKEN };
-      const child = spawn(join(home, '.local/bin/herdr-voice'), ['--host', host, '--language', language], {
+      const child = spawn(join(home, '.local/bin/whisptastic'), ['--host', host, '--language', language], {
         cwd: '/', env, stdio: ['pipe', 'pipe', 'ignore'],
       });
       let finished = false;

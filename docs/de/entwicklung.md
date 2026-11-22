@@ -1,0 +1,58 @@
+# Entwicklung
+
+[README](../../README.de.md) · [Einrichtung](einrichtung.md) · [Bedienung](bedienung.md) · [Modelle](modelle.md) · [Sicherheit](sicherheit.md) · [Fehlerhilfe](fehlerhilfe.md) · **Entwicklung**
+
+## Tests
+
+```sh
+/usr/bin/python3 -B -m unittest -v                      # Unit-Tests, ohne Mikro, ohne Modell
+VOICE_INTEGRATION=1 /usr/bin/python3 -B -m unittest -v  # plus echte Erkennung mit eSpeak (Whisper, Parakeet CPU und GPU)
+./install.sh --check                                    # Installation prüfen
+```
+
+GitHub lässt die Unit-Tests bei jedem Push laufen ([tests.yml](../../.github/workflows/tests.yml)): Fedora 44 im
+Container, GTK auf einem Wayland-Compositor ohne Bildschirm (weston), ohne Mikro, ohne Modelle, ohne Netzwerk aus den
+Tests. Derselbe Job prüft die Shell-Skripte und den Modellkatalog.
+
+Abgedeckt: Space-Modi, Start beim Drücken, Verwerfen mit Rückfrage, Startschutz, Fokusverlust, ausgefallene Abschnitte,
+Signalverlust, das 15-Minuten-Limit, Rückfall von Grafikkarte auf Prozessor, Dateigrößen-Limits, Pegelanzeige und
+Stumm-Erkennung, die Geräteliste (Systemnamen, USB, intern, Bluetooth-Zustände, Ersatzgerät, feindliche Gerätenamen),
+Wahl der Grafikkarte, Prüfung der Einstellungen, Platzierung und Ansichten, der Aufbau der Sandboxen und die
+Entwurfsübergabe an Claude und Codex.
+
+## Dateien
+
+| Datei | Zweck |
+| --- | --- |
+| `voice.py` | Overlay-Fenster (Standard und Mini, Position), Tasten-Zustandsautomat, Pegelanzeige |
+| `settings_window.py` | Einstellungsfenster, Mikrotest |
+| `backend.py` | Aufnahme, Sandboxen, Geräteliste, Modellwahl, Grafikkarte |
+| `i18n.py` | alle sichtbaren Texte auf Englisch und Deutsch, Sprachwahl |
+| `bridge.py` | gemeinsamer Teil der Adapter für den externen Editor: Whisptastic starten, an den Entwurf anhängen |
+| `claude-editor`, `bin/claude-voice` | Adapter und Starter für Claude Code |
+| `codex-editor`, `bin/codex-voice` | Adapter und Starter für Codex |
+| `harness.mjs` | Adapter für Pi und OMP (`registerVoice`) |
+| `bin/whisptastic` | Starter, lädt `gtk4-layer-shell` vor |
+| `models.json` | Modellkatalog |
+| `voice.css`, `whisptastic.svg`, `whisptastic-mark.svg`, `icons/` | Aussehen (hell und dunkel), App-Icon, Zeichen, symbolische Icons |
+| `install.sh` | Einrichtung und Prüfung |
+| `test_voice.py` | Tests |
+
+Im Code heißt die Standard-Ansicht `studio` und Mini `pill`. Das sind auch die Werte in `settings.json`.
+
+## Weiteren Agenten anbinden
+
+Ein dünner Adapter startet `~/.local/bin/whisptastic --host <Name>` mit privaten stdin- und stdout-Pipes.
+
+- stdin bleibt ohne Daten offen. Schließt es sich, bricht Whisptastic ab.
+- Bei Erfolg kommt einmal eine Zeile `{"version":1,"text":"…"}` zurück.
+- Der Adapter prüft, dass seine Sitzung noch da ist, und fügt den Text **nur als Entwurf** ein.
+- Erlaubte Namen stehen in `voice.HOSTS`.
+
+Kann der Agent für seine Eingabe einen externen Editor (`$VISUAL`) öffnen, erledigt `bridge.py` den Großteil, siehe
+`codex-editor` (etwa 50 Zeilen). Ein neues Modell in einem schon angebundenen Agenten braucht keinen Adapter.
+
+## Getestete Versionen
+
+Claude Code 2.1.328, codex-cli 0.165.0, Pi 1.6.0, OMP 19.0.1, Herdr 0.9.5, Fedora 44, KDE Plasma 6.8.3, PipeWire 1.6.11,
+WirePlumber 0.5.19, whisper.cpp v1.9.5.

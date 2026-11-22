@@ -10,14 +10,14 @@ fi
 # Remove draft folders left behind by a crashed session. Each folder holds a lock that Claude and all
 # its child processes inherit (fd 9); while any of them lives the lock is held and the folder stays.
 # Folders without a lock file (older versions) are never touched.
-for old in "$runtime"/herdr-voice-claude.*; do
+for old in "$runtime"/whisptastic-claude.* "$runtime"/herdr-voice-claude.*; do  # herdr-voice: name before 1.7.0
   [[ -d "$old" && ! -L "$old" && -O "$old" && -f "$old/.lock" && ! -L "$old/.lock" ]] || continue
   flock -n "$old/.lock" rm -r -- "$old" || true  # only succeeds when no process holds the lock
 done
-work=$(mktemp -d -- "$runtime/herdr-voice-claude.XXXXXXXX")
+work=$(mktemp -d -- "$runtime/whisptastic-claude.XXXXXXXX")
 trap 'rm -r -- "$work"' EXIT
 exec 9>"$work/.lock"
 flock -n 9
-export TMPDIR="$work" HERDR_VOICE_CLAUDE_TMP="$work"
-export VISUAL="$HOME/.local/share/herdr-voice/claude-editor" EDITOR="$HOME/.local/share/herdr-voice/claude-editor"
+export TMPDIR="$work" WHISPTASTIC_CLAUDE_TMP="$work"
+export VISUAL="$HOME/.local/share/whisptastic/claude-editor" EDITOR="$HOME/.local/share/whisptastic/claude-editor"
 "$HOME/.local/bin/claude" "$@"

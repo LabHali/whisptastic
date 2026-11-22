@@ -15,7 +15,7 @@ import time
 from i18n import t
 import i18n
 from backend import (Audio, HOLD_SECONDS, RATE, VoiceError, audio_inventory, engine_options, harden_process,
-                     lock_runtime, microphone_choices, resolve_microphone, runtime_dir)
+                     hardware, lock_runtime, microphone_choices, resolve_microphone, runtime_dir)
 
 os.environ['GDK_BACKEND'] = 'wayland'
 os.environ['GTK_IM_MODULE'] = 'simple'
@@ -434,6 +434,7 @@ class VoiceWindow:
     def __init__(self, args):
         self.args = args
         self.loop = GLib.MainLoop()
+        GLib.idle_add(lambda: hardware() and False)  # detect CPU and GPU at start-up, after the first frame
         self.window = Gtk.Window(title=APP_NAME, resizable=False, css_classes=['voice-window'])
         frame(self.window)
         install_style(self.window.get_display())

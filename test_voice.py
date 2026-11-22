@@ -325,6 +325,71 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(bad.returncode, 2)
 
 
+class HardwareTests(unittest.TestCase):
+    """CPU and GPU come from /proc and /sys, names from the system's pci.ids."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmp)
+
+    def fake_system(self, vendor='0x1002', device='0x15bf'):
+        cpuinfo = self.tmp / 'cpuinfo'
+        blocks = []
+        for n in range(4):  # 2 cores x 2 threads
+            blocks.append(f'processor\t: {n}\nmodel name\t: AMD Ryzen 7 7840U w/ Radeon 780M\n'
+                          f'physical id\t: 0\ncore id\t\t: {n // 2}\n')
+        cpuinfo.write_text('\n'.join(blocks))
+        dev = self.tmp / 'pci'
+        dev.mkdir()
+        (dev / 'vendor').write_text(vendor + '\n')
+        (dev / 'device').write_text(device + '\n')
+        drm = self.tmp / 'drm'
+        (drm / 'card1').mkdir(parents=True)
+        (drm / 'card1' / 'device').symlink_to(dev)
+        (drm / 'card1-DP-1').mkdir()
+        ids = self.tmp / 'pci.ids'
+        ids.write_text('# comment\n1002  Advanced Micro Devices, Inc. [AMD/ATI]\n\t15bf  Phoenix1 [Radeon 740M / 760M / 780M]\n'
+                       '10de  NVIDIA Corporation\n\t2684  AD102 [GeForce RTX 4090]\n')
+        return cpuinfo, drm, ids
+
+    def test_cpu_cores_threads_and_gpu_name(self):
+        cpuinfo, drm, ids = self.fake_system()
+        with patch('backend.PCI_IDS', (ids,)), patch.object(backend.pci_name, '__defaults__', ((ids,),)), patch('backend.gpu_device', return_value=None):
+            hw = backend.detect_hardware(cpuinfo, drm)
+        self.assertEqual((hw.cores, hw.threads), (2, 4))
+        self.assertEqual(hw.cpu, 'AMD Ryzen 7 7840U w/ Radeon 780M')
+        self.assertEqual(hw.gpus, ['AMD Radeon 780M'])  # connector dirs skipped, shared PCI id narrowed by CPU name
+        self.assertIsNone(hw.gpu_ready)
+
+    def test_other_vendor_is_named_but_not_used(self):
+        cpuinfo, drm, ids = self.fake_system('0x10de', '0x2684')
+        with patch('backend.PCI_IDS', (ids,)), patch.object(backend.pci_name, '__defaults__', ((ids,),)), patch('backend.gpu_device', return_value=None):
+            hw = backend.detect_hardware(cpuinfo, drm)
+        self.assertEqual(hw.gpus, ['NVIDIA GeForce RTX 4090'])
+        import settings_window
+        self.assertIn('NVIDIA GeForce RTX 4090', settings_window.gpu_subtitle(hw))
+        self.assertNotIn('Vulkan', settings_window.gpu_subtitle(hw))
+
+    def test_missing_files_never_crash(self):
+        with patch('backend.gpu_device', return_value=None):
+            hw = backend.detect_hardware(self.tmp / 'nope', self.tmp / 'nope')
+        self.assertEqual(hw.gpus, [])
+        self.assertGreaterEqual(hw.threads, 1)
+        import settings_window
+        self.assertEqual(settings_window.gpu_subtitle(hw), i18n.t('sub.gpu_none'))
+
+    def test_real_machine_is_detected_quickly(self):
+        import time
+        start = time.perf_counter()
+        hw = backend.hardware(refresh=True)
+        self.assertLess(time.perf_counter() - start, 0.5)
+        self.assertGreaterEqual(hw.threads, hw.cores)
+
+
 class EngineIntegrationTests(unittest.TestCase):
     """The default path (Parakeet, GPU if available) through the real sandbox, prlimit and model."""
 

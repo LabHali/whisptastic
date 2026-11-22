@@ -9,6 +9,16 @@ Versionsnummern nach [Semantic Versioning](https://semver.org/lang/de/): MAJOR.M
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-22
+
+### Added
+- Hardware-Erkennung beim Start (und bei jedem Öffnen der Einstellungen): Prozessor mit Kernen und Threads,
+  Grafikkarte mit Namen aus `pci.ids` des Systems. Nur `/proc` und `/sys`, kein Fremdprogramm, ~1 ms.
+- Einstellungen zeigen „AMD Radeon 780M · Vulkan“ statt fest „AMD · Vulkan“, und bei anderen Karten den Grund,
+  warum sie nicht genutzt wird (nicht unterstützt, Vulkan-Build fehlt, keine Karte).
+- Neue Zeile „Prozessor“ mit Modell, Kernen und Threads; die Thread-Zahl ist einstellbar, wenn die Grafikkarte
+  aus ist.
+
 ## [1.2.0] - 2026-11-22
 
 ### Added

@@ -327,6 +327,118 @@ def gpu_device():
     return pick_gpu(candidates)
 
 
+PCI_IDS = (Path('/usr/share/hwdata/pci.ids'), Path('/usr/share/misc/pci.ids'))
+VENDORS = {'0x1002': 'AMD', '0x10de': 'NVIDIA', '0x8086': 'Intel'}
+
+
+class Hardware:
+    """What this computer has, read from /proc and /sys at start-up (no subprocess, no network)."""
+
+    __slots__ = ('cpu', 'cores', 'threads', 'usable_threads', 'gpus', 'gpu_ready', 'vulkan_build')
+
+    def __init__(self, cpu, cores, threads, usable_threads, gpus, gpu_ready, vulkan_build):
+        self.cpu, self.cores, self.threads, self.usable_threads = cpu, cores, threads, usable_threads
+        self.gpus, self.gpu_ready, self.vulkan_build = gpus, gpu_ready, vulkan_build
+
+    @property
+    def gpu(self):
+        """Name of the GPU Whisptastic uses, else of the first one found, else None."""
+        return self.gpu_ready or (self.gpus[0] if self.gpus else None)
+
+
+def pci_name(vendor, device, sources=PCI_IDS):
+    """Marketing name from the system's pci.ids, e.g. 'Phoenix1 [Radeon 740M / 760M / 780M]'."""
+    vendor, device = vendor.lower().removeprefix('0x'), device.lower().removeprefix('0x')
+    for path in sources:
+        try:
+            with open(path, encoding='utf-8', errors='replace') as f:
+                in_vendor = False
+                for line in f:
+                    if line.startswith('#') or not line.strip():
+                        continue
+                    if not line.startswith('\t'):
+                        if in_vendor:
+                            return None
+                        in_vendor = line.startswith(vendor + '  ')
+                    elif in_vendor and line.startswith('\t' + device + '  '):
+                        return display_text(line.split('  ', 1)[1].strip(), 80)
+        except OSError:
+            continue
+    return None
+
+
+def gpu_title(sysfs):
+    vendor = (sysfs / 'vendor').read_text().strip()
+    name = pci_name(vendor, (sysfs / 'device').read_text().strip())
+    brand = VENDORS.get(vendor, 'GPU')
+    if name and '[' in name:  # 'Phoenix1 [Radeon 740M / 760M / 780M]' -> 'Radeon 740M / 760M / 780M'
+        name = name[name.index('[') + 1:name.rindex(']')] if ']' in name else name
+    return f'{brand} {name}' if name else brand
+
+
+def narrow(name, cpu):
+    brand, _, models = name.partition(' ')
+    options = [m.strip() for m in models.split('/')]
+    if len(options) > 1:
+        family = options[0].rsplit(' ', 1)[0]  # 'Radeon'
+        for option in options:
+            full = option if ' ' in option else f'{family} {option}'
+            if full in cpu:
+                return f'{brand} {full}'
+    return name
+
+
+def detect_hardware(cpuinfo=Path('/proc/cpuinfo'), drm=Path('/sys/class/drm')):
+    cpu, cores, threads = None, set(), 0
+    physical = core = None
+    try:
+        for line in cpuinfo.read_text(errors='replace').splitlines():
+            key, _, value = line.partition(':')
+            key, value = key.strip(), value.strip()
+            if key == 'processor':
+                threads += 1
+            elif key == 'model name' and cpu is None:
+                cpu = display_text(value, 80)
+            elif key == 'physical id':
+                physical = value
+            elif key == 'core id':
+                core = value
+                cores.add((physical, core))
+    except OSError:
+        pass
+    gpus = []
+    for card in sorted(drm.glob('card[0-9]*')):
+        if '-' in card.name:
+            continue  # connectors like card1-DP-1
+        try:
+            gpus.append(gpu_title((card / 'device').resolve()))
+        except OSError:
+            continue
+    ready = gpu_device()
+    ready_name = None
+    if ready is not None:
+        try:
+            ready_name = gpu_title(ready[1])
+        except OSError:
+            ready_name = 'AMD'
+    threads = threads or os.cpu_count() or 1
+    if cpu:  # 'Radeon 740M / 760M / 780M' share one PCI id; an APU's CPU name says which one it is
+        gpus = [narrow(name, cpu) for name in gpus]
+        ready_name = ready_name and narrow(ready_name, cpu)
+    return Hardware(cpu or t('hw.cpu_unknown'), len(cores) or threads, threads, len(os.sched_getaffinity(0)),
+                    gpus, ready_name, (GPU_BUILD / 'libggml-vulkan.so.0').is_file())
+
+
+_HARDWARE = []
+
+
+def hardware(refresh=False):
+    """Detected once per process (at app start); refresh=True reads again."""
+    if refresh or not _HARDWARE:
+        _HARDWARE[:] = [detect_hardware()]
+    return _HARDWARE[0]
+
+
 def gpu_available():
     return gpu_device() is not None
 

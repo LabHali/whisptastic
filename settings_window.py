@@ -11,7 +11,7 @@ from gi.repository import GLib, Gtk, Pango
 
 from i18n import t
 import i18n
-from backend import (Audio, CATALOG_BY_FILE, gpu_available, VoiceError, engine_options, installed_models,
+from backend import (Audio, CATALOG_BY_FILE, hardware, VoiceError, engine_options, installed_models,
                      audio_inventory, microphone_choices, resolve_microphone)
 import voice
 
@@ -32,6 +32,17 @@ def ellipsized_factory(chars):
         Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=chars, width_chars=chars)))
     factory.connect('bind', lambda _f, item: item.get_child().set_text(item.get_item().get_string()))
     return factory
+
+
+def gpu_subtitle(hw):
+    """What the system has and whether Whisptastic can use it, in one line."""
+    if hw.gpu_ready:
+        return t('sub.gpu_on', gpu=hw.gpu_ready)
+    if not hw.gpus:
+        return t('sub.gpu_none')
+    if hw.gpus[0].startswith('AMD') and not hw.vulkan_build:
+        return t('sub.gpu_no_build', gpu=hw.gpus[0])
+    return t('sub.gpu_unsupported', gpu=hw.gpus[0])
 
 
 def number(value, digits=1):
@@ -216,17 +227,20 @@ class SettingsWindow:
         self.info.set_tooltip_text(t('model.info_tip'))
         _line, self.model_sub = row(rows, t('row.model'), '', self.model, self.info)
         self.show_model_info()
-        gpu_ok = gpu_available()
+        hw = hardware(refresh=True)  # re-read on every open: a new card or driver shows up at once
+        gpu_ok = hw.gpu_ready is not None
         self.gpu = Gtk.Switch(active=options['gpu'] and gpu_ok, sensitive=gpu_ok)
         self.gpu.update_property([Gtk.AccessibleProperty.LABEL], [t('row.gpu')])
         self.gpu.connect('notify::active', self.gpu_changed)
-        row(rows, t('row.gpu'), t('sub.gpu_on') if gpu_ok else t('sub.gpu_off'), self.gpu)
-        cores = len(os.sched_getaffinity(0))
-        self.threads = Gtk.SpinButton.new_with_range(1, cores, 1)
-        self.threads.set_value(options['threads'])
+        row(rows, t('row.gpu'), gpu_subtitle(hw), self.gpu)
+        self.threads = Gtk.SpinButton.new_with_range(1, hw.usable_threads, 1)
+        self.threads.set_value(min(options['threads'], hw.usable_threads))
+        self.threads.set_tooltip_text(t('sub.cores', threads=hw.usable_threads))
+        self.threads.update_property([Gtk.AccessibleProperty.LABEL], [t('sub.cores', threads=hw.usable_threads)])
         self.threads.connect('value-changed', lambda b: self.save(threads=int(b.get_value())))
-        self.threads_row, _sub = row(rows, t('row.threads'), t('sub.cores', cores=cores), self.threads)
-        self.threads_row.set_visible(not self.gpu.get_active())  # only matters without the GPU
+        cpu = hw.cpu.split(' w/ ')[0]  # 'AMD Ryzen 7 7840U w/ Radeon 780M': the GPU has its own row
+        row(rows, t('row.cpu'), f"{cpu}\n{t('sub.cpu', cores=hw.cores, threads=hw.threads)}", self.threads)
+        self.threads.set_visible(not self.gpu.get_active())  # thread count only matters without the GPU
 
         # Controls
         rows = group(box, t('group.controls'))
@@ -371,7 +385,7 @@ class SettingsWindow:
 
     def gpu_changed(self, switch, _param):
         self.save(gpu=switch.get_active())
-        self.threads_row.set_visible(not switch.get_active())
+        self.threads.set_visible(not switch.get_active())
 
     def test_toggled(self, button):
         if button.get_active():

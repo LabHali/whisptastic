@@ -289,7 +289,7 @@ class FramePacer:
                 self.clock = now
                 return [(-100.0, -100.0)]
             return []
-        due = int((now - self.clock) / self.FRAME)
+        due = int((now - self.clock) / self.FRAME + 1e-6)  # 1e-6: 0.025 / 0.025 must not floor to 0
         if due <= 0:
             return []
         self.clock += due * self.FRAME
@@ -434,7 +434,6 @@ class VoiceWindow:
     def __init__(self, args):
         self.args = args
         self.loop = GLib.MainLoop()
-        GLib.idle_add(lambda: hardware() and False)  # detect CPU and GPU at start-up, after the first frame
         self.window = Gtk.Window(title=APP_NAME, resizable=False, css_classes=['voice-window'])
         frame(self.window)
         install_style(self.window.get_display())
@@ -577,7 +576,7 @@ class VoiceWindow:
         menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, css_classes=['voice-mic-menu'])
         menu.append(label(t('menu.microphone'), 'voice-menu-title'))
         menu.append(self.mic_list)
-        more = Gtk.Button(label=t('menu.mic_settings'), focusable=False, css_classes=['voice-menu-more'])
+        more = Gtk.Button(label=t('menu.mic_settings'), css_classes=['voice-menu-more'])
         more.connect('clicked', self.mic_settings_clicked)
         menu.append(more)
         self.mic_popover = Gtk.Popover(child=menu, has_arrow=False, css_classes=['voice-mic-popover'])
@@ -1095,7 +1094,18 @@ class VoiceWindow:
         self.deadline = None
         self.present_state(t('state.ready'), '', '')
 
+    def menu_open(self):
+        popover = getattr(self, 'mic_popover', None)
+        return popover is not None and popover.get_visible()
+
     def press(self, _keys, key, code, mods):
+        if self.menu_open():
+            # The window controller runs in the capture phase, before the menu. Keys belong to the open
+            # menu: Esc only closes it, Space/Enter must never start or finish a recording behind it.
+            if key == Gdk.KEY_Escape:
+                self.mic_popover.popdown()
+                return True
+            return False
         if key == Gdk.KEY_Escape:
             self.finish()
             return True
@@ -1152,6 +1162,8 @@ class VoiceWindow:
         return True
 
     def release(self, _keys, _key, code, _mods):
+        if self.menu_open() and code not in self.held:
+            return
         down = code in self.held
         self.held.discard(code)
         if not self.window.is_active() or not down:
@@ -1184,7 +1196,8 @@ class VoiceWindow:
     def fill_mic_menu(self):
         """Fresh device list each time the menu opens; the saved choice carries a check mark."""
         settings = load_settings()
-        choices, titles = microphone_choices(settings, audio_inventory())
+        self.mic_inventory = audio_inventory()  # one PipeWire query per menu, reused when a row is picked
+        choices, titles = microphone_choices(settings, self.mic_inventory)
         current = settings.get('microphone', 'auto')
         self.mic_list.remove_all()
         self.mic_choices = choices
@@ -1197,17 +1210,17 @@ class VoiceWindow:
             text.set_ellipsize(Pango.EllipsizeMode.END)
             text.set_max_width_chars(40)
             line.append(text)
-            self.mic_list.append(Gtk.ListBoxRow(child=line, focusable=False))
+            self.mic_list.append(Gtk.ListBoxRow(child=line))
 
     def mic_picked(self, _list, row):
         """Switch the microphone from the main window. Only between recordings: a running segment keeps
         the device it started with."""
         self.mic_popover.popdown()
         if self.state != 'pause':
+            self.detail.set_text(t('detail.mic_locked'))
             return
         choice = self.mic_choices[row.get_index()]
-        inventory = audio_inventory()
-        mic = inventory.find(choice)
+        mic = self.mic_inventory.find(choice)
         save_settings(microphone=choice, **({'microphone_title': mic.title} if mic else {}))
         try:
             self.microphone()

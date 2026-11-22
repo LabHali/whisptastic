@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import select
+import signal
 import stat
 import subprocess
 import sys
@@ -255,8 +256,12 @@ def overlay():
 
 def claude_tui():
     """Claude's "tui" setting as Claude resolves it: project local, project, then user settings."""
-    for path in (Path.cwd() / '.claude/settings.local.json', Path.cwd() / '.claude/settings.json',
-                 Path.home() / '.claude/settings.json'):
+    try:
+        here = Path.cwd()
+    except OSError:  # Claude's working folder was deleted: only the user settings remain
+        here = None
+    paths = ([here / '.claude/settings.local.json', here / '.claude/settings.json'] if here else [])
+    for path in paths + [Path.home() / '.claude/settings.json']:
         try:
             with open(path, encoding='utf-8') as f:
                 value = json.load(f).get('tui')
@@ -265,6 +270,10 @@ def claude_tui():
         if isinstance(value, str):
             return value
     return 'default'
+
+
+def raise_exit(signum, _frame):
+    raise SystemExit(128 + signum)
 
 
 class ConversationView:
@@ -281,6 +290,10 @@ class ConversationView:
         self.fd = None
 
     def __enter__(self):
+        # SIGTERM/SIGHUP while dictating must still run __exit__ (restore Claude's screen): turn them into
+        # SystemExit, which unwinds through the with block.
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, raise_exit)
         if claude_tui() != 'fullscreen':
             try:
                 self.fd = os.open('/dev/tty', os.O_WRONLY | os.O_NOCTTY | os.O_CLOEXEC)

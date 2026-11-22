@@ -244,3 +244,10 @@ window.voice-window.csd:backdrop { border-color: var(--line); }
   background: transparent; color: var(--sub); font-size: 12.5px; font-weight: 400; min-height: 32px;
 }
 .voice-window button.voice-menu-more:hover { background: var(--soft); color: var(--text); border-color: var(--line); }
+/* Keyboard focus (Tab / arrow keys only, never after a mouse click or on open): a neutral grey ring instead of
+   none, so keyboard users see where they are (WCAG 2.4.7) without any blue frame. */
+.voice-window button:focus-visible, .voice-window dropdown > button:focus-visible, .voice-window switch:focus-visible,
+.voice-window spinbutton:focus-within:focus-visible, .voice-window popover row:focus-visible,
+.voice-window list.voice-mic-list > row:focus-visible {
+  outline: 2px solid alpha(var(--sub), 0.55); outline-offset: 1px;
+}

@@ -41,12 +41,12 @@ Das Skript macht Folgendes:
 - prüft die Pakete;
 - kopiert die Programmdateien nach `~/.local/share/herdr-voice/`;
 - lädt whisper.cpp **v1.9.5** nach `~/.local/src/whisper.cpp` und baut es für den Prozessor (`build/`) und, wenn möglich, für die Grafikkarte (`build-vulkan/`);
-- lädt das Standardmodell (Parakeet q4_k) und mit `--model <id>` weitere Modelle aus `models.json` in einen leeren Ordner, vergleicht die **SHA256-Prüfsumme** und verschiebt es erst danach schreibgeschützt (`444`) an seinen Platz;
+- lädt das Standardmodell (Parakeet q4_k) und mit `--model <id>` weitere Modelle aus `models.json` in einen leeren Ordner im Modellverzeichnis, prüft **Größe und SHA256-Prüfsumme** und verschiebt es erst danach schreibgeschützt (`444`) an seinen Platz;
 - installiert Starter, Icon und Startmenü-Eintrag mit den Pfaden dieses Geräts;
 - legt die Pi/OMP-Erweiterungen an, falls Pi bzw. OMP installiert sind;
 - startet die Tests.
 
-Weicht eine Prüfsumme ab, bricht es ab und benutzt die Datei nicht.
+Weicht eine Prüfsumme ab oder ist `models.json` fehlerhaft, bricht es ab und benutzt nichts davon. Die App selbst prüft bei jedem Start die Größe gegen den Katalog (kostet nichts, fängt halbe Kopien und gleichnamige Dateien aus anderen Download-Skripten ab); die SHA256 prüft `install.sh` bzw. `./install.sh --check`.
 
 **Schritt 4 – Zwei Einträge von Hand ergänzen.** Das Skript überschreibt bestehende Konfigurationen bewusst nicht und meldet sie als `TODO`.
 
@@ -164,7 +164,7 @@ Das Einstellungsfenster ist wie die Systemeinstellungen gegliedert (Eingabe, Erk
 
 ## 5. Spracherkennung und Leistung
 
-**Modelle.** Einzige Quelle ist der Katalog `models.json` (Datei, Download-Adresse, SHA256 aus den Hugging-Face-LFS-Daten, Größe, Messwerte). Auswählbar ist nur, was dort steht und in `~/.local/src/whisper.cpp/models/` liegt; jedes installierte Modell erscheint automatisch in den Einstellungen. Das **i** daneben zeigt Sprachen, gemessene Wortfehler (oder „noch nicht gemessen“), Tempo und Größe.
+**Modelle.** Einzige Quelle ist der Katalog `models.json` (Datei, Download-Adresse, SHA256 aus den Hugging-Face-LFS-Daten, Größe, Messwerte). Auswählbar ist nur, was dort steht und mit exakt der Katalog-Größe in `~/.local/src/whisper.cpp/models/` liegt; jedes installierte Modell erscheint automatisch in den Einstellungen. Das **i** daneben zeigt Sprachen, gemessene Wortfehler (oder „noch nicht gemessen“), Tempo und Größe.
 
 ```sh
 ./install.sh --list-models                 # Katalog und was installiert ist

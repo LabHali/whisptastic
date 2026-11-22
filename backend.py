@@ -47,19 +47,51 @@ MODELS = WHISPER / 'models'
 CATALOG_FILE = Path(__file__).with_name('models.json')
 
 
-def load_catalog(path=CATALOG_FILE):
-    """Validated catalog entries; a broken entry is skipped instead of breaking the app."""
+TEXT_FIELDS = ('variant', 'languages', 'speed', 'note')  # i18n keys shown in the settings window
+
+
+def valid_entry(entry):
+    """True if a catalog entry has every field the app and install.sh use, with the right type."""
+    return (isinstance(entry, dict)
+            and isinstance(entry.get('id'), str) and re.fullmatch(r'[a-z0-9-]{1,40}', entry['id'])
+            and isinstance(entry.get('file'), str) and re.fullmatch(r'ggml-[A-Za-z0-9._-]{1,80}\.bin', entry['file'])
+            and entry.get('engine') in ('whisper', 'parakeet')
+            and isinstance(entry.get('sha256'), str) and re.fullmatch(r'[0-9a-f]{64}', entry['sha256'])
+            and type(entry.get('bytes')) is int and entry['bytes'] > 0
+            and isinstance(entry.get('url'), str)
+            and re.fullmatch(r'https://huggingface\.co/[A-Za-z0-9._/-]+', entry['url'])
+            and entry['url'].endswith('/' + entry['file'])
+            and isinstance(entry.get('name'), str) and 0 < len(entry['name']) <= 60
+            and all(isinstance(entry.get(k), str) and entry[k] in STRINGS for k in TEXT_FIELDS)
+            and (entry.get('wer') is None or (type(entry['wer']) in (int, float) and 0 < entry['wer'] < 100))
+            and isinstance(entry.get('default', False), bool))
+
+
+def load_catalog(path=CATALOG_FILE, strict=False):
+    """Validated catalog entries. A broken or duplicate entry is skipped; exactly one default is kept.
+    strict=True (install.sh) raises ValueError instead, so an installer never runs on half a catalog."""
     try:
         entries = json.loads(path.read_text(encoding='utf-8'))['models']
+        if not isinstance(entries, list):
+            raise TypeError
     except (OSError, ValueError, KeyError, TypeError):
+        if strict:
+            raise ValueError(f'{path}: unreadable catalog')
         return []
-    catalog = []
-    for entry in entries if isinstance(entries, list) else []:
-        if (isinstance(entry, dict) and isinstance(entry.get('file'), str)
-                and re.fullmatch(r'ggml-[A-Za-z0-9._-]{1,80}\.bin', entry['file'])
-                and entry.get('engine') in ('whisper', 'parakeet')
-                and re.fullmatch(r'[0-9a-f]{64}', str(entry.get('sha256', '')))):
-            catalog.append(entry)
+    catalog, files, ids = [], set(), set()
+    for index, entry in enumerate(entries):
+        if not valid_entry(entry) or entry['file'] in files or entry['id'] in ids:
+            if strict:
+                raise ValueError(f'{path}: invalid or duplicate entry #{index + 1}')
+            continue
+        files.add(entry['file'])
+        ids.add(entry['id'])
+        catalog.append(dict(entry))
+    defaults = [e for e in catalog if e.get('default')]
+    if strict and len(defaults) != 1:
+        raise ValueError(f'{path}: exactly one default model needed, found {len(defaults)}')
+    for extra in defaults[1:]:
+        extra['default'] = False
     return catalog
 
 
@@ -70,9 +102,20 @@ PREFERRED_MODELS = tuple(e['file'] for e in CATALOG if e.get('default')) + tuple
     e['file'] for e in sorted(CATALOG, key=lambda e: (e.get('wer') is None, e.get('wer') or 0)) if not e.get('default'))
 
 
+def model_ready(file):
+    """A catalog file on disk with exactly the catalog size. install.sh checks the SHA256 before it moves a
+    download in place; the size check here also rejects partial copies and same-named files from other
+    download scripts at no cost."""
+    entry = CATALOG_BY_FILE.get(file)
+    try:
+        return entry is not None and (MODELS / file).stat().st_size == entry['bytes']
+    except OSError:
+        return False
+
+
 def installed_models():
-    """Catalog files present on disk, in catalog order."""
-    return [entry['file'] for entry in CATALOG if (MODELS / entry['file']).is_file()]
+    """Usable catalog files, in catalog order."""
+    return [entry['file'] for entry in CATALOG if model_ready(entry['file'])]
 
 
 DEFAULT_ENGINE = {'model': PREFERRED_MODELS[0] if PREFERRED_MODELS else 'ggml-small.bin', 'threads': 4, 'gpu': True}
@@ -81,9 +124,9 @@ DEFAULT_ENGINE = {'model': PREFERRED_MODELS[0] if PREFERRED_MODELS else 'ggml-sm
 def engine_options(settings):
     """Validated model/threads/gpu from user settings; unknown values fall back to defaults."""
     options = dict(DEFAULT_ENGINE)
-    options['model'] = next((m for m in PREFERRED_MODELS if (MODELS / m).is_file()), DEFAULT_ENGINE['model'])
+    options['model'] = next((m for m in PREFERRED_MODELS if model_ready(m)), DEFAULT_ENGINE['model'])
     model = settings.get('model')
-    if model in ENGINES and (MODELS / model).is_file():
+    if isinstance(model, str) and model in ENGINES and model_ready(model):
         options['model'] = model
     threads = settings.get('threads')
     if isinstance(threads, int) and not isinstance(threads, bool) and 1 <= threads <= 64:
@@ -371,14 +414,19 @@ def gpu_title(sysfs):
     vendor = (sysfs / 'vendor').read_text().strip()
     name = pci_name(vendor, (sysfs / 'device').read_text().strip())
     brand = VENDORS.get(vendor, 'GPU')
-    if name and '[' in name:  # 'Phoenix1 [Radeon 740M / 760M / 780M]' -> 'Radeon 740M / 760M / 780M'
-        name = name[name.index('[') + 1:name.rindex(']')] if ']' in name else name
-    return f'{brand} {name}' if name else brand
+    if name and '[' in name and ']' in name:  # 'Phoenix1 [Radeon 740M / 760M / 780M]' -> 'Radeon 740M / 760M / 780M'
+        name = name[name.index('[') + 1:name.rindex(']')].strip()
+    if not name:
+        return brand
+    return name if name.startswith(brand) else f'{brand} {name}'  # 'Intel Arc Graphics', not 'Intel Intel …'
+
 
 
 def narrow(name, cpu):
     brand, _, models = name.partition(' ')
-    options = [m.strip() for m in models.split('/')]
+    options = [m.strip() for m in models.split('/') if m.strip()]
+    if len(options) == 1:
+        return f'{brand} {options[0]}'  # 'Radeon 780M /' -> 'Radeon 780M'
     if len(options) > 1:
         family = options[0].rsplit(' ', 1)[0]  # 'Radeon'
         for option in options:
@@ -404,7 +452,7 @@ def detect_hardware(cpuinfo=Path('/proc/cpuinfo'), drm=Path('/sys/class/drm')):
             elif key == 'core id':
                 core = value
                 cores.add((physical, core))
-    except OSError:
+    except (OSError, ValueError):
         pass
     gpus = []
     for card in sorted(drm.glob('card[0-9]*')):
@@ -412,14 +460,14 @@ def detect_hardware(cpuinfo=Path('/proc/cpuinfo'), drm=Path('/sys/class/drm')):
             continue  # connectors like card1-DP-1
         try:
             gpus.append(gpu_title((card / 'device').resolve()))
-        except OSError:
+        except (OSError, ValueError):  # ValueError: undecodable sysfs content
             continue
     ready = gpu_device()
     ready_name = None
     if ready is not None:
         try:
             ready_name = gpu_title(ready[1])
-        except OSError:
+        except (OSError, ValueError):
             ready_name = 'AMD'
     threads = threads or os.cpu_count() or 1
     if cpu:  # 'Radeon 740M / 760M / 780M' share one PCI id; an APU's CPU name says which one it is
@@ -484,7 +532,7 @@ def parakeet_command(threads=4, model=None, gpu=None):
 
 def transcriber_command(language, options):
     model = MODELS / options['model']
-    if not model.is_file():
+    if not model_ready(options["model"]):
         raise VoiceError(t('error.no_model'))
     gpu = gpu_device() if options.get('gpu') else None
     if ENGINES[options['model']] == 'parakeet':
@@ -622,7 +670,7 @@ class Audio:
         self.segments = 0
         self.offset = 44
         self.level_end = 0
-        self.hp_state = (0.0, 0.0)  # high-pass filter memory (last input, last output)
+        self.hp_state = (None, 0.0)  # high-pass filter memory (last input, last output)
         self.seen_size = 44
         self.grew_at = 0.0
         self.attempt = None
@@ -634,7 +682,7 @@ class Audio:
         if self.size >= MAX_AUDIO:
             raise VoiceError(t('error.max_reached', minutes=HOLD_SECONDS // 60))
         self.offset = self.wav.tell()
-        self.level_end, self.hp_state = self.offset, (0.0, 0.0)
+        self.level_end, self.hp_state = self.offset, (None, 0.0)
         self.started = time.monotonic()
         self.grew_at = self.started
         self.seen_size = self.offset
@@ -669,12 +717,14 @@ class Audio:
         end -= (end - start) % FRAME_BYTES
         if end - start > max_seconds * RATE * 2:  # long backlog (GUI was busy): only the newest second
             start = end - int(max_seconds * RATE / FRAME_SAMPLES) * FRAME_BYTES
-            self.hp_state = (0.0, 0.0)
+            self.hp_state = (None, 0.0)
         if end <= start:
             return []
         self.level_end = end
         samples = array.array('h', os.pread(self.wav.fileno(), end - start, start))
         x_prev, y_prev = self.hp_state
+        if x_prev is None:
+            x_prev = samples[0] if samples else 0  # start on the signal, so a DC offset is no first-frame jump
         result = []
         for i in range(0, len(samples), FRAME_SAMPLES):
             frame = samples[i:i + FRAME_SAMPLES]

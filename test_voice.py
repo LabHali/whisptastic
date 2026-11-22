@@ -104,6 +104,24 @@ class BackendTests(unittest.TestCase):
             audio.proc = None
             audio.close()
 
+    def test_frames_after_backlog_and_second_segment(self):
+        audio = backend.Audio(backend.runtime_dir())
+        try:
+            audio.offset = audio.level_end = audio.wav.tell()
+            audio.proc = Mock()
+            audio.wav.write(bytes(backend.FRAME_BYTES * 100))  # 2.5 s backlog
+            audio.wav.flush()
+            self.assertEqual(len(audio.frames(max_seconds=1.0)), 40)  # only the newest second
+            audio.offset = audio.wav.tell()  # what start() does for the next segment
+            audio.level_end, audio.hp_state = audio.offset, (None, 0.0)
+            audio.wav.write(b'\x00\x10' * backend.FRAME_SAMPLES)  # constant DC offset
+            audio.wav.flush()
+            (peak, voice_db), = audio.frames()
+            self.assertLess(voice_db, -60)  # DC is not voice, no first-frame jump
+        finally:
+            audio.proc = None
+            audio.close()
+
     def test_voice_level_ignores_rumble(self):
         """A 30 Hz hum at the same amplitude as a 1 kHz tone reads at least 10 dB lower."""
         def level(freq):
@@ -121,13 +139,6 @@ class BackendTests(unittest.TestCase):
                 audio.close()
         self.assertGreater(level(1000) - level(30), 10)
 
-    def _unused(self):
-        audio = None
-        try:
-            pass
-        finally:
-            audio.proc = None
-            audio.close()
 
     def test_stalled_microphone_is_detected(self):
         audio = backend.Audio(backend.runtime_dir())
@@ -199,7 +210,8 @@ class BackendTests(unittest.TestCase):
             audio.close()
 
     def test_missing_model_gives_a_clear_message(self):
-        with patch.object(Path, 'is_file', return_value=False), \
+        import tempfile
+        with tempfile.TemporaryDirectory() as empty, patch('backend.MODELS', Path(empty)), \
                 self.assertRaisesRegex(backend.VoiceError, 'Kein Erkennungsmodell'):
             backend.transcriber_command('de', {'model': 'ggml-small.bin', 'threads': 4, 'gpu': False})
 
@@ -301,7 +313,8 @@ class ModelCatalogTests(unittest.TestCase):
     def test_broken_entries_are_skipped(self):
         good = dict(backend.CATALOG[0])
         bad = [dict(good, file='../etc/passwd'), dict(good, engine='rm'), dict(good, sha256='x' * 64), 'text']
-        path = Path(self.id().replace('.', '_') + '.json')
+        import tempfile
+        path = Path(tempfile.mkdtemp()) / 'models.json'
         try:
             path.write_text(json.dumps({'models': [good] + bad}))
             self.assertEqual([e['file'] for e in backend.load_catalog(path)], [good['file']])
@@ -309,6 +322,68 @@ class ModelCatalogTests(unittest.TestCase):
             self.assertEqual(backend.load_catalog(path), [])
         finally:
             path.unlink(missing_ok=True)
+            path.parent.rmdir()
+
+    def test_wrong_types_and_duplicates_are_skipped(self):
+        import tempfile
+        good = dict(backend.CATALOG[0])
+        bad = [dict(good, id='x1', file='ggml-x1.bin', wer='9.6'), dict(good, id='x2', file='ggml-x2.bin', bytes=True),
+               dict(good, id='x3', file='ggml-x3.bin', note='no.such.key'), {k: v for k, v in good.items() if k != 'name'},
+               dict(good, id='x4'), dict(good, file='ggml-dup.bin')]  # same file / same id as `good`
+        path = Path(tempfile.mkdtemp()) / 'models.json'
+        try:
+            path.write_text(json.dumps({'models': [good] + bad}))
+            self.assertEqual([e['id'] for e in backend.load_catalog(path)], [good['id']])
+            with self.assertRaises(ValueError):
+                backend.load_catalog(path, strict=True)
+            path.write_text(json.dumps({'models': [good, dict(good, id='other', file='ggml-other.bin')]}))
+            self.assertEqual(sum(bool(e.get('default')) for e in backend.load_catalog(path)), 1)
+            with self.assertRaises(ValueError):
+                backend.load_catalog(path, strict=True)  # two defaults
+        finally:
+            path.unlink(missing_ok=True)
+            path.parent.rmdir()
+
+    def test_model_must_have_catalog_size(self):
+        import tempfile
+        folder = Path(tempfile.mkdtemp())
+        entry = backend.CATALOG[0]
+        try:
+            (folder / entry['file']).write_bytes(b'partial')
+            with patch('backend.MODELS', folder):
+                self.assertFalse(backend.model_ready(entry['file']))
+                self.assertEqual(backend.installed_models(), [])
+                with self.assertRaises(backend.VoiceError):
+                    backend.transcriber_command('de', {'model': entry['file'], 'threads': 4, 'gpu': False})
+        finally:
+            (folder / entry['file']).unlink()
+            folder.rmdir()
+
+    def test_settings_model_of_wrong_type_is_ignored(self):
+        for value in ([], {}, 3, None):
+            self.assertIn(backend.engine_options({'model': value})['model'], backend.ENGINES)
+
+    def test_install_script_refuses_a_broken_catalog(self):
+        import shutil
+        import tempfile
+        folder = Path(tempfile.mkdtemp())
+        try:
+            here = Path(__file__).parent
+            for name in ('install.sh', 'backend.py', 'i18n.py', 'models.json'):
+                shutil.copy(here / name, folder / name)
+            catalog = json.loads((folder / 'models.json').read_text())
+            catalog['models'][-1]['sha256'] = 'not-a-hash'  # an entry after the default one
+            (folder / 'models.json').write_text(json.dumps(catalog))
+            out = subprocess.run(['bash', str(folder / 'install.sh'), '--list-models'],
+                                 capture_output=True, text=True, timeout=30)
+            self.assertEqual(out.returncode, 1, out.stdout)
+            self.assertIn('models.json', out.stderr)
+            empty = subprocess.run(['bash', str(here / 'install.sh'), '--model', ''],
+                                   capture_output=True, text=True, timeout=30)
+            self.assertEqual(empty.returncode, 2)
+            self.assertIn('Unbekanntes Modell', empty.stderr)
+        finally:
+            shutil.rmtree(folder)
 
     def test_unknown_model_in_settings_falls_back(self):
         options = backend.engine_options({'model': 'ggml-evil.bin'})
@@ -373,6 +448,26 @@ class HardwareTests(unittest.TestCase):
         import settings_window
         self.assertIn('NVIDIA GeForce RTX 4090', settings_window.gpu_subtitle(hw))
         self.assertNotIn('Vulkan', settings_window.gpu_subtitle(hw))
+
+    def test_odd_sysfs_and_names(self):
+        cpuinfo, drm, ids = self.fake_system()
+        (self.tmp / 'pci' / 'vendor').write_bytes(b'\xff\xfe')
+        with patch('backend.PCI_IDS', (ids,)), patch.object(backend.pci_name, '__defaults__', ((ids,),)), patch('backend.gpu_device', return_value=None):
+            self.assertEqual(backend.detect_hardware(cpuinfo, drm).gpus, [])  # undecodable: skipped, no crash
+        self.assertEqual(backend.narrow('AMD Radeon 780M /', 'Ryzen w/ Radeon 780M'), 'AMD Radeon 780M')
+        dev = self.tmp / 'intel'
+        dev.mkdir()
+        (dev / 'vendor').write_text('0x8086')
+        (dev / 'device').write_text('0x7d55')
+        intel_ids = self.tmp / 'intel.ids'
+        intel_ids.write_text('8086  Intel Corporation\n\t7d55  Meteor Lake-P [Intel Arc Graphics]\n')
+        with patch('backend.PCI_IDS', (intel_ids,)), patch.object(backend.pci_name, '__defaults__', ((intel_ids,),)):
+            self.assertEqual(backend.gpu_title(dev), 'Intel Arc Graphics')
+
+    def test_subtitle_names_the_amd_card_next_to_intel(self):
+        import settings_window
+        hw = backend.Hardware('cpu', 4, 8, 8, ['Intel Arc Graphics', 'AMD Radeon RX 7800 XT'], None, False)
+        self.assertIn('AMD Radeon RX 7800 XT', settings_window.gpu_subtitle(hw))
 
     def test_missing_files_never_crash(self):
         with patch('backend.gpu_device', return_value=None):
@@ -1184,6 +1279,23 @@ class LevelDisplayTests(unittest.TestCase):
         self.assertEqual(drained, 6)
         self.assertEqual(pacer.take(2.0), [(-100.0, -100.0)])
 
+    def test_pacer_catches_up_after_a_stall(self):
+        pacer = voice.FramePacer()
+        pacer.add([(-20.0, float(i)) for i in range(40)], 1.0)  # 1 s arrives at once
+        pacer.take(1.0)
+        released = pacer.take(1.025)
+        self.assertEqual(len(released), 1)
+        self.assertEqual(released[0][1], 40 - voice.FramePacer.MAX_QUEUE)  # oldest dropped, newest kept
+        self.assertLessEqual(len(pacer.queue), voice.FramePacer.MAX_QUEUE)
+
+    def test_continuous_speech_does_not_become_noise(self):
+        import settings_window
+        meter = settings_window.VoiceMeter()
+        for _ in range(20):
+            meter.push(-62.0)
+        levels = [meter.push(-20.0) for _ in range(160)]  # 4 s without a pause
+        self.assertGreater(levels[-1], 0.6)
+
     def test_meter_is_absolute_gated_and_smooth(self):
         import settings_window
         def settle(voice_db, noise_db=-62.0):
@@ -1240,11 +1352,27 @@ class MicrophoneMenuTests(unittest.TestCase):
         with patch('voice.audio_inventory', return_value=self.inventory), \
                 patch('voice.load_settings', return_value={}):
             self.w.fill_mic_menu()
-        with patch('voice.audio_inventory', return_value=self.inventory), \
-                patch('voice.save_settings') as save, patch.object(self.w, 'microphone') as refresh:
+        with patch('voice.save_settings') as save, patch.object(self.w, 'microphone') as refresh:
             self.w.mic_picked(self.w.mic_list, self.rows()[2])
         save.assert_called_once_with(microphone='int-mic', microphone_title=self.inventory.find('int-mic').title)
         refresh.assert_called_once()
+
+    def test_keys_belong_to_the_open_menu(self):
+        self.w.mic_popover = Mock()
+        self.w.mic_popover.get_visible.return_value = True
+        with patch.object(self.w, 'finish') as finish, patch.object(self.w, 'start_recording') as start:
+            self.assertTrue(self.w.press(None, voice.Gdk.KEY_Escape, 9, 0))
+            self.assertFalse(self.w.press(None, voice.Gdk.KEY_space, 65, 0))
+            self.assertFalse(self.w.press(None, voice.Gdk.KEY_Return, 36, 0))
+        finish.assert_not_called()  # Esc closes only the menu, never the app with its recording
+        start.assert_not_called()
+        self.w.mic_popover.popdown.assert_called_once()
+
+    def test_disconnected_saved_device_stays_listed(self):
+        with patch('voice.audio_inventory', return_value=self.inventory), \
+                patch('voice.load_settings', return_value={'microphone': 'gone', 'microphone_title': 'Headset'}):
+            self.w.fill_mic_menu()
+        self.assertEqual(self.w.mic_choices[-1], 'gone')
 
     def test_no_switch_while_recording(self):
         with patch('voice.audio_inventory', return_value=self.inventory), \
@@ -1254,6 +1382,7 @@ class MicrophoneMenuTests(unittest.TestCase):
         with patch('voice.save_settings') as save:
             self.w.mic_picked(self.w.mic_list, self.rows()[1])
         save.assert_not_called()
+        self.assertEqual(self.w.detail.get_text(), i18n.t('detail.mic_locked'))  # said, not silently ignored
 
 
 class LanguageTests(unittest.TestCase):

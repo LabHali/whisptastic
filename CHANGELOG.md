@@ -9,11 +9,38 @@ Versionsnummern nach [Semantic Versioning](https://semver.org/lang/de/): MAJOR.M
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-11-22
+
+### Fixed
+- Esc bei offenem Mikrofon-Menü schloss die ganze App samt Aufnahme; Space/Enter starteten oder beendeten
+  dahinter ein Diktat. Tasten gehören jetzt dem offenen Menü, Esc schließt nur das Menü.
+- Menü per Tastatur bedienbar; Tastaturfokus zeigt einen dezenten grauen Ring (nie blau) statt gar nichts.
+- `install.sh` lief bei kaputtem `models.json` mit halbem Katalog weiter. Jetzt dieselbe strenge Prüfung wie in
+  der App (alle Felder mit Typ, genau ein Standardmodell, keine Doppelten), sonst Abbruch.
+- Ein fehlerhafter Katalogeintrag (z. B. Wortfehler als Text) konnte den Start der App verhindern; er wird jetzt
+  übersprungen. `"model": []` in settings.json führte zu einem Absturz beim Transkribieren.
+- App nutzt ein Modell nur, wenn seine Größe exakt zum Katalog passt.
+- Downloads: Ordner im Modellverzeichnis (atomares Verschieben), Größenlimit, nur HTTPS auch bei Weiterleitung.
+- `--herdr`: lehnt Herdr die geänderte Konfiguration ab, wird der alte Stand wiederhergestellt.
+- `--model ""` meldet „Unbekanntes Modell“.
+- Hardware: unlesbare sysfs-Daten stürzen nicht mehr ab, „Intel Arc Graphics“ statt „Intel Intel …“, bei
+  Intel plus AMD wird die AMD-Karte genannt. Erkennung läuft bei jedem Öffnen der Einstellungen; der
+  wirkungslose zusätzliche Aufruf beim Start ist entfernt.
+- Pegel: Hochpass startet auf dem Signal (kein Sprung bei Gleichspannungsanteil), Raumrauschen steigt nur
+  2 dB/s (Dauersprechen leert den Balken nicht), Taktfehler im FramePacer (0,025/0,025 ergab 0).
+- Mikrofon-Menü: eine PipeWire-Abfrage statt drei, Hinweis statt stiller Ablehnung während einer Aufnahme.
+- `claude-editor`: gelöschter Arbeitsordner bricht das Diktat nicht mehr ab; bei SIGTERM/SIGHUP wird Claudes
+  Bildschirm trotzdem wiederhergestellt.
+
+### Changed
+- Hinweis zu 1.1.0: Whisper Turbo und Klein sind seitdem in der Auswahl sichtbar, wenn installiert (vorher nur
+  per settings.json); die Info-Karte nennt ihre schlechteren Messwerte.
+
 ## [1.3.0] - 2026-11-22
 
 ### Added
-- Hardware-Erkennung beim Start (und bei jedem Öffnen der Einstellungen): Prozessor mit Kernen und Threads,
-  Grafikkarte mit Namen aus `pci.ids` des Systems. Nur `/proc` und `/sys`, kein Fremdprogramm, ~1 ms.
+- Hardware-Erkennung automatisch bei jedem Öffnen der Einstellungen: Prozessor mit Kernen und Threads,
+  Grafikkarte mit Namen aus `pci.ids` des Systems. Nur `/proc` und `/sys`, kein Fremdprogramm, gemessen 1,3–1,5 ms.
 - Einstellungen zeigen „AMD Radeon 780M · Vulkan“ statt fest „AMD · Vulkan“, und bei anderen Karten den Grund,
   warum sie nicht genutzt wird (nicht unterstützt, Vulkan-Build fehlt, keine Karte).
 - Neue Zeile „Prozessor“ mit Modell, Kernen und Threads; die Thread-Zahl ist einstellbar, wenn die Grafikkarte
@@ -49,7 +76,8 @@ Versionsnummern nach [Semantic Versioning](https://semver.org/lang/de/): MAJOR.M
 
 ### Changed
 - Info-Knopf (i) am Modell: Karte mit Name, Empfehlung und ausgerichteten Fakten (Sprachen, Wortfehler, Tempo,
-  Größe) statt eines unformatierten Textblocks. Nicht gemessene Werte stehen als „noch nicht gemessen“ da.
+  Größe) statt eines unformatierten Textblocks. Whisper Turbo und Klein erscheinen jetzt ebenfalls, wenn installiert.
+  Nicht gemessene Werte stehen als „noch nicht gemessen“ da.
 - Zeilenuntertitel nennt das tatsächlich gewählte Modell statt fest „Parakeet v3“.
 
 ## [1.0.1] - 2026-11-22

@@ -40,9 +40,10 @@ def gpu_subtitle(hw):
         return t('sub.gpu_on', gpu=hw.gpu_ready)
     if not hw.gpus:
         return t('sub.gpu_none')
-    if hw.gpus[0].startswith('AMD') and not hw.vulkan_build:
-        return t('sub.gpu_no_build', gpu=hw.gpus[0])
-    return t('sub.gpu_unsupported', gpu=hw.gpus[0])
+    amd = next((name for name in hw.gpus if name.startswith('AMD')), None)
+    if amd and not hw.vulkan_build:
+        return t('sub.gpu_no_build', gpu=amd)
+    return t('sub.gpu_unsupported', gpu=amd or hw.gpus[0])
 
 
 def number(value, digits=1):
@@ -95,6 +96,7 @@ class VoiceMeter:
     RISE = 0.55  # per 25 ms frame: reaches a syllable within ~75 ms
     FALL = 0.12  # per 25 ms frame: falls over ~300 ms, so gaps between words do not flicker
     HOLD_FRAMES = 32  # peak marker stays 0.8 s
+    NOISE_RISE = 0.05  # dB per 25 ms frame the room-noise estimate may climb
 
     def __init__(self):
         self.reset()
@@ -110,7 +112,13 @@ class VoiceMeter:
         """One 25 ms frame (voice RMS dBFS); returns the shown level 0..1."""
         self.history = (self.history + [voice_db])[-120:]  # 3 s
         ordered = sorted(self.history)
-        self.noise = ordered[len(ordered) // 10] if len(ordered) >= 20 else min(ordered)
+        if len(ordered) < 20:
+            self.noise = ordered[0]  # first 0.5 s: the quietest frame is the best room-noise guess
+        else:
+            quiet = ordered[len(ordered) // 10]
+            # Falls at once, rises only 2 dB/s: three seconds of speech without a pause must not turn into
+            # "room noise" and empty the bar.
+            self.noise = quiet if quiet < self.noise else min(quiet, self.noise + self.NOISE_RISE)
         target = 0.0
         if voice_db >= max(self.noise + self.GATE_DB, self.FLOOR_DB):
             target = min(1.0, (voice_db - self.FLOOR_DB) / (self.TOP_DB - self.FLOOR_DB))

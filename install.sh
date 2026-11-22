@@ -41,23 +41,27 @@ done
 declare -A MODEL_FILE=() MODEL_URL=() MODEL_SHA=() MODEL_BYTES=()
 MODEL_IDS=()
 REQUIRED_MODEL=
+# The same validation as the app (backend.load_catalog, strict): one bad entry stops the installer instead
+# of installing from half a catalog. Captured first, because a failing process substitution would not stop set -e.
+catalog=$(/usr/bin/python3 -I -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+import backend
+try:
+    entries = backend.load_catalog(Path(sys.argv[1]) / "models.json", strict=True)
+except ValueError as exc:
+    sys.exit(str(exc))
+for m in entries:
+    print(m["id"], m["file"], m["sha256"], m["bytes"], int(m.get("default", False)), m["url"])
+' "$HERE") || { printf 'models.json ist ungültig, Abbruch.\n' >&2; exit 1; }
 while read -r id file sha bytes default url; do
   MODEL_IDS+=("$id"); MODEL_FILE[$id]=$file; MODEL_URL[$id]=$url; MODEL_SHA[$id]=$sha; MODEL_BYTES[$id]=$bytes
   [[ $default == 1 ]] && REQUIRED_MODEL=$id
-done < <(/usr/bin/python3 -I - "$HERE/models.json" <<'PY'
-import json, re, sys
-for m in json.load(open(sys.argv[1], encoding='utf-8'))['models']:
-    ok = (re.fullmatch(r'[a-z0-9-]{1,40}', m['id']) and re.fullmatch(r'ggml-[A-Za-z0-9._-]{1,80}\.bin', m['file'])
-          and re.fullmatch(r'[0-9a-f]{64}', m['sha256']) and isinstance(m['bytes'], int)
-          and re.fullmatch(r'https://huggingface\.co/[A-Za-z0-9._/-]+', m['url']))
-    if not ok:
-        sys.exit(f'models.json: invalid entry {m.get("id")!r}')
-    print(m['id'], m['file'], m['sha256'], m['bytes'], int(bool(m.get('default'))), m['url'])
-PY
-)
+done <<< "$catalog"
 [[ -n $REQUIRED_MODEL ]] || { printf 'models.json: kein Standardmodell\n' >&2; exit 1; }
 for id in "${WANTED[@]}"; do
-  [[ -n ${MODEL_FILE[$id]:-} ]] || { printf 'Unbekanntes Modell: %s (siehe --list-models)\n' "$id" >&2; exit 2; }
+  [[ -n $id && -n ${MODEL_FILE[$id]:-} ]] || { printf 'Unbekanntes Modell: %s (siehe --list-models)\n' "$id" >&2; exit 2; }
 done
 if ((LIST_MODELS)); then
   for id in "${MODEL_IDS[@]}"; do
@@ -167,12 +171,19 @@ for id in "${MODEL_IDS[@]}"; do
     ok "$id optional, nicht installiert (./install.sh --model $id)"
   elif ((CHECK)); then todo "$id fehlt"
   else
-    dir=$(mktemp -d)  # untrusted download: own empty directory, verified before it is moved in place
-    curl -sSL --fail --proto '=https' -o "$dir/$model" "${MODEL_URL[$id]}"
-    if [[ $(sha256sum -- "$dir/$model" | cut -d' ' -f1) != "${MODEL_SHA[$id]}" ]]; then
-      rm -rf -- "$dir"; fail "$id: Prüfsumme stimmt nicht, Download verworfen."
+    # Untrusted download: own empty directory on the same file system (so the final mv is atomic), size and
+    # SHA256 verified before the file appears under its real name.
+    mkdir -p "$WHISPER/models"
+    dir=$(mktemp -d "$WHISPER/models/.download.XXXXXX")
+    if ! curl -sSL --fail --proto '=https' --proto-redir '=https' --max-filesize "${MODEL_BYTES[$id]}" \
+         -o "$dir/$model" "${MODEL_URL[$id]}"; then
+      rm -rf -- "$dir"; fail "$id: Download fehlgeschlagen."
     fi
-    mkdir -p "$WHISPER/models"; mv -- "$dir/$model" "$path"; chmod 444 -- "$path"; rmdir -- "$dir"
+    if [[ $(stat -c %s -- "$dir/$model") != "${MODEL_BYTES[$id]}" ]] \
+       || [[ $(sha256sum -- "$dir/$model" | cut -d' ' -f1) != "${MODEL_SHA[$id]}" ]]; then
+      rm -rf -- "$dir"; fail "$id: Größe oder Prüfsumme stimmt nicht, Download verworfen."
+    fi
+    chmod 444 -- "$dir/$model"; mv -- "$dir/$model" "$path"; rmdir -- "$dir"
     ok "$id geladen und geprüft"
   fi
 done
@@ -228,13 +239,19 @@ export default function (omp: ExtensionAPI) {
 EOF
 else ok "OMP nicht installiert, übersprungen"; fi
 HERDR_CONFIG="$HOME/.config/herdr/config.toml"
-if ! command -v herdr >/dev/null 2>&1 && [[ ! -x "$HOME/.local/bin/herdr" ]]; then
+HERDR_BIN=$(command -v herdr 2>/dev/null || true)
+[[ -z $HERDR_BIN && -x "$HOME/.local/bin/herdr" ]] && HERDR_BIN="$HOME/.local/bin/herdr"
+if [[ -z $HERDR_BIN ]]; then
   ok "Herdr nicht installiert: Claude nutzt den klassischen Weg (Strg+G bzw. Strg+Alt+V über Claude)"
 elif grep -qs 'claude-editor --overlay' "$HERDR_CONFIG"; then
   ok "Herdr-Taste Strg+Alt+V (Claude bleibt sichtbar)"
 elif ((HERDR_BIND && ! CHECK)); then
   mkdir -p -- "$(dirname -- "$HERDR_CONFIG")"
-  [[ -f $HERDR_CONFIG ]] && cp -p -- "$HERDR_CONFIG" "$HERDR_CONFIG.vor-whisptastic.$(date +%Y%m%d%H%M%S)"
+  backup=
+  if [[ -f $HERDR_CONFIG ]]; then
+    backup="$HERDR_CONFIG.vor-whisptastic.$(date +%Y%m%d%H%M%S)"
+    cp -p -- "$HERDR_CONFIG" "$backup"
+  fi
   cat >> "$HERDR_CONFIG" <<EOF
 
 # Whisptastic: Strg+Alt+V opens dictation while Claude stays visible; other panes get the key unchanged.
@@ -244,11 +261,13 @@ type = "shell"
 command = "$TARGET/claude-editor --overlay"
 description = "Whisptastic"
 EOF
-  if herdr config check >/dev/null 2>&1; then
-    herdr server reload-config >/dev/null 2>&1 || true
-    ok "Herdr-Taste eingetragen und Konfiguration neu geladen (Sicherung: $HERDR_CONFIG.vor-whisptastic.*)"
+  if "$HERDR_BIN" config check >/dev/null 2>&1; then
+    "$HERDR_BIN" server reload-config >/dev/null 2>&1 || true
+    ok "Herdr-Taste eingetragen und Konfiguration neu geladen (Sicherung: ${backup:-keine, Datei war neu})"
   else
-    todo "Herdr meldet einen Konfigurationsfehler: herdr config check"
+    # Never leave a config behind that Herdr refuses to load: restore the previous state.
+    if [[ -n $backup ]]; then cp -p -- "$backup" "$HERDR_CONFIG"; else rm -f -- "$HERDR_CONFIG"; fi
+    todo "Herdr lehnt die Konfiguration mit der Whisptastic-Taste ab, alter Stand wiederhergestellt. Prüfen: $HERDR_BIN config check"
   fi
 else
   todo "Herdr: ./install.sh --herdr ausführen, damit Claude beim Diktat sichtbar bleibt (trägt Strg+Alt+V ein, mit Sicherung)"

@@ -95,6 +95,13 @@ def label(name):
                     + [t('key.space') if key == 'space' else key.upper()])
 
 
+def dictation_keys():
+    """The dictation keys as an error text names them: the extra key from the settings first, Ctrl+Alt+V always."""
+    extra = hotkey.configured()
+    fixed = label(hotkey.FIXED)
+    return t('window.keys', key=label(extra), fixed=fixed) if extra else fixed
+
+
 def needs_protocol(name):
     """True when a key can only arrive with the kitty keyboard protocol in common terminals.
 

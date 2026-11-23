@@ -58,6 +58,14 @@ Oben im Fenster, werden gespeichert.
 - Nach 2 s fast ohne Signal (unter −72 dBFS) sagt Whisptastic Bescheid: Mikro stumm oder Verstärkung auf null?
 - Der Entwurf wird an Text angehängt, der schon im Eingabefeld steht, mit einer Leerzeile dazwischen.
 - Text, der mit `/`, `!` oder `#` anfangen würde, bekommt `Diktat: ` davor. So wird Diktiertes nie als Befehl ausgeführt.
+- In claude-voice, codex-voice, opencode-voice und aider-voice bleibt das Fenster nach Enter offen, bis der Agent den Text
+  übernommen hat: „Wird eingefügt …“ (meist Sekundenbruchteile), „Wartet auf <Agent>“, solange der Agent beschäftigt
+  oder dein eigener Editor offen ist, nach 2 s ein neutraler Hinweis und nach 6 s ein rotes **Nicht übernommen** mit dem
+  Ausweg. Die Tastatur ist sofort wieder im Terminal, Esc erreicht das Fenster dann nicht mehr: mit × schließen (der Text
+  kommt trotzdem). Bei einem roten Fehler schließt ein Esc den offenen Dialog im Agenten (etwa die Befehlsliste in
+  OpenCode) und das Fenster; eingefügt wird nichts, die im Fehler genannte Diktiertaste fügt den Text ein. Ein Fehler
+  schließt nach 30 s. Pi und OMP schließen das Fenster wie bisher sofort. Strg+Z im Agenten schließt
+  das Fenster; eine noch laufende Aufnahme wird verworfen, ein fertiger Text kommt mit der nächsten Diktiertaste erneut.
 
 ## Einstellungen
 
@@ -83,10 +91,12 @@ Oben im Fenster, werden gespeichert.
 | `position` | 0 bis 1, waagerechte Mitte als Anteil der Bildschirmbreite | `0.5` |
 | `lift` | 0 bis 1, Abstand unten als Anteil der freien Höhe | 28 px über der Leiste |
 | `ui_language` | `"auto"`, `"en"`, `"de"` | `"auto"`, folgt dem System |
+| `error_sound` | `"off"`, `"bell"`, `"error"`, `"serious"` | `"serious"` (Fehler deutlich) |
 
 Im Einstellungsfenster gibt es außerdem einen **Mikrotest**: eine Pegelanzeige in Ampelfarben. Grün passt, Gelb ist zu
 leise, Rot heißt kein Signal oder Übersteuerung (ab −0,5 dBFS). Er endet nach 30 s oder beim Schließen. Nichts wird
-gespeichert. Das **i** neben der Modellliste erklärt jedes Modell.
+gespeichert. Das **i** neben der Modellliste erklärt jedes Modell. **Fehlerton** hat einen Abspielknopf und ein **i**, das sagt, wann er
+kommt: bei einer gescheiterten Aufnahme oder einem gescheiterten Diktat und wenn der Agent den Text nicht übernommen hat.
 
 ## Mikrofone und Bluetooth
 

@@ -18,7 +18,7 @@ Covered: Space modes, start on key down, discard with confirmation, start-up gua
 loss, the 15 minute limit, GPU to CPU fallback, file size limits, level meter and mute detection, the device list
 (system names, USB, internal, Bluetooth states, fallback, hostile device names), GPU choice, settings validation,
 placement and views, the sandbox layout, the terminal relay (key detection, pass-through, Enter guard, pending text)
-and the Claude and Codex draft hand-over.
+and the draft hand-over of the terminal agents.
 
 ## Files
 
@@ -28,13 +28,14 @@ and the Claude and Codex draft hand-over.
 | `settings_window.py` | settings window, mic test, key recorder, dictionary editor |
 | `backend.py` | recording, sandboxes, device list, model choice, GPU |
 | `i18n.py` | all visible texts in English and German, language choice |
-| `bridge.py` | shared part of the external-editor adapters: start Whisptastic, pending text, append to the draft |
-| `relay.py` | terminal relay of `claude-voice` and `codex-voice`: takes the dictation keys out, presses Ctrl+G after a dictation |
+| `bridge.py` | shared part of the external-editor adapters: table of terminal agents (`AGENTS`), start Whisptastic, pending text, append to the draft |
+| `relay.py` | terminal relay of the `*-voice` launchers: takes the dictation keys out, presses the agent's editor key after a dictation, waits while the agent is busy |
 | `hotkey.py` | dictation key names, their terminal encodings, which keys are refused, desktop check |
 | `keytest.py` | `whisptastic --key-test`: measures whether the extra key reaches programs in this terminal, and the relay's one-time notice |
 | `dictionary.py` | personal dictionary: file format, Whisper hint, replacements |
 | `claude-editor`, `bin/claude-voice` | Claude Code adapter and launcher |
 | `codex-editor`, `bin/codex-voice` | Codex adapter and launcher |
+| `draft-editor`, `bin/agent-voice`, `bin/opencode-voice`, `bin/aider-voice` | adapter and launchers for agents that write their draft into `$TMPDIR` (OpenCode, Aider) |
 | `harness.mjs` | Pi and OMP adapter (`registerVoice`) |
 | `bin/whisptastic` | launcher, preloads `gtk4-layer-shell` |
 | `models.json` | model catalog |
@@ -54,10 +55,11 @@ A thin adapter starts `~/.local/bin/whisptastic --host <name>` with private stdi
 - Allowed names are in `voice.HOSTS`.
 
 If the agent can open an external editor (`$VISUAL`) for its input, `bridge.py` and `relay.py` do most of the
-work, see `codex-editor` and `bin/codex-voice` (about 90 lines together). A new model in an agent that is already connected needs no adapter.
+work. If it writes the draft into `$TMPDIR` under a fixed name pattern, a line in `bridge.AGENTS` (name, editor key,
+draft name) and a case in `bin/agent-voice` are enough, see OpenCode and Aider. A new model in an agent that is already connected needs no adapter.
 
 ## Tested versions
 
-Claude Code 2.1.328, codex-cli 0.165.0, Pi 1.6.0, OMP 19.0.1, Herdr 0.9.5, Fedora 44, KDE Plasma 6.8.3, PipeWire 1.6.11,
+Claude Code 2.1.328, codex-cli 0.165.0, OpenCode 2.4.0, aider 0.86.2, Pi 1.6.0, OMP 19.0.1, Herdr 0.9.5, Fedora 44, KDE Plasma 6.8.3, PipeWire 1.6.11,
 WirePlumber 0.5.19, whisper.cpp v1.9.5. In containers: Debian 13, Ubuntu 24.04, Arch Linux (installer, unit and
 integration tests on the CPU).

@@ -1,0 +1,3 @@
+#!/usr/bin/bash
+# Opt-in OpenCode launcher with dictation (Ctrl+Alt+V), see agent-voice.
+exec "$HOME/.local/share/whisptastic/bin/agent-voice" opencode "$@"

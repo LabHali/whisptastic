@@ -2,7 +2,7 @@
 import argparse
 import cairo
 import math
-from collections import deque
+from collections import deque, namedtuple
 import json
 import os
 from pathlib import Path
@@ -12,9 +12,12 @@ import stat
 import sys
 import time
 
+from bridge import AGENTS, KEEP_SECONDS
 from i18n import t
 import dictionary
 import i18n
+import keytest
+import sound
 from backend import (Audio, HOLD_SECONDS, RATE, VoiceError, audio_inventory, engine_options, harden_process,
                      hardware, lock_runtime, microphone_choices, resolve_microphone, runtime_dir)
 
@@ -105,14 +108,16 @@ DOT = {
               'idle': (0.64, 0.67, 0.72), 'warn': (0.78, 0.47, 0.0)},
 }
 DOT_COLOUR = {'idle': 'idle', 'paused': 'idle', 'connecting': 'rec', 'live': 'rec', 'processing': 'accent',
-              'done': 'ok', 'failed': 'warn'}
+              'done': 'ok', 'failed': 'warn', 'alert': 'rec'}
 DOT_PULSE = 1.6  # s per ring of the live indicator
 SETTINGS = Path.home() / '.config/whisptastic/settings.json'
+ALERT_SECONDS = 30  # a handover error stays this long after the text went to the relay, unless closed with ×
 
 
 # Settings that must be text. A hand-edited list or number there falls back to the default instead of
 # breaking the start (a list cannot even be looked up in a dict).
-TEXT_SETTINGS = ('space_mode', 'placement', 'start_view', 'microphone', 'microphone_title', 'model', 'ui_language')
+TEXT_SETTINGS = ('space_mode', 'placement', 'start_view', 'microphone', 'microphone_title', 'model', 'ui_language',
+                 'error_sound')
 
 
 def load_settings():
@@ -496,6 +501,13 @@ class VoiceWindow:
         self.last_pulse = 0.0
         self.exit_code = 1
         self.state = 'pause'
+        self.in_fd, self.out_fd = 0, 1  # the private pipes of a bound harness (--host)
+        self.relay_input = RelayInput()
+        self.handed = False  # --relay: the text went to the relay, the window only shows the handover now
+        self.relay_state = None
+        self.recorded = 0.0  # length of the handed-over recording, shown while the handover runs
+        self.sounded = None  # the error state the sound already played for
+        self.player = sound.Player()
         self.deadline = None  # ready can wait with the microphone off
         self.dot_mode = 'idle'
         self.dots = []
@@ -933,7 +945,7 @@ class VoiceWindow:
 
     def present_state(self, category, title, detail, style=None, seconds=0):
         for widget in self.stateful:
-            for name in ('recording', 'processing', 'finished', 'failed'):
+            for name in ('recording', 'processing', 'finished', 'failed', 'alert'):
                 widget.remove_css_class(name)
             if style:
                 widget.add_css_class(style)
@@ -945,9 +957,9 @@ class VoiceWindow:
         self.wave_stack.set_visible_child_name('progress' if style == 'processing' else 'wave')
         has_audio = self.audio is not None and self.audio.segments > 0
         for wave in (self.wave, self.pill_wave):
-            wave.set_opacity({'recording': 1.0, 'failed': 0.2}.get(style, 0.45))
+            wave.set_opacity({'recording': 1.0, 'failed': 0.2, 'alert': 0.2}.get(style, 0.45))
         self.set_dot({'recording': 'live' if self.capture_live else 'connecting', 'processing': 'processing',
-                      'finished': 'done', 'failed': 'failed'}.get(style, 'paused' if has_audio else 'idle'))
+                      'finished': 'done', 'failed': 'failed', 'alert': 'alert'}.get(style, 'paused' if has_audio else 'idle'))
         idle = self.state == 'pause' and self.pending_action is None
         self.mode_selector.set_sensitive(idle)
         self.settings_button.set_sensitive(self.state == 'pause')
@@ -1093,9 +1105,13 @@ class VoiceWindow:
             self.finish()
             return
         self.deadline = time.monotonic() + 30
+        self.play_error()
         detail = str(exc) if isinstance(exc, VoiceError) else t('error.generic')
         self.present_state(t('state.error'), t('status.nothing_inserted'), f"{detail}\n{t('detail.restart')}", 'failed',
                            seconds=self.total_seconds())
+
+    def play_error(self):
+        self.player.play(sound.choice(load_settings()))
 
     def total_seconds(self):
         return self.audio.size / (RATE * 2) if self.audio is not None else 0.0
@@ -1131,7 +1147,7 @@ class VoiceWindow:
 
     def reset(self):
         """Discard all audio (and a running transcription) and return to a fresh, idle window."""
-        if self.state in ('preview', 'closed') or self.runtime is None:
+        if self.state in ('preview', 'closed', 'handed') or self.runtime is None:
             return
         self.pending_action = None
         self.record_key = None
@@ -1339,8 +1355,85 @@ class VoiceWindow:
             self.detail.set_text(t('detail.percent', value=value))
 
     def parent_alive(self):
+        if not self.args.host:
+            return True
+        if getattr(self.args, 'relay', False):
+            return self.read_relay()
         # EOF (or any data) revokes the private pipe, including on harness SIGKILL.
-        return not self.args.host or not select.select([0], [], [], 0)[0]
+        return not select.select([self.in_fd], [], [], 0)[0]
+
+    def read_relay(self):
+        """--relay: EOF means the relay is gone (also on SIGKILL). State lines only count once the text was handed
+        over; before that the window ignores them."""
+        for _ in range(4):  # a flooding relay never blocks the window
+            if not select.select([self.in_fd], [], [], 0)[0]:
+                return True
+            try:
+                data = os.read(self.in_fd, RelayInput.BUFFER)
+            except BlockingIOError:
+                return True
+            except OSError:
+                return False
+            if not data:
+                return False
+            for state, reason in self.relay_input.feed(data):
+                if self.handed and self.state == 'handed':
+                    self.show_relay(state, reason)
+        return True
+
+    def hand_over(self):
+        """--relay with the floating layer: the text goes to the relay now and the window stays until the relay reports
+        the end of the handover. The keyboard goes back to the terminal (closing a dialog, Ctrl+Alt+V), the microphone
+        is closed and the lock is free for the next dictation."""
+        line = memoryview(json.dumps({'version': 1, 'text': self.payload}, ensure_ascii=False).encode('utf-8') + b'\n')
+        while line:
+            line = line[os.write(self.out_fd, line):]
+        self.handed = True
+        # The text is out: from here on a failure only costs looks, never a wrong "nothing inserted".
+        try:
+            self.recorded = self.total_seconds()
+            self.state = 'handed'
+            self.deadline = None
+            try:
+                self.close_audio()
+            except VoiceError:
+                pass  # the text is out already; the recording file is nameless and goes with this process
+            if self.lock is not None:
+                lock, self.lock = self.lock, None
+                os.close(lock)
+            LayerShell.set_keyboard_mode(self.window, LayerShell.KeyboardMode.NONE)
+            for view in self.stateful:  # the width stays when the key hints go: no jump while the handover runs
+                view.set_size_request(view.get_width() or -1, -1)
+            for widget in (self.controls, self.mode_selector, self.mic_chip, self.settings_button, self.record_button,
+                           self.pill_done):
+                widget.set_visible(False)
+            self.close_button.set_tooltip_text(t('tip.close').split(' (')[0])  # Esc goes to the terminal now
+            # KWin (measured with 6.8.3) keeps an active layer focused when it gives up the keyboard. Shown anew
+            # without keyboard interactivity it never gets the focus, and the window before it gets it back, like
+            # after the settings (mapped() places it again where it was).
+            self.window.set_visible(False)
+            self.window.set_visible(True)
+        except Exception:  # noqa: BLE001
+            self.state, self.deadline = 'handed', None
+        self.show_relay('delivering', None)
+
+    def show_relay(self, state, reason):
+        if state == 'done':
+            self.finish(0)
+            return
+        view = relay_view(state, reason, self.args.host)
+        self.relay_state = state
+        self.present_state(view.kicker, view.title, view.detail, view.style, seconds=self.recorded)
+        if (view.style == 'alert' or state == 'waiting') and self.view == 'pill':
+            self.toggle_view('studio')  # the explanation only fits the studio
+        self.deadline = time.monotonic() + ALERT_SECONDS if view.style == 'alert' else None
+        if view.sound and self.sounded != state:
+            self.play_error()
+        self.sounded = state if view.sound else None
+
+    def result_due(self):
+        """The text still has to go out when the window closes (no --relay handover happened)."""
+        return self.exit_code == 0 and self.payload is not None and not self.handed
 
     def tick(self):
         if not self.parent_alive():
@@ -1392,10 +1485,17 @@ class VoiceWindow:
                         self.detail.set_text(t('detail.release'))
                         if time.monotonic() - self.ready_at > 10:
                             raise VoiceError(t('error.no_release'))
+                    elif self.args.host and getattr(self.args, 'relay', False) and self.layered:
+                        self.hand_over()
                     elif self.args.host:
                         self.finish(0)
                     else:
                         self.show_preview(self.payload)
+            elif self.state == 'handed' and self.deadline is None:
+                now = time.monotonic()
+                if now - self.last_pulse >= 0.17:
+                    self.progress.pulse()
+                    self.last_pulse = now
             elif self.deadline is not None and time.monotonic() >= self.deadline:
                 self.finish()
         except Exception as exc:  # noqa: BLE001 - any failure must stop audio, never leave the mic on
@@ -1484,12 +1584,76 @@ class VoiceWindow:
                 self.window.destroy()
                 if self.lock is not None:
                     os.close(self.lock)
-        if self.exit_code == 0 and self.payload is not None and self.parent_alive():
+        if self.result_due() and self.parent_alive():
             print(json.dumps({'version': 1, 'text': self.payload}, ensure_ascii=False), flush=True)
         return self.exit_code
 
 
-HOSTS = ('Pi', 'OMP', 'Claude Code', 'Codex')  # harnesses with an adapter that takes the text as a draft
+RELAY_STATES = ('delivering', 'waiting', 'late', 'not_taken', 'failed', 'done')
+RELAY_REASONS = ('busy', 'editor')  # why a text waits: the agent is busy, or the user's own editor is open
+RelayView = namedtuple('RelayView', 'kicker title detail style sound')
+
+
+def relay_state(line):
+    """(state, reason) of one line from the relay, None for anything else."""
+    try:
+        data = json.loads(line.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get('state'), str) or data['state'] not in RELAY_STATES:
+        return None
+    if data['state'] != 'waiting':
+        return data['state'], None
+    reason = data.get('reason')
+    return 'waiting', reason if isinstance(reason, str) and reason in RELAY_REASONS else 'busy'
+
+
+class RelayInput:
+    """State lines the relay writes to stdin with --relay: one JSON object per line. A line longer than LINE bytes is
+    dropped whole, even when it arrives in pieces, so the buffer never holds more than one read of BUFFER bytes."""
+    LINE = 256
+    BUFFER = 4096
+
+    def __init__(self):
+        self.buffer = bytearray()
+        self.skipping = False  # inside a line that is already too long
+
+    def feed(self, data):
+        self.buffer += data
+        found = []
+        while (end := self.buffer.find(b'\n')) >= 0:
+            line = bytes(self.buffer[:end])
+            del self.buffer[:end + 1]
+            if self.skipping:
+                self.skipping = False
+            elif len(line) <= self.LINE and (item := relay_state(line)):
+                found.append(item)
+        if len(self.buffer) > self.LINE:
+            self.buffer.clear()
+            self.skipping = True
+        return found
+
+
+def relay_view(state, reason, host):
+    """What the window shows for a relay state. host is the agent name from --host, never from relay data."""
+    if state == 'waiting':
+        return RelayView(t('window.kicker.waiting'), t('window.waiting', agent=host),
+                         t(f'window.waiting.{reason}', agent=host), 'processing', False)
+    if state == 'not_taken':
+        name = next((name for name, agent in AGENTS.items() if agent.host == host), '')
+        key = f'window.not_taken.{name}' if f'window.not_taken.{name}' in i18n.STRINGS else 'window.not_taken.detail'
+        detail = t(key, agent=host, minutes=KEEP_SECONDS // 60, keys=keytest.dictation_keys())
+        return RelayView(t('state.error'), t('window.not_taken'), f"{detail}\n{t('window.closes')}", 'alert', True)
+    if state == 'failed':
+        return RelayView(t('state.error'), t('window.failed'),
+                         f"{t('window.failed.detail')}\n{t('window.closes')}", 'alert', True)
+    detail = t('window.late', agent=host) if state == 'late' else t('window.delivering.detail', agent=host)
+    return RelayView(t('window.kicker.handover'), t('window.delivering'), detail, 'processing', False)
+
+
+# harnesses with an adapter that takes the text as a draft: Pi and OMP (harness.mjs) and the terminal agents
+AGENT_HOSTS = tuple(agent.host for agent in AGENTS.values())  # behind the terminal relay
+HOSTS = ('Pi', 'OMP', *AGENT_HOSTS)
 
 
 def main():
@@ -1498,7 +1662,11 @@ def main():
     parser.add_argument('--language', default='auto', choices=('de', 'en', 'auto'))
     parser.add_argument('--host', choices=HOSTS, help=argparse.SUPPRESS)
     parser.add_argument('--pi', dest='host', action='store_const', const='Pi', help=argparse.SUPPRESS)
+    # the terminal relay (relay.py): text line at once, then state lines on stdin until the handover ends
+    parser.add_argument('--relay', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.relay and args.host not in AGENT_HOSTS:
+        return 2
     if args.host and not all(stat.S_ISFIFO(os.fstat(fd).st_mode) or stat.S_ISSOCK(os.fstat(fd).st_mode)
                              for fd in (0, 1)):
         return 2

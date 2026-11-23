@@ -1,8 +1,8 @@
-"""Shared part of the external-editor adapters (claude-editor, codex-editor) and the terminal relay.
+"""Shared part of the external-editor adapters (claude-editor, codex-editor, draft-editor) and the terminal relay.
 
-Both harnesses call $VISUAL with a draft file and read it back after the editor exits. relay.py dictates
-while the conversation stays on screen, stores the finished text as a pending file and presses Ctrl+G. The
-adapters append that text to the draft and never send anything themselves.
+Every harness in AGENTS calls $VISUAL with a draft file and reads it back after the editor exits. relay.py
+dictates while the conversation stays on screen, stores the finished text as a pending file and presses the
+harness' own editor key. The adapters append that text to the draft and never send anything themselves.
 """
 import fcntl
 import json
@@ -18,6 +18,39 @@ import termios
 import time
 
 from backend import VoiceError, clean_text, runtime_dir
+
+
+class Agent:
+    """A terminal harness that takes dictations through its external editor ($VISUAL).
+
+    host: the name Whisptastic shows. key: the bytes that open the external editor, pressed by the relay.
+    alone: the agent counts as busy while it has child processes. For keys that do harm in a program the agent
+    runs in its terminal (Ctrl+X Ctrl+E runs the line in bash); not for agents with helpers that never end.
+    draft: the name of the draft file the harness hands to $VISUAL, None where an own adapter checks it
+    (claude-editor, codex-editor). Harnesses with a draft pattern write it into $TMPDIR, which agent-voice
+    points at a private folder named FOLDER_PREFIX + name in $XDG_RUNTIME_DIR (see draft-editor).
+    question: a question the harness asks in its own input line, matched against the last line it printed. The
+    editor key opens that answer there, so the agent counts as busy until the question is answered.
+    """
+
+    def __init__(self, host, key, draft=None, alone=False, question=None):
+        self.host, self.key, self.draft, self.alone = host, key, draft and re.compile(draft), alone
+        self.question = question and re.compile(question)
+
+
+AGENTS = {
+    'claude': Agent('Claude Code', b'\x07'),  # Ctrl+G, measured with Claude Code 2.1.328 (legacy and kitty mode)
+    'codex': Agent('Codex', b'\x07'),  # Ctrl+G, measured with codex-cli 0.165.0
+    # Ctrl+Alt+G, a binding opencode-voice adds next to the default Ctrl+X E (OPENCODE_CLI_CONFIG_CONTENT). One key,
+    # so it never types a letter when a dialog has the focus. Source: OpenCode v2, packages/tui/src/editor.ts
+    # writes os.tmpdir()/<Date.now()>.md. Measured with OpenCode 2.4.0.
+    'opencode': Agent('OpenCode', b'\x1b\x07', r'[0-9]{13}\.md'),
+    # Ctrl+X Ctrl+E, Aider's own binding (aider/io.py), also in its yes/no questions (confirm_ask). aider/editor.py
+    # writes tempfile.mkstemp(suffix='.md'). Measured with aider 0.86.2.
+    'aider': Agent('Aider', b'\x18\x05', r'tmp[a-z0-9_]{8}\.md', alone=True, question=r'\(Y\)es/\(N\)o'),
+}
+FOLDER_PREFIX = 'whisptastic-'
+OWN_EDITORS = frozenset({'claude-editor', 'codex-editor', 'draft-editor'})  # never the user's editor
 
 
 def drop_typeahead():
@@ -37,52 +70,125 @@ def drop_typeahead():
         os.close(fd)
 
 
-def dictate(parent, host):
-    """Run Whisptastic for this harness; returns the cleaned text, or None if cancelled or the harness ended."""
-    home = Path.home()
-    env = {k: os.environ[k] for k in ('XDG_RUNTIME_DIR', 'WAYLAND_DISPLAY', 'XDG_ACTIVATION_TOKEN')
-           if k in os.environ}
-    env.update(HOME=str(home), PATH='/usr/bin', LANG='C.UTF-8')
-    with subprocess.Popen([str(home / '.local/bin/whisptastic'), '--host', host], env=env, cwd='/',
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as child:
+class Dictation:
+    """The Whisptastic window of one relay dictation (voice.py --host AGENT --relay).
+
+    The window writes the finished text as one line and stays open; the relay then reports the handover with state
+    lines on the window's stdin (see voice.RelayInput). Writes never block: the pipe is non-blocking and every line is
+    far below PIPE_BUF, so it arrives whole or not at all. A window that does not take a line counts as gone.
+    The window runs in its own session, so Ctrl+Z in the terminal (killpg) never stops it.
+    """
+    KILL_AFTER = 1.2  # s after close() before a window that ignores SIGTERM is killed (by poll)
+
+    def __init__(self):
+        self.child = None
+        self.fd = None  # write end of the window's stdin, None once closed
+        self.kill_at = None
+        self.closed = False  # close() came first (Ctrl+Z while the window was still starting)
+
+    def start(self, host, relay=True):
+        home = Path.home()
+        env = {k: os.environ[k] for k in ('XDG_RUNTIME_DIR', 'WAYLAND_DISPLAY', 'XDG_ACTIVATION_TOKEN')
+               if k in os.environ}
+        env.update(HOME=str(home), PATH='/usr/bin', LANG='C.UTF-8')
+        argv = [str(home / '.local/bin/whisptastic'), '--host', host, *(['--relay'] if relay else [])]
+        self.child = subprocess.Popen(argv, env=env, cwd='/', stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL, start_new_session=True)
+        self.fd = self.child.stdin.fileno()
+        os.set_blocking(self.fd, False)
+        if self.closed:
+            self.close()
+
+    def read_text(self, parent):
+        """The cleaned text, or None if the dictation was cancelled or the harness (pidfd parent) ended."""
+        out = self.child.stdout
         try:
             chunks = bytearray()
             deadline = time.monotonic() + 8 * 3600  # paused dictations no longer time out in Whisptastic
             while time.monotonic() < deadline:
-                ready, _, _ = select.select([parent, child.stdout], [], [], 0.25)
+                ready, _, _ = select.select([parent, out], [], [], 0.25)
                 if parent in ready:
                     return None
-                if child.stdout not in ready:
+                if out not in ready:
                     continue
-                block = os.read(child.stdout.fileno(), 16384)
-                if not block:
-                    if child.wait(timeout=2) != 0 or not chunks:
-                        return None
-                    reply = json.loads(chunks.decode('utf-8'))
-                    if reply.get('version') != 1 or not isinstance(reply.get('text'), str):
-                        raise VoiceError('Invalid reply from the dictation window.')
-                    return clean_text(reply['text'].encode('utf-8')).encode('utf-8')
-                chunks.extend(block)
-                if len(chunks) > 128 * 1024:
-                    raise VoiceError('Dictation too long.')
+                block = os.read(out.fileno(), 16384)
+                if block:
+                    chunks.extend(block)
+                    end = chunks.find(b'\n')
+                    if end >= 0:
+                        return self.parse(chunks[:end])
+                    if len(chunks) > 128 * 1024:
+                        raise VoiceError('Dictation too long.')
+                    continue
+                # EOF without a line end: a window that writes its reply when it closes (no layer shell)
+                if self.child.wait(timeout=2) != 0 or not chunks:
+                    return None
+                return self.parse(chunks)
             return None
         finally:
-            child.stdin.close()
-            if child.poll() is None:
-                child.terminate()
-                try:
-                    child.wait(timeout=1.2)
-                except subprocess.TimeoutExpired:
-                    child.kill()
+            out.close()
+
+    @staticmethod
+    def parse(raw):
+        reply = json.loads(bytes(raw).decode('utf-8'))
+        if not isinstance(reply, dict) or reply.get('version') != 1 or not isinstance(reply.get('text'), str):
+            raise VoiceError('Invalid reply from the dictation window.')
+        return clean_text(reply['text'].encode('utf-8')).encode('utf-8')
+
+    def send(self, state, reason=None):
+        """Tell the window a handover state; False if it cannot take it (closed, gone, not reading)."""
+        if self.fd is None:
+            return False
+        line = json.dumps({'state': state, **({'reason': reason} if reason else {})}).encode('ascii') + b'\n'
+        try:
+            if os.write(self.fd, line) == len(line):
+                return True
+        except OSError:  # BrokenPipeError: gone; BlockingIOError: it does not read
+            pass
+        self.drop_input()
+        return False
+
+    def drop_input(self):
+        """EOF for the window: it closes itself."""
+        if self.fd is not None:
+            self.fd = None
+            try:
+                self.child.stdin.close()
+            except OSError:
+                pass
+
+    def poll(self):
+        """True while the window runs. Reaps it without waiting; kills it once close() gave it KILL_AFTER."""
+        if self.child is None:
+            return False
+        if self.child.poll() is not None:
+            self.drop_input()
+            return False
+        if self.kill_at is not None and time.monotonic() >= self.kill_at:
+            self.child.kill()
+            self.kill_at = None
+        return True
+
+    def close(self):
+        """End the window now, without waiting: EOF and SIGTERM, SIGKILL later through poll()."""
+        self.closed = True
+        self.drop_input()
+        if self.child is not None and self.child.poll() is None:
+            self.child.terminate()
+            if self.kill_at is None:
+                self.kill_at = time.monotonic() + self.KILL_AFTER
 
 
 LIMIT = 1024 * 1024  # larger drafts are left untouched
 
 
-def open_in_private_folder(folder, name):
+def open_in_private_folder(folder, name, private_file=True):
     """Open folder/name for reading and writing, only if both belong to this user and nobody else may
     read them, and the file is a plain file with a single name. The file itself must not be a symlink
-    (O_NOFOLLOW); folders above it may be, other programs of the same user are trusted anyway."""
+    (O_NOFOLLOW); folders above it may be, other programs of the same user are trusted anyway.
+
+    private_file=False: the file may have been created with the user's umask (OpenCode and Aider do not set a
+    mode). Nobody else can reach it through the private folder; it is made 0600 before anything is read."""
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
     a = os.open(folder, flags)
     try:
@@ -92,9 +198,15 @@ def open_in_private_folder(folder, name):
         fd = os.open(name, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=a)
         info = os.fstat(fd)
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
-                or info.st_mode & 0o077):
+                or (private_file and info.st_mode & 0o077)):
             os.close(fd)
             raise VoiceError('Unsafe draft file.')
+        if info.st_mode & 0o077:
+            try:
+                os.fchmod(fd, 0o600)
+            except OSError:
+                os.close(fd)
+                raise
         return os.fdopen(fd, 'r+b', buffering=0)
     finally:
         os.close(a)
@@ -131,6 +243,11 @@ PENDING_DIR = 'whisptastic-pending'  # in $XDG_RUNTIME_DIR, not in the agent's T
 RELAY_ID = re.compile(r'relay-[0-9a-f]{16}')
 TAKE_SECONDS = 8  # the editor accepts a pending text only while the relay delivers it, this long after its Ctrl+G
 KEEP_SECONDS = 600  # an undelivered text is offered again on the next dictation key for this long
+# The dictation window reports a handover that takes this long, first neutrally, then as not taken (with its sound).
+# Measured 2026-11-23, 10 runs per agent: the editor took the text within 0.30 s (Claude Code, first run) and
+# 0.07 s otherwise (Codex, OpenCode, Aider). Both stay below TAKE_SECONDS: a late take still closes the window.
+LATE_SECONDS = 2
+FAIL_SECONDS = 6
 
 
 def pending_path(relay_id, create=False):
@@ -254,8 +371,8 @@ def run_holding(fd, argv):
     sys.exit(128 - code if code < 0 else code)  # killed by a signal: 128 + n, as a shell reports it
 
 
-def user_editor(args, own):
-    """Open the editor the user had before claude-voice/codex-voice set $VISUAL. Does not return.
+def user_editor(args, own=OWN_EDITORS):
+    """Open the editor the user had before a Whisptastic launcher set $VISUAL. Does not return.
 
     WHISPTASTIC_USER_EDITOR holds the earlier $VISUAL or $EDITOR. Like git, it is run through the shell, so
     "code --wait" works. Without one (or if it points back to Whisptastic): nano, then vi. While it is open, the

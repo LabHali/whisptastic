@@ -618,6 +618,7 @@ class KeyStateTests(unittest.TestCase):
         self.w = voice.VoiceWindow.__new__(voice.VoiceWindow)
         self.w.args = SimpleNamespace(host='Pi', language='de')
         self.w.held = set()
+        self.w.player, self.w.in_fd = Mock(), 0
         self.w.pending_action = None
         self.w.space_mode = 'tap'
         self.w.mode_selector = Mock()
@@ -1408,6 +1409,11 @@ def load_claude_editor():
     return module
 
 
+def sound_module():
+    import sound
+    return sound
+
+
 class SettingsWindowTests(unittest.TestCase):
     """The settings window with real GTK widgets; the microphone is never opened."""
 
@@ -1428,6 +1434,38 @@ class SettingsWindowTests(unittest.TestCase):
         with patch('voice.save_settings') as save:
             self.s.view.set_selected(voice.VIEWS.index('pill'))
         save.assert_called_with(start_view='pill')
+
+    def test_error_sound_choice_preview_and_info(self):
+        s = self.s
+        self.assertEqual(s.sound.get_selected(), sound_module().CHOICES.index('serious'))  # default
+        labels = [s.sound.get_model().get_string(i) for i in range(s.sound.get_model().get_n_items())]
+        self.assertEqual(labels, ['Aus', 'Glocke', 'Fehler', 'Fehler deutlich'])
+        s.player = Mock()
+        s.sound_preview.emit('clicked')
+        s.player.play.assert_called_once_with('serious')
+        with patch('voice.save_settings') as save:
+            s.sound.set_selected(0)
+        save.assert_called_with(error_sound='off')
+        self.assertFalse(s.sound_preview.get_sensitive())  # nothing to hear
+        with patch('voice.save_settings'):
+            s.sound.set_selected(1)
+        self.assertTrue(s.sound_preview.get_sensitive())
+        s.sound_preview.emit('clicked')
+        s.player.play.assert_called_with('bell')
+        card = []
+        child = s.sound_card.get_first_child()
+        while child is not None:
+            card.append(child)
+            child = child.get_next_sibling()
+        self.assertEqual(card[0].get_text(), 'Fehlerton')
+        texts = []
+        grid = card[2]
+        child = grid.get_first_child()
+        while child is not None:
+            texts.append(child.get_text())
+            child = child.get_next_sibling()
+        self.assertTrue(any('Ocean' in text for text in texts))
+        self.assertTrue(any('CC BY-SA 4.0' in text for text in texts))
 
     def test_dictation_key_is_recorded_and_checked(self):
         s, G = self.s, voice.Gdk
@@ -2165,6 +2203,20 @@ class KeyFilterTests(unittest.TestCase):
         self.assertLessEqual(due - time.monotonic(), load_relay().ESCAPE_WAIT)
         self.assertEqual(keys.flush(), b'\x1b')
         self.assertIsNone(keys.deadline())
+
+    def test_plain_escape_presses_are_counted_and_still_pass(self):
+        for chunks, escapes in (((b'\x1b',), 1), ((b'x\x1b', b''), 1), ((b'\x1b\x1b',), 2), ((b'\x1b[27u',), 1),
+                                ((b'\x1b[27;1u',), 1), ((b'\x1b[27;1:1u',), 1), ((b'\x1b[27;65u',), 1),
+                                ((b'\x1b[27;1;27~',), 1), ((b'\x1b[27;1:3u',), 0), ((b'\x1b[27;1:2u',), 0),
+                                ((b'\x1b[27;5u',), 0), ((b'\x1b[27;3;27~',), 0), ((b'\x1ba',), 0), ((b'\x1b[A',), 0),
+                                ((b'\x1b[200~\x1b\x1b[27u\x1b[201~',), 0), ((b'\x1b[13;1u',), 0)):
+            keys = load_relay().KeyFilter()
+            out = bytearray()
+            for chunk in chunks:
+                out += keys.feed(chunk)[0]
+            out += keys.flush()
+            self.assertEqual(bytes(out), b''.join(chunks), chunks)  # Esc always reaches the agent
+            self.assertEqual(keys.escapes, escapes, chunks)
 
     def test_enter_is_blocked_while_whisptastic_is_open(self):
         keys = load_relay().KeyFilter()
@@ -3007,11 +3059,120 @@ class DraftBridgeTests(unittest.TestCase):
         seen = []
 
         def popen(argv, **kwargs):
-            seen.append(argv)
+            seen.append((argv, kwargs['start_new_session']))
             raise FileNotFoundError
         with patch.object(self.bridge.subprocess, 'Popen', side_effect=popen), self.assertRaises(FileNotFoundError):
-            self.bridge.dictate(0, 'Codex')
-        self.assertEqual(seen, [[str(Path.home() / '.local/bin/whisptastic'), '--host', 'Codex']])
+            self.bridge.Dictation().start('Codex')
+        # own session: Ctrl+Z in the terminal (killpg) never stops the window
+        self.assertEqual(seen, [([str(Path.home() / '.local/bin/whisptastic'), '--host', 'Codex', '--relay'], True)])
+
+
+class DictationTests(unittest.TestCase):
+    """bridge.Dictation against fake windows: the text line, then states on stdin, never blocking the relay."""
+
+    def setUp(self):
+        import bridge
+        self.bridge = bridge
+        self.home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.home)
+        (self.home / '.local/bin').mkdir(parents=True)
+        self.log = self.home / 'states.log'
+        p = patch.dict(os.environ, {'HOME': str(self.home)})
+        p.start()
+        self.addCleanup(p.stop)
+        self.parent_r, self.parent_w = os.pipe()  # the agent: alive while nothing is readable
+        self.addCleanup(os.close, self.parent_r)
+        self.addCleanup(os.close, self.parent_w)
+
+    def fake(self, body):
+        path = self.home / '.local/bin/whisptastic'
+        path.write_text('#!/usr/bin/python3\nimport os, sys, time, signal\n' + body)
+        path.chmod(0o700)
+
+    def start(self):
+        d = self.bridge.Dictation()
+        d.start('OpenCode')
+        self.addCleanup(lambda: d.child.poll() is None and d.child.kill())
+        self.addCleanup(lambda: d.child.poll() is None or d.child.wait())
+        return d
+
+    def wait_gone(self, d, seconds=3):
+        end = time.monotonic() + seconds
+        while d.poll() and time.monotonic() < end:
+            time.sleep(0.02)
+        return not d.poll()
+
+    def test_text_line_then_states_until_eof(self):
+        self.fake(f'print(\'{{"version": 1, "text": "Hallo  Welt"}}\', flush=True)\n'
+                  f'open({str(self.log)!r}, "wb").write(sys.stdin.buffer.read())\n')
+        d = self.start()
+        self.assertEqual(d.read_text(self.parent_r), b'Hallo Welt')  # cleaned like before
+        self.assertTrue(d.poll())  # the window stays open
+        self.assertTrue(d.send('late'))
+        self.assertTrue(d.send('waiting', 'editor'))
+        d.drop_input()  # EOF: the window closes itself
+        self.assertTrue(self.wait_gone(d))
+        self.assertEqual(self.log.read_bytes(), b'{"state": "late"}\n{"state": "waiting", "reason": "editor"}\n')
+        self.assertFalse(d.send('done'))  # closed: the caller falls back to a desktop notification
+
+    def test_window_that_died_is_reported(self):
+        self.fake('print(\'{"version": 1, "text": "Hallo"}\', flush=True)\n')
+        d = self.start()
+        self.assertEqual(d.read_text(self.parent_r), b'Hallo')
+        self.assertTrue(self.wait_gone(d))
+        self.assertFalse(d.send('not_taken'))
+
+    def test_full_pipe_never_blocks(self):
+        self.fake('print(\'{"version": 1, "text": "Hallo"}\', flush=True)\ntime.sleep(30)\n')
+        d = self.start()
+        d.read_text(self.parent_r)
+        start = time.monotonic()
+        results = [d.send('late') for _ in range(20000)]
+        self.assertLess(time.monotonic() - start, 2)
+        self.assertFalse(results[-1])  # the window does not read: treated as gone
+        d.close()
+
+    def test_window_without_relay_reply_and_cancel(self):
+        self.fake('sys.stdout.write(\'{"version": 1, "text": "Alt"}\')\n')  # the reply at exit, no newline
+        self.assertEqual(self.start().read_text(self.parent_r), b'Alt')
+        self.fake('sys.exit(1)\n')  # Esc
+        self.assertIsNone(self.start().read_text(self.parent_r))
+
+    def test_agent_gone_or_bad_reply(self):
+        self.fake('time.sleep(30)\n')
+        d = self.start()
+        os.write(self.parent_w, b'x')  # the pidfd of an ended agent turns readable
+        self.assertIsNone(d.read_text(self.parent_r))
+        os.read(self.parent_r, 1)
+        d.close()
+        self.fake('print(\'{"version": 2, "text": "x"}\', flush=True)\ntime.sleep(30)\n')
+        d = self.start()
+        with self.assertRaises(backend.VoiceError):
+            d.read_text(self.parent_r)
+        d.close()
+        self.fake('sys.stdout.write("x" * 200000)\nsys.stdout.flush()\ntime.sleep(30)\n')
+        d = self.start()
+        with self.assertRaises(backend.VoiceError):
+            d.read_text(self.parent_r)
+        d.close()
+
+    def test_close_before_the_window_started_ends_it_at_once(self):
+        self.fake('time.sleep(30)\n')
+        d = self.bridge.Dictation()
+        d.close()  # Ctrl+Z while the dictation thread was still starting the window
+        d.start('OpenCode')
+        self.addCleanup(lambda: d.child.poll() is None and d.child.kill())
+        self.assertTrue(self.wait_gone(d))
+
+    def test_close_kills_a_window_that_ignores_sigterm(self):
+        self.fake('signal.signal(signal.SIGTERM, signal.SIG_IGN)\nprint(\'{"version": 1, "text": "x"}\', flush=True)\n'
+                  'time.sleep(30)\n')
+        d = self.start()
+        d.read_text(self.parent_r)
+        d.close()
+        self.assertTrue(d.poll())  # close() never waits
+        time.sleep(1.3)
+        self.assertTrue(self.wait_gone(d, 1))
 
 
 class CodexEditorTests(unittest.TestCase):
@@ -3097,9 +3258,852 @@ class CodexEditorTests(unittest.TestCase):
         self.assertIn('Codex', voice.HOSTS)
 
 
+def load_draft_editor():
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_loader
+    loader = SourceFileLoader('draft_editor', str(Path(__file__).with_name('draft-editor')))
+    module = module_from_spec(spec_from_loader('draft_editor', loader))
+    loader.exec_module(module)
+    return module
+
+
+class AgentTableTests(unittest.TestCase):
+    """bridge.AGENTS is the one place that knows each terminal agent: name, editor key, draft file name."""
+
+    def test_every_agent_is_a_host_whisptastic_accepts(self):
+        import bridge
+        for agent in bridge.AGENTS.values():
+            self.assertIn(agent.host, voice.HOSTS)
+        self.assertEqual(voice.HOSTS[:2], ('Pi', 'OMP'))
+
+    def test_editor_keys_are_single_control_keys_never_letters(self):
+        import bridge
+        for name, agent in bridge.AGENTS.items():
+            self.assertTrue(agent.key, name)
+            # one control key each (ESC + control is Alt+key): a key press that cannot type a letter by itself
+            self.assertTrue(all(b < 0x20 for b in agent.key), name)
+
+    def test_draft_patterns(self):
+        import bridge
+        opencode, aider = bridge.AGENTS['opencode'].draft, bridge.AGENTS['aider'].draft
+        self.assertTrue(opencode.fullmatch('1795426085387.md'))
+        self.assertTrue(aider.fullmatch('tmpa1b_c9z0.md'))
+        for bad in ('1795426085387.txt', '../1795426085387.md', '179542608538.md', 'x1795426085387.md'):
+            self.assertFalse(opencode.fullmatch(bad), bad)
+        for bad in ('tmpa1b_c9z.md', 'tmpA1B_C9Z0.md', 'tmpa1b_c9z0.txt', 'foo/tmpa1b_c9z0.md'):
+            self.assertFalse(aider.fullmatch(bad), bad)
+
+
+class DraftEditorTests(unittest.TestCase):
+    """OpenCode and Aider write their draft into $TMPDIR, a private folder agent-voice made in the runtime folder."""
+
+    def setUp(self):
+        import bridge
+        self.editor = load_draft_editor()
+        self.runtime = Path(tempfile.mkdtemp())
+        self.runtime.chmod(0o700)
+        self.addCleanup(shutil.rmtree, self.runtime)
+        self.folder = self.runtime / 'whisptastic-opencode.Ab12Cd34'
+        self.folder.mkdir(mode=0o700)
+        for p in (patch.object(self.editor, 'runtime_dir', return_value=self.runtime),
+                  patch.dict(os.environ, {'WHISPTASTIC_AGENT_TMP': str(self.folder)}),
+                  patch.object(bridge, 'drop_typeahead'), patch.object(self.editor.os, 'isatty', return_value=True)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.draft = self.folder / '1795426085387.md'
+        self.draft.write_bytes(b'vorher')
+
+    def run_editor(self, *args, pending=b'Hallo OpenCode'):
+        with patch.object(self.editor.sys, 'argv', ['draft-editor', *args]), \
+                patch.object(self.editor, 'take_pending', return_value=pending) as take, \
+                patch.object(self.editor, 'user_editor', side_effect=SystemExit(0)) as user, patch('sys.stderr'):
+            try:
+                code = self.editor.main()
+            except SystemExit:
+                code = 'user editor'
+        return code, take, user
+
+    def test_relay_text_lands_in_the_draft_and_the_file_becomes_private(self):
+        self.draft.chmod(0o644)  # OpenCode writes with the user's umask
+        code, _, _ = self.run_editor('--agent=opencode', str(self.draft))
+        self.assertEqual(code, 0)
+        self.assertEqual(self.draft.read_bytes(), b'vorher\n\nHallo OpenCode')
+        self.assertEqual(stat.S_IMODE(self.draft.stat().st_mode), 0o600)
+
+    def test_own_editor_key_opens_the_normal_editor_without_our_argument(self):
+        code, _, user = self.run_editor('--agent=opencode', str(self.draft), pending=None)
+        self.assertEqual(code, 'user editor')
+        self.assertEqual(user.call_args.args[0], [str(self.draft)])
+        self.assertEqual(self.draft.read_bytes(), b'vorher')
+
+    def test_other_files_open_in_a_normal_editor(self):
+        for args in (['--agent=opencode', '/tmp/COMMIT_EDITMSG'], ['--agent=opencode', 'a', 'b'], ['/tmp/x.md'],
+                     ['--agent=claude', str(self.draft)], ['--agent=nobody', str(self.draft)]):
+            code, take, user = self.run_editor(*args)
+            self.assertEqual(code, 'user editor', args)
+            take.assert_not_called()
+            expected = args[1:] if args[0].startswith('--agent=') else args
+            self.assertEqual(user.call_args.args[0], expected, args)
+
+    def test_only_this_sessions_folder_of_this_agent_is_accepted(self):
+        other = self.runtime / 'whisptastic-opencode.Zz99Yy88'
+        aider = self.runtime / 'whisptastic-aider.Ab12Cd34'
+        for folder in (other, aider):
+            folder.mkdir(mode=0o700)
+        cases = [(other / '1795426085387.md', 'opencode'),  # another session
+                 (aider / 'tmpa1b_c9z0.md', 'aider'),  # this session is OpenCode's
+                 (self.folder / 'tmpa1b_c9z0.md', 'opencode'),  # Aider's name in OpenCode's folder
+                 (self.folder / '..' / 'whisptastic-opencode.Ab12Cd34' / 'x.md', 'opencode')]
+        for path, name in cases:
+            self.assertFalse(self.editor.is_draft(name, self.editor.AGENTS[name], str(path)), path)
+        self.assertTrue(self.editor.is_draft('opencode', self.editor.AGENTS['opencode'], str(self.draft)))
+        self.assertTrue(self.editor.is_draft('opencode', self.editor.AGENTS['opencode'],
+                                             str(self.folder / '..' / self.folder.name / self.draft.name)))
+        self.assertFalse(self.editor.is_draft('opencode', self.editor.AGENTS['opencode'], self.draft.name))
+
+    def test_folder_must_be_ours_by_name_place_and_mode(self):
+        for value in ('', 'relative/whisptastic-opencode.Ab12Cd34', '/tmp/whisptastic-opencode.Ab12Cd34',
+                      str(self.runtime / 'whisptastic-opencode.short'), str(self.runtime / 'whisptastic-aider.Ab12Cd34'),
+                      str(self.runtime / 'whisptastic-opencode.Ab12/d34')):
+            with patch.dict(os.environ, {'WHISPTASTIC_AGENT_TMP': value}):
+                with self.assertRaises(backend.VoiceError, msg=value):
+                    self.editor.own_folder('opencode')
+        self.folder.chmod(0o755)  # readable by others: refused, the dictation is given back
+        with patch.object(self.editor, 'give_back') as give_back:
+            code, _, _ = self.run_editor('--agent=opencode', str(self.draft))
+        self.assertEqual(code, 1)
+        give_back.assert_called_once_with(b'Hallo OpenCode')
+        self.assertEqual(self.draft.read_bytes(), b'vorher')
+
+    def test_symlinked_or_linked_draft_is_refused(self):
+        target = self.runtime / 'elsewhere.md'
+        target.write_bytes(b'fremd')
+        self.draft.unlink()
+        self.draft.symlink_to(target)
+        with patch.object(self.editor, 'give_back') as give_back:
+            code, _, _ = self.run_editor('--agent=opencode', str(self.draft))
+        self.assertEqual((code, target.read_bytes()), (1, b'fremd'))
+        give_back.assert_called_once()
+        self.draft.unlink()
+        os.link(target, self.draft)
+        with patch.object(self.editor, 'give_back'):
+            code, _, _ = self.run_editor('--agent=opencode', str(self.draft))
+        self.assertEqual((code, target.read_bytes()), (1, b'fremd'))
+
+
+class AgentRelayTests(unittest.TestCase):
+    """relay.py --agent NAME presses that agent's editor key, and holds the text while the agent is busy."""
+
+    def setUp(self):
+        import bridge
+        self.relay = load_relay()
+        self.runtime = Path(tempfile.mkdtemp())
+        self.runtime.chmod(0o700)
+        self.addCleanup(shutil.rmtree, self.runtime)
+        p = patch.object(bridge, 'runtime_dir', return_value=self.runtime)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_usage(self):
+        with patch('sys.stderr'):
+            for argv in (['relay.py', '--agent', 'nobody', '--', '/bin/true'], ['relay.py', '--agent', 'aider', '/bin/true'],
+                         ['relay.py', '--agent', '--', '/bin/true'], ['relay.py', '--agent', 'aider', '--', 'true']):
+                self.assertEqual(self.relay.main(argv), 2, argv)
+
+    def test_agent_key_and_host_come_from_the_table(self):
+        import bridge
+        with patch.object(self.relay, 'Relay') as relay, patch.object(self.relay.os, 'isatty', return_value=True):
+            relay.return_value.run.return_value = 0
+            self.relay.main(['relay.py', '--agent', 'aider', '--', '/usr/bin/aider', '-v'])
+            relay.assert_called_with('Aider', ['/usr/bin/aider', '-v'], bridge.AGENTS['aider'].key, True,
+                                    bridge.AGENTS['aider'].question)
+            self.relay.main(['relay.py', '--agent', 'opencode', '--', '/usr/bin/opencode'])
+            relay.assert_called_with('OpenCode', ['/usr/bin/opencode'], bridge.AGENTS['opencode'].key, False, None)
+            self.relay.main(['relay.py', 'Claude Code', '--', '/usr/bin/claude'])  # launchers before 1.11.0
+            relay.assert_called_with('Claude Code', ['/usr/bin/claude'], b'\x07', False, None)
+
+    def test_text_waits_while_the_agent_reads_lines_not_keys(self):
+        import bridge
+        import tty
+        r = self.relay.Relay('Aider', ['/bin/true'], bridge.AGENTS['aider'].key)
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        r.master = master  # a fresh pseudo terminal is in line mode, like Aider while it answers
+        with patch.dict(os.environ, {'WHISPTASTIC_RELAY': r.relay_id}):
+            path = bridge.pending_path(r.relay_id, create=True)
+            bridge.write_pending(path, b'Hallo')
+            with patch.object(self.relay, 'notify') as notify:
+                r.deliver(path)
+                self.assertEqual(bytes(r.to_agent), b'')  # ^X^E would be echoed into the answer
+                self.assertEqual(r.waiting, path)
+                notify.assert_called_once_with(i18n.t('relay.agent_busy'))
+                r.check_delivery()
+                self.assertEqual(bytes(r.to_agent), b'')
+                self.assertIsNone(bridge.take_pending())  # held outside the take window
+                tty.setraw(slave)  # back at the prompt
+                r.check_delivery()
+            self.assertEqual(bytes(r.to_agent), b'\x18\x05')
+            self.assertIsNone(r.waiting)
+            self.assertEqual(bridge.take_pending(), b'Hallo')
+
+    def test_aider_running_a_program_counts_as_busy(self):
+        import tty
+        r = self.relay.Relay('Aider', ['/bin/true'], b'\x18\x05', alone=True)
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        tty.setraw(slave)  # bash and vim read keys one by one as well
+        r.master, r.pid = master, os.getpid()
+        with patch.object(self.relay, 'children', side_effect=[[4242], [4243]]):
+            self.assertTrue(r.agent_busy())  # keeper -> Aider -> bash: Ctrl+X Ctrl+E would run its line
+        with patch.object(self.relay, 'children', side_effect=[[4242], []]):
+            self.assertFalse(r.agent_busy())
+        r.alone = False  # OpenCode keeps helpers running all the time, its key is harmless elsewhere
+        with patch.object(self.relay, 'children', side_effect=AssertionError):
+            self.assertFalse(r.agent_busy())
+
+    def test_aider_question_counts_as_busy(self):
+        import bridge
+        import tty
+        aider = bridge.AGENTS['aider']
+        r = self.relay.Relay('Aider', ['/bin/true'], aider.key, question=aider.question)
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        tty.setraw(slave)
+        r.master = master
+        reads = []
+        with patch.object(os, 'read', side_effect=lambda fd, n: reads.pop(0)), \
+                patch.object(os, 'write', side_effect=lambda fd, data: len(data)):
+            def shown(data):
+                reads.append(data)
+                self.assertTrue(r.from_agent())
+            # measured with aider 0.86.2: the question, then prompt_toolkit redraws the same line
+            shown(b'Tokens: 597 sent.\r\n\x1b[7mgreet.py\x1b[0m\r\n\x1b[?2004h\x1b[?25l\x1b[0m\x1b[J\x1b[0;38;5;40m'
+                  b'Create new file? (Y)es/(N)o [Yes]:   \r\x1b[119C \r\x1b[35C\x1b[?7h\x1b[0m')
+            self.assertTrue(r.agent_busy())  # ^X^E would put the dictation into the answer
+            shown(b'\x1b[0;38;5;40my\x1b[0m')  # the answer typed so far, still in the same line
+            self.assertTrue(r.agent_busy())
+            shown(b'\r\n\x1b[?2004l\x1b[0mApplied edit to greet.py\r\n\x1b[?2004h\x1b[0m> \x1b[?7h')
+            self.assertFalse(r.agent_busy())  # back at the prompt
+            shown(b'\x1b]0;(Y)es/(N)o\x07')  # an escape sequence does not count as a question
+            self.assertFalse(r.agent_busy())
+        r.question = None  # OpenCode asks in dialogs, where its editor key does nothing
+        r.shown = b'Create new file? (Y)es/(N)o [Yes]: '
+        self.assertFalse(r.agent_busy())
+
+    def test_children_reads_proc(self):
+        child = subprocess.Popen(['/usr/bin/sleep', '5'])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        self.assertIn(child.pid, self.relay.children(os.getpid()))
+        self.assertEqual(self.relay.children([999999999]), [])
+
+
+class RelayHandoverTests(unittest.TestCase):
+    """The relay reports the handover to the dictation window; a desktop notification only without a window."""
+
+    def setUp(self):
+        import bridge
+        self.bridge = bridge
+        self.relay = load_relay()
+        self.runtime = Path(tempfile.mkdtemp())
+        self.runtime.chmod(0o700)
+        self.addCleanup(shutil.rmtree, self.runtime)
+        p = patch.object(bridge, 'runtime_dir', return_value=self.runtime)
+        p.start()
+        self.addCleanup(p.stop)
+        self.r = self.relay.Relay('OpenCode', ['/bin/true'], bridge.AGENTS['opencode'].key)
+        self.window = self.r.window = self.fake_window()
+        notify = patch.object(self.relay, 'notify')
+        self.notify = notify.start()
+        self.addCleanup(notify.stop)
+
+    @staticmethod
+    def fake_window(alive=True):
+        return Mock(send=Mock(return_value=True), poll=Mock(return_value=alive), child=Mock())
+
+    def sent(self, window=None):
+        return [c.args if len(c.args) > 1 and c.args[1] else c.args[0] for c in (window or self.window).send.call_args_list]
+
+    def pending(self):
+        path = self.bridge.pending_path(self.r.relay_id, create=True)
+        self.bridge.write_pending(path, b'Hallo')
+        return path
+
+    def test_report_goes_to_the_window_and_falls_back_to_a_notification(self):
+        self.r.report('late')
+        self.r.report('not_taken')
+        self.assertEqual(self.sent(), ['late', 'not_taken'])
+        self.notify.assert_not_called()
+        self.window.send.return_value = False  # closed with ×, crashed or not reading
+        self.r.report('not_taken')
+        self.window.close.assert_called_once()
+        self.assertIsNone(self.r.window)
+        self.assertEqual(self.r.closing, [self.window])
+        self.notify.assert_called_once_with(i18n.t('relay.not_taken', keys=load_relay().keytest.dictation_keys()))
+        self.r.report('late')
+        self.r.report('done')
+        self.r.report('waiting', 'editor')
+        self.assertEqual(self.notify.call_args_list[1:], [unittest.mock.call(i18n.t('relay.editor_open'))])
+
+    def test_slow_handover_turns_late_then_not_taken_then_done(self):
+        path = self.pending()
+        self.r.deliver(path)
+        self.assertEqual(bytes(self.r.to_agent), b'\x1b\x07')
+        self.assertEqual(self.sent(), ['delivering'])
+        self.assertEqual((self.relay.LATE_SECONDS, self.relay.FAIL_SECONDS), (2, 6))
+        self.assertLess(self.relay.FAIL_SECONDS, self.relay.TAKE_SECONDS)
+        start = self.r.delivery[2]
+        for elapsed, expected in ((1, []), (2.1, ['late']), (3, []), (6.1, ['not_taken']), (7, [])):
+            with patch.object(self.relay.time, 'monotonic', return_value=start + elapsed):
+                self.window.send.reset_mock()
+                self.r.check_delivery()
+                self.assertEqual(self.sent(), expected, elapsed)
+        path.unlink()  # the agent took it after all, before TAKE_SECONDS
+        with patch.object(self.relay.time, 'monotonic', return_value=start + 7.5):
+            self.r.check_delivery()
+        self.assertEqual(self.sent(), ['done'])
+        self.assertIsNone(self.r.delivery)
+        self.notify.assert_not_called()
+
+    def test_deadline_reports_not_taken_once(self):
+        path = self.pending()
+        self.r.deliver(path)
+        start = self.r.delivery[2]
+        with patch.object(self.relay.time, 'monotonic', return_value=start + 9):
+            self.r.check_delivery()  # straight past the deadline (the relay was stopped meanwhile)
+        self.assertEqual(self.sent(), ['delivering', 'not_taken'])
+        self.assertTrue(path.exists())  # offered again by the next key
+        self.assertIsNone(self.bridge.take_pending())  # but never to the user's own editor key
+
+    def not_taken(self):
+        """A delivery the agent did not take (a dialog was open): its pending path."""
+        path = self.pending()
+        self.r.deliver(path)
+        with patch.object(self.relay.time, 'monotonic', return_value=self.r.delivery[2] + self.relay.TAKE_SECONDS + 1):
+            self.r.check_delivery()
+        self.assertEqual(self.sent(), ['delivering', 'not_taken'])
+        self.r.to_agent.clear()
+        return path
+
+    def test_escape_closes_the_error_window_and_inserts_nothing(self):
+        path = self.not_taken()
+        self.r.escaped()  # Esc went to the agent (closes its dialog) and closes the window too
+        self.window.close.assert_called_once()
+        self.assertIsNone(self.r.window)
+        self.assertEqual(bytes(self.r.to_agent), b'')  # nothing typed, no editor key
+        self.assertTrue(path.exists())  # kept for the next dictation key
+        self.r.check_delivery()
+        self.assertEqual(bytes(self.r.to_agent), b'')
+        self.notify.assert_not_called()
+
+    def test_escape_closes_a_failed_window(self):
+        self.r.report('failed')
+        self.r.escaped()
+        self.window.close.assert_called_once()
+
+    def test_escape_without_an_error_leaves_the_window(self):
+        self.r.escaped()  # the agent's own Esc (Claude: interrupt) with nothing shown
+        path = self.pending()
+        self.r.deliver(path)
+        self.r.escaped()  # while it is inserted
+        self.r.report('waiting', 'busy')
+        self.r.escaped()  # while it waits: × closes it, the text still comes
+        self.window.close.assert_not_called()
+
+    def test_escape_after_the_error_turned_into_inserting_leaves_the_window(self):
+        self.not_taken()
+        self.r.report('delivering')  # the next dictation key offered it again into the same window
+        self.r.escaped()
+        self.window.close.assert_not_called()
+
+    def test_escape_after_the_window_was_closed_closes_nothing_new(self):
+        self.not_taken()
+        self.r.close_window()  # × or Ctrl+Z
+        new = self.r.window = self.fake_window()  # a later window, before any report
+        self.r.escaped()
+        new.close.assert_not_called()
+
+    def test_waiting_expires_in_the_window(self):
+        path = self.pending()
+        with patch.object(self.r, 'blocked', return_value='busy'):
+            self.r.deliver(path)
+            self.r.waiting_until = time.monotonic() - 1
+            self.r.check_delivery()
+        self.assertEqual(self.sent(), [('waiting', 'busy'), 'not_taken'])
+        self.notify.assert_not_called()
+
+    def test_result_from_the_thread_hands_the_window_to_the_main_loop(self):
+        self.r.window = None
+        window = self.fake_window()
+        with patch.dict(os.environ, {'WHISPTASTIC_RELAY': self.r.relay_id}):
+            self.r.results.put((b'Hallo', None, window))
+            self.r.handle_results()
+        self.assertIs(self.r.window, window)
+        self.assertEqual(self.sent(window), ['delivering'])
+        failed = self.fake_window()
+        self.r.results.put((None, True, failed))
+        self.r.handle_results()
+        self.assertEqual(self.sent(failed), ['failed'])  # shown red in the window, not as a notification
+        cancelled = self.fake_window(alive=False)
+        self.r.results.put((None, None, cancelled))
+        self.r.handle_results()
+        self.assertIn(cancelled, self.r.closing)  # ended by itself (Esc) or by Ctrl+Z: only reaped, never adopted
+        self.assertIsNone(self.r.window)
+        never = Mock(child=None)  # whisptastic could not even start
+        self.r.results.put((None, True, never))
+        self.r.handle_results()
+        self.notify.assert_called_once_with(i18n.t('relay.failed'))
+
+    def test_new_dictation_closes_an_error_window_and_offers_again_into_it(self):
+        path = self.pending()
+        old = time.time() - self.bridge.TAKE_SECONDS - 1
+        os.utime(path, (old, old))  # not taken
+        with patch.object(self.relay.threading, 'Thread') as thread:
+            self.r.pressed()  # first key: the same text again, shown in the open window
+            thread.assert_not_called()
+            self.assertEqual(self.sent(), ['delivering'])
+            self.r.delivery = None
+            self.r.pressed()  # second key: a new dictation
+            thread.assert_called_once()
+        self.window.close.assert_called_once()
+        self.assertIsNone(self.r.window)
+        self.assertIs(thread.call_args.kwargs['args'][0], self.r.dictation)
+
+    def test_text_that_vanished_before_the_key_is_reported(self):
+        path = self.pending()
+        path.unlink()
+        self.r.deliver(path)
+        self.assertEqual(self.sent(), ['failed'])  # never an endless "Inserting"
+        self.assertIsNone(self.r.delivery)
+
+    def test_a_new_reason_to_wait_is_shown(self):
+        path = self.pending()
+        with patch.object(self.r, 'blocked', return_value='editor'):
+            self.r.deliver(path)
+            self.r.check_delivery()
+        with patch.object(self.r, 'blocked', return_value='busy'):
+            self.r.check_delivery()
+            self.r.check_delivery()
+        self.assertEqual(self.sent(), [('waiting', 'editor'), ('waiting', 'busy')])
+
+    def test_a_window_that_ended_by_itself_is_no_error_any_more(self):
+        self.r.report('not_taken')
+        self.window.poll.return_value = False  # closed after its 30 seconds
+        self.r.tend_windows()
+        self.assertFalse(self.r.alert)
+
+    def test_ended_windows_are_reaped(self):
+        closed = self.fake_window()
+        self.r.closing = [closed]
+        self.window.poll.return_value = False
+        closed.poll.return_value = False
+        self.r.signals = [signal.SIGCHLD]
+        with patch.object(self.r, 'reap'):
+            self.r.handle_signals()
+        self.assertIsNone(self.r.window)
+        self.assertEqual(self.r.closing, [])
+
+    def test_ctrl_z_closes_the_window(self):
+        dictation = self.r.dictation = self.fake_window()
+        self.r.pid, self.r.master = 999999999, -1
+        with patch.object(self.relay.os, 'killpg'), patch.object(self.relay.termios, 'tcgetattr'), \
+                patch.object(self.r, 'raw'), patch.object(self.r, 'restore'), patch.object(self.r, 'send'), \
+                patch.object(self.relay.select, 'select', return_value=([], [], [])), \
+                patch.object(self.relay, 'window_size', return_value=None):
+            self.r.suspend()
+        self.window.close.assert_called_once()
+        dictation.close.assert_called_once()  # a window still recording: its own session would keep it open
+
+
+class AgentVoiceLauncherTests(unittest.TestCase):
+    """bin/agent-voice with a fake harness: private TMPDIR, our editor, the user's editor kept, OpenCode's extra key."""
+
+    def setUp(self):
+        self.base = Path(tempfile.mkdtemp(prefix='home'))
+        self.addCleanup(shutil.rmtree, self.base)
+        here = Path(__file__).resolve().parent
+        share = self.base / '.local/share/whisptastic'
+        (share / 'bin').mkdir(parents=True)
+        for f in ('relay.py', 'bridge.py', 'backend.py', 'hotkey.py', 'keytest.py', 'i18n.py', 'dictionary.py'):
+            (share / f).symlink_to(here / f)
+        (share / 'bin/agent-voice').symlink_to(here / 'bin/agent-voice')
+        self.bin = self.base / 'bin'
+        self.bin.mkdir()
+        self.out = self.base / 'seen.json'
+        for name in ('opencode', 'aider'):
+            fake = self.bin / name
+            fake.write_text('#!/usr/bin/python3\nimport json, os, sys\n'
+                            f'json.dump({{"argv": sys.argv[1:], "env": dict(os.environ), '
+                            f'"tmp_mode": oct(os.stat(os.environ["TMPDIR"]).st_mode & 0o777)}}, open({str(self.out)!r}, "w"))\n')
+            fake.chmod(0o755)
+        self.env = private_env(self, self.base)
+        self.env['PATH'] = f'{self.bin}:/usr/bin'
+        for k in ('VISUAL', 'EDITOR', 'WHISPTASTIC_USER_EDITOR', 'OPENCODE_CLI_CONFIG_CONTENT', 'WHISPTASTIC_AGENT_VOICE'):
+            self.env.pop(k, None)
+
+    def launch(self, *args, **env):
+        result = subprocess.run([str(self.base / '.local/share/whisptastic/bin/agent-voice'), *args],
+                                env={**self.env, **env}, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                timeout=20)
+        seen = json.loads(self.out.read_text()) if self.out.exists() else None
+        if self.out.exists():
+            self.out.unlink()
+        return result, seen
+
+    def test_aider_runs_with_a_private_draft_folder_and_our_editor(self):
+        result, seen = self.launch('aider', '--model', 'x', VISUAL='vim -u NONE')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        env = seen['env']
+        self.assertEqual(seen['argv'], ['--model', 'x'])
+        tmp = Path(env['TMPDIR'])
+        self.assertEqual(tmp, Path(env['WHISPTASTIC_AGENT_TMP']))
+        self.assertEqual(tmp.parent, Path(self.env['XDG_RUNTIME_DIR']))
+        self.assertRegex(tmp.name, r'^whisptastic-aider\.[A-Za-z0-9]{8}$')
+        self.assertEqual(seen['tmp_mode'], '0o700')
+        share = self.base / '.local/share/whisptastic'
+        self.assertEqual(env['VISUAL'], f'{share}/draft-editor --agent=aider')
+        self.assertEqual(env['EDITOR'], env['VISUAL'])
+        self.assertEqual(env['WHISPTASTIC_USER_EDITOR'], 'vim -u NONE')
+        self.assertNotIn('OPENCODE_CLI_CONFIG_CONTENT', env)
+        self.assertFalse(tmp.exists())  # removed when the harness ended
+
+    def test_opencode_gets_one_extra_editor_key_merged_into_user_settings(self):
+        _, seen = self.launch('opencode')
+        self.assertEqual(json.loads(seen['env']['OPENCODE_CLI_CONFIG_CONTENT']),
+                         {'keybinds': {'prompt.editor': '<leader>e,ctrl+alt+g'}})
+        own = json.dumps({'tabs': {'mode': 'off'}, 'keybinds': {'prompt.editor': 'ctrl+e'}})
+        _, seen = self.launch('opencode', OPENCODE_CLI_CONFIG_CONTENT=own)
+        self.assertEqual(json.loads(seen['env']['OPENCODE_CLI_CONFIG_CONTENT']),
+                         {'tabs': {'mode': 'off'}, 'keybinds': {'prompt.editor': 'ctrl+e,ctrl+alt+g'}})
+        result, seen = self.launch('opencode', OPENCODE_CLI_CONFIG_CONTENT='[1]')
+        self.assertEqual(seen['env']['OPENCODE_CLI_CONFIG_CONTENT'], '[1]')  # left alone, reported
+        self.assertIn('OPENCODE_CLI_CONFIG_CONTENT', result.stderr)
+
+    def test_opencode_runs_its_own_server_unless_one_is_given(self):
+        # its background service would outlive the session with this environment (deleted TMPDIR, relay id)
+        _, seen = self.launch('opencode', '-c', 'my dir')
+        self.assertEqual(seen['argv'], ['--standalone', '-c', 'my dir'])
+        for given in (['--server', 'http://127.0.0.1:4096'], ['--server=http://127.0.0.1:4096'], ['--standalone']):
+            _, seen = self.launch('opencode', *given)
+            self.assertEqual(seen['argv'], given)
+        _, seen = self.launch('aider', '--model', 'x')
+        self.assertEqual(seen['argv'], ['--model', 'x'])
+
+    def test_inside_another_launcher_the_users_editor_stays(self):
+        _, seen = self.launch('aider', VISUAL='/x/claude-editor', WHISPTASTIC_USER_EDITOR='emacs -nw')
+        self.assertEqual(seen['env']['WHISPTASTIC_USER_EDITOR'], 'emacs -nw')
+
+    def test_refusals(self):
+        result, seen = self.launch('claude')
+        self.assertEqual((result.returncode, seen), (2, None))
+        result, seen = self.launch('aider', WHISPTASTIC_AGENT_VOICE='1')
+        self.assertEqual((result.returncode, seen), (1, None))
+        result, seen = self.launch('aider', PATH='/usr/bin')
+        self.assertEqual((result.returncode, seen), (127, None))
+        odd = self.base / 'my home'
+        (odd / '.local/share').mkdir(parents=True)
+        (odd / '.local/share/whisptastic').symlink_to(self.base / '.local/share/whisptastic')
+        result, seen = self.launch('aider', HOME=str(odd))
+        self.assertEqual((result.returncode, seen), (1, None))
+
+    def test_crashed_sessions_folder_is_cleaned_up_a_live_one_kept(self):
+        import fcntl
+        runtime = Path(self.env['XDG_RUNTIME_DIR'])
+        dead, live = runtime / 'whisptastic-aider.Dead0000', runtime / 'whisptastic-aider.Live0000'
+        for folder in (dead, live):
+            folder.mkdir(mode=0o700)
+            (folder / '.lock').touch()
+        fd = os.open(live / '.lock', os.O_RDWR)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        self.launch('aider')
+        self.assertFalse(dead.exists())
+        self.assertTrue(live.exists())
+
+
 def time_now():
     import time
     return time.time()
+
+
+class RelayProtocolTests(unittest.TestCase):
+    """voice.py --relay: state lines from the relay on stdin, at most 256 bytes each, 4 KiB buffered."""
+
+    def test_lines_are_parsed_across_reads(self):
+        reader = voice.RelayInput()
+        self.assertEqual(reader.feed(b'{"state":"deliv'), [])
+        self.assertEqual(reader.feed(b'ering"}\n{"state":"late"}\n{"state":"done"'), [('delivering', None), ('late', None)])
+        self.assertEqual(reader.feed(b'}\n'), [('done', None)])
+
+    def test_waiting_carries_a_known_reason_only(self):
+        reader = voice.RelayInput()
+        self.assertEqual(reader.feed(b'{"state":"waiting","reason":"editor"}\n{"state":"waiting","reason":"busy"}\n'
+                                     b'{"state":"waiting","reason":"x"}\n{"state":"waiting"}\n'),
+                         [('waiting', 'editor'), ('waiting', 'busy'), ('waiting', 'busy'), ('waiting', 'busy')])
+        self.assertEqual(reader.feed(b'{"state":"late","reason":"editor","extra":1}\n'), [('late', None)])
+
+    def test_broken_unknown_and_oversized_lines_are_ignored(self):
+        reader = voice.RelayInput()
+        junk = (b'{"state":"exit"}\n', b'not json\n', b'\xff\xfe\n', b'["done"]\n', b'{"state":["done"]}\n',
+                b'{"state":"done","pad":"' + b'x' * 300 + b'"}\n', b'\n', b'{"state":"DONE"}\n')
+        for line in junk:
+            self.assertEqual(reader.feed(line), [], line)
+        self.assertEqual(reader.feed(b'{"state":"failed"}\n'), [('failed', None)])
+
+    def test_overlong_line_is_dropped_even_when_it_arrives_in_pieces(self):
+        reader = voice.RelayInput()
+        self.assertEqual(reader.feed(b'{"state":"done","x":"' + b'x' * 300), [])
+        self.assertEqual(reader.feed(b'"}\n{"state":"late"}\n'), [('late', None)])  # rest of the long line dropped
+        self.assertEqual(reader.feed(b'y' * 5000), [])
+        self.assertLessEqual(len(reader.buffer), voice.RelayInput.BUFFER)
+        self.assertEqual(reader.feed(b'{"state":"done"}\n{"state":"done"}\n'), [('done', None)])
+
+    def test_view_per_state(self):
+        delivering = voice.relay_view('delivering', None, 'OpenCode')
+        late = voice.relay_view('late', None, 'OpenCode')
+        busy = voice.relay_view('waiting', 'busy', 'Aider')
+        editor = voice.relay_view('waiting', 'editor', 'Aider')
+        refused = voice.relay_view('not_taken', None, 'OpenCode')
+        aider = voice.relay_view('not_taken', None, 'Aider')
+        failed = voice.relay_view('failed', None, 'Codex')
+        self.assertEqual((delivering.style, delivering.sound, delivering.title), ('processing', False, 'Wird eingefügt …'))
+        self.assertEqual((late.style, late.sound), ('processing', False))
+        self.assertIn('OpenCode übernimmt den Text noch nicht', late.detail)
+        self.assertEqual((busy.style, busy.sound, busy.title), ('processing', False, 'Wartet auf Aider'))
+        self.assertIn('trotzdem', busy.detail)
+        self.assertIn('Editor', editor.detail)
+        self.assertEqual((refused.style, refused.sound, refused.title), ('alert', True, 'Nicht übernommen'))
+        self.assertIn('In OpenCode ist ein Dialog offen. Schließen, dann fügt Meta+Leertaste oder Strg+Alt+V den Text ein',
+                      refused.detail)
+        self.assertTrue(refused.detail.endswith('Esc oder\xa0×\xa0schließt'))  # one Esc: the agent's dialog and the window
+        self.assertIn('Sobald es bereit ist: Meta+Leertaste oder Strg+Alt+V.', aider.detail)
+        with patch.object(hotkey, 'configured', return_value=None):  # no extra key: only the fixed one is named
+            self.assertIn('dann fügt Strg+Alt+V den Text ein', voice.relay_view('not_taken', None, 'Codex').detail)
+        self.assertNotEqual(aider.detail, refused.detail.replace('OpenCode', 'Aider'))  # Aider has no dialogs
+        self.assertEqual((failed.style, failed.sound, failed.title), ('alert', True, 'Diktat fehlgeschlagen'))
+        self.assertEqual(failed.detail.split('\n')[0], 'Nichts eingefügt.')
+        for view in (delivering, late, busy, editor, refused, aider, failed):
+            self.assertNotIn('{', view.title + view.detail + view.kicker)
+
+
+class RelayWindowTests(unittest.TestCase):
+    """voice.py --relay with real widgets: the text goes out at once, the window stays and shows the handover."""
+
+    def setUp(self):
+        with patch('voice.load_settings', return_value={}):
+            self.w = voice.VoiceWindow(SimpleNamespace(host='OpenCode', language='de', relay=True))
+        self.addCleanup(self.w.window.destroy)
+        self.in_r, self.in_w = os.pipe()
+        self.out_r, self.out_w = os.pipe()
+        for fd in (self.in_r, self.out_r, self.out_w):
+            self.addCleanup(os.close, fd)
+        self.addCleanup(lambda: self.in_w is not None and os.close(self.in_w))
+        os.set_blocking(self.in_r, False)
+        self.w.in_fd, self.w.out_fd = self.in_r, self.out_w
+        self.w.audio = SimpleNamespace(segments=1, size=64000, close=Mock())
+        self.w.player = Mock()
+        lock = Path(tempfile.mkdtemp()) / 'whisptastic.lock'
+        self.addCleanup(shutil.rmtree, lock.parent)
+        self.lock_path = lock
+        self.w.lock = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
+        import fcntl
+        fcntl.flock(self.w.lock, fcntl.LOCK_EX)
+        self.layer = patch.object(voice, 'LayerShell')
+        self.shell = self.layer.start()
+        self.addCleanup(self.layer.stop)
+        self.w.layered = True
+        self.w.state, self.w.payload, self.w.held = 'transcribe', 'Hallo Welt', set()
+
+    def send(self, *lines):
+        os.write(self.in_w, b''.join(json.dumps(line).encode() + b'\n' for line in lines))
+
+    def classes(self):
+        return set(self.w.stateful[0].get_css_classes())
+
+    def test_text_goes_out_at_once_and_the_window_lets_go_of_keyboard_and_lock(self):
+        self.assertTrue(self.w.tick())
+        self.assertEqual(os.read(self.out_r, 4096), b'{"version": 1, "text": "Hallo Welt"}\n')
+        self.assertEqual(self.w.state, 'handed')
+        self.shell.set_keyboard_mode.assert_called_with(self.w.window, self.shell.KeyboardMode.NONE)
+        self.assertIsNone(self.w.lock)
+        other = os.open(self.lock_path, os.O_RDWR)
+        self.addCleanup(os.close, other)
+        import fcntl
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)  # another terminal can dictate now
+        self.assertIsNone(self.w.audio)
+        self.assertEqual(self.w.status.get_text(), 'Wird eingefügt …')
+        self.assertEqual(self.w.detail.get_text(), 'In OpenCode')
+        self.assertEqual(self.w.elapsed.get_text(), '00:02')  # the recorded length stays
+        self.assertFalse(self.w.controls.get_visible())  # keys reach the terminal now, no key hints
+        self.assertFalse(self.w.mic_chip.get_visible())
+        self.assertTrue(self.w.close_button.get_visible())
+
+    def test_states_from_the_relay(self):
+        self.w.tick()
+        self.send({'state': 'late'})
+        self.assertTrue(self.w.tick())
+        self.assertEqual(self.w.detail.get_text(), 'OpenCode übernimmt den Text noch nicht …')
+        self.assertIn('processing', self.classes())
+        self.w.player.play.assert_not_called()
+        self.send({'state': 'not_taken'})
+        self.w.tick()
+        self.assertIn('alert', self.classes())
+        self.assertEqual(self.w.status.get_text(), 'Nicht übernommen')
+        self.w.player.play.assert_called_once_with('serious')
+        self.send({'state': 'not_taken'})
+        self.w.tick()
+        self.w.player.play.assert_called_once()  # not twice for the same error
+        self.send({'state': 'delivering'}, {'state': 'failed'})  # offered again, failed again: a new error
+        self.w.tick()
+        self.assertEqual(self.w.player.play.call_count, 2)
+        self.send({'state': 'done'})
+        self.assertFalse(self.w.tick())
+        self.assertEqual((self.w.state, self.w.exit_code), ('closed', 0))
+
+    def test_waiting_and_closing_on_eof(self):
+        self.w.tick()
+        self.send({'state': 'waiting', 'reason': 'editor'})
+        self.w.tick()
+        self.assertEqual(self.w.kicker.get_text(), 'WARTET')
+        self.assertEqual(self.w.status.get_text(), 'Wartet auf OpenCode')
+        self.assertIn('Editor', self.w.detail.get_text())
+        os.close(self.in_w)
+        self.in_w = None
+        self.assertFalse(self.w.tick())  # relay gone: the window closes
+        self.assertEqual(self.w.state, 'closed')
+
+    def test_error_closes_after_its_time_and_with_the_sound_setting(self):
+        self.w.tick()
+        with patch('voice.load_settings', return_value={'error_sound': 'off'}):
+            self.send({'state': 'not_taken'})
+            self.w.tick()
+        self.w.player.play.assert_called_once_with('off')  # Player stays silent for off
+        self.w.deadline = time.monotonic() - 1
+        self.assertFalse(self.w.tick())
+
+    def test_pill_shows_errors_in_the_studio(self):
+        self.w.toggle_view('pill')
+        self.w.tick()
+        self.assertEqual(self.w.view, 'pill')  # a quick handover stays small
+        self.send({'state': 'not_taken'})
+        self.w.tick()
+        self.assertEqual(self.w.view, 'studio')
+
+    def test_lines_before_the_handover_are_ignored_only_eof_counts(self):
+        self.w.state, self.w.payload = 'pause', None
+        self.send({'state': 'done'}, {'state': 'failed'})
+        self.assertTrue(self.w.tick())
+        self.assertEqual(self.w.state, 'pause')
+        os.close(self.in_w)
+        self.in_w = None
+        self.assertFalse(self.w.tick())
+
+    def test_without_layer_shell_the_window_closes_as_before(self):
+        self.w.layered = False  # a normal window cannot give the keyboard back
+        self.assertFalse(self.w.tick())
+        self.assertEqual((self.w.state, self.w.exit_code), ('closed', 0))
+        self.assertTrue(self.w.result_due())  # the text goes out on exit, as without --relay
+
+    def test_a_failure_after_the_text_went_out_never_says_nothing_inserted(self):
+        self.shell.set_keyboard_mode.side_effect = RuntimeError('compositor')
+        self.assertTrue(self.w.tick())
+        self.assertEqual(self.w.state, 'handed')
+        self.assertEqual(self.w.status.get_text(), 'Wird eingefügt …')
+        self.w.player.play.assert_not_called()
+        self.send({'state': 'done'})
+        self.assertFalse(self.w.tick())
+        self.assertEqual(self.w.exit_code, 0)
+
+    def test_handed_text_is_not_printed_again_on_exit(self):
+        self.w.tick()
+        self.send({'state': 'done'})
+        self.w.tick()
+        self.assertFalse(self.w.result_due())
+
+    def test_window_errors_play_the_sound_in_every_mode(self):
+        self.w.args.relay = False
+        self.w.fail(backend.VoiceError('kaputt'))
+        self.w.player.play.assert_called_once_with('serious')
+
+    def test_relay_only_for_terminal_agents(self):
+        for argv in (['voice.py', '--host', 'Pi', '--relay'], ['voice.py', '--relay'], ['voice.py', '--host', 'OMP', '--relay']):
+            with patch('sys.argv', argv), patch.object(voice, 'harden_process'):
+                self.assertEqual(voice.main(), 2, argv)
+
+
+class SoundTests(unittest.TestCase):
+    """Error sound: a fixed choice of three bundled files, played by pw-play without shell or user data."""
+
+    def setUp(self):
+        import sound
+        self.sound = sound
+
+    def test_choice_falls_back_to_the_default(self):
+        self.assertEqual(self.sound.choice({}), 'serious')
+        for value in ('bell', 'error', 'serious', 'off'):
+            self.assertEqual(self.sound.choice({'error_sound': value}), value)
+        for value in ('loud', '', None, 3, ['bell'], '../dialog-error', 'Bell'):
+            self.assertEqual(self.sound.choice({'error_sound': value}), 'serious', value)
+
+    def test_paths_only_point_at_the_three_bundled_files(self):
+        folder = Path(self.sound.__file__).with_name('sounds')
+        self.assertEqual({name: self.sound.path(name) for name in self.sound.CHOICES}, {
+            'off': None, 'bell': folder / 'bell-window-system.oga', 'error': folder / 'dialog-error.oga',
+            'serious': folder / 'dialog-error-serious.oga'})
+        for name in ('../x', '/etc/passwd', 'dialog-error.oga', '', None):
+            self.assertIsNone(self.sound.path(name))
+        for name in ('bell', 'error', 'serious'):
+            data = self.sound.path(name).read_bytes()
+            self.assertTrue(data.startswith(b'OggS'))  # shipped unchanged, Ogg Vorbis
+            self.assertIn('CC-BY-SA-4.0', self.sound.path(name).with_suffix('.oga.license').read_text())
+        self.assertTrue((folder.parent / 'LICENSES/CC-BY-SA-4.0.txt').is_file())
+
+    def test_play_runs_pw_play_without_shell_and_with_a_minimal_environment(self):
+        player = self.sound.Player()
+        child = MagicMock(pid=4242)
+        env = {'XDG_RUNTIME_DIR': '/run/user/1', 'PIPEWIRE_RUNTIME_DIR': '/run/pw', 'HOME': '/h', 'LD_PRELOAD': 'x'}
+        with patch.dict(os.environ, env, clear=True), \
+                patch.object(self.sound.subprocess, 'Popen', return_value=child) as popen, \
+                patch.object(self.sound.GLib, 'child_watch_add') as watch, \
+                patch.object(self.sound.os, 'access', return_value=True):
+            self.assertTrue(player.play('error'))
+            self.assertFalse(player.play('serious'))  # one sound at a time
+            watch.call_args[0][2](4242, 0)  # pw-play ended and was reaped
+            self.assertTrue(player.play('bell'))
+            self.assertFalse(self.sound.Player().play('off'))
+        argv, kwargs = popen.call_args_list[0][0][0], popen.call_args_list[0][1]
+        self.assertEqual(argv, ['/usr/bin/pw-play', str(self.sound.path('error'))])
+        self.assertEqual(kwargs['env'], {'XDG_RUNTIME_DIR': '/run/user/1', 'PIPEWIRE_RUNTIME_DIR': '/run/pw'})
+        self.assertEqual(kwargs['cwd'], '/')
+        self.assertTrue(kwargs['start_new_session'])
+        self.assertNotIn('shell', kwargs)
+        for stream in ('stdin', 'stdout', 'stderr'):
+            self.assertEqual(kwargs[stream], subprocess.DEVNULL)
+        self.assertEqual(popen.call_count, 2)
+
+    def test_missing_player_or_file_stays_silent(self):
+        player = self.sound.Player()
+        with patch.object(self.sound.subprocess, 'Popen') as popen:
+            with patch.object(self.sound.os, 'access', return_value=False):
+                self.assertFalse(player.play('error'))
+            with patch.object(self.sound, 'FOLDER', Path('/nonexistent')), \
+                    patch.object(self.sound.os, 'access', return_value=True):
+                self.assertFalse(player.play('error'))
+            popen.assert_not_called()
+        with patch.object(self.sound.os, 'access', return_value=True), \
+                patch.object(self.sound.subprocess, 'Popen', side_effect=OSError):
+            self.assertFalse(player.play('error'))
+
+    def test_error_sound_is_a_text_setting(self):
+        self.assertIn('error_sound', voice.TEXT_SETTINGS)
+
+
+def tearDownModule():
+    shutil.rmtree(voice.SETTINGS.parent, ignore_errors=True)  # the private settings folder of this test run
+
 
 if __name__ == '__main__':
     unittest.main()

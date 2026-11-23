@@ -54,7 +54,7 @@ What it does:
    packages are there, for the GPU (`build-vulkan/`).
 4. Downloads the default model into an empty folder, checks size and SHA256 against `models.json` and only then moves
    it read-only into place. A wrong checksum stops the script.
-5. Installs `whisptastic`, `claude-voice` and `codex-voice` to `~/.local/bin/`, plus icon and menu entry.
+5. Installs `whisptastic`, `claude-voice`, `codex-voice`, `opencode-voice` and `aider-voice` to `~/.local/bin/`, plus icon and menu entry.
 6. Writes the Pi and OMP extensions if Pi or OMP are installed.
 7. Runs the unit tests.
 
@@ -87,6 +87,37 @@ the input field.
 It works like Claude Code (relay, Ctrl+G stays Codex' normal editor key). Tested with codex-cli 0.165.0. Codex writes
 its draft file to `~/.codex/editor/` on disk, see [security.md](security.md).
 
+### OpenCode
+
+Start OpenCode with `opencode-voice` instead of `opencode`. All arguments pass through. Press **Meta+Space** or
+**Ctrl+Alt+V** in the input field. Tested with OpenCode 2.4.0.
+
+For this session only, `opencode-voice` adds one key for OpenCode's external editor, **Ctrl+Alt+G**, next to yours
+(default Ctrl+X E). It passes it in `OPENCODE_CLI_CONFIG_CONTENT`, your config files stay unchanged. The relay presses
+Ctrl+Alt+G, your own key keeps opening the editor you had in `$VISUAL` or `$EDITOR`.
+
+OpenCode runs with a private server (`--standalone`) that ends with the session. Its background service would outlive
+the session and keep the session's private folder and relay. To connect to a server yourself, pass `--server URL`.
+
+While a dialog is open (command list, permission question, model choice), OpenCode ignores the editor key. You get a
+message, the text waits, and the next dictation key offers it again instead of starting a new recording.
+
+### Aider
+
+Start Aider with `aider-voice` instead of `aider`. All arguments pass through (`aider-voice --model ollama_chat/qwen3:8b`).
+Press **Ctrl+Alt+V** in the input field. Tested with aider 0.86.2.
+
+The relay presses **Ctrl+X Ctrl+E**, Aider's own key for its external editor. The same key, pressed by you, opens the
+editor you had in `$VISUAL` or `$EDITOR`. While Aider answers, runs a command (`/run`, `/test`, a lint) or asks a yes/no
+question, the text waits and goes into the draft as soon as Aider shows its prompt again. After 10 minutes it stops
+waiting, the next dictation key offers the text again.
+
+Aider does not turn on the kitty keyboard protocol. Meta+Space reaches it only in terminals that report the key without
+it (Konsole). `whisptastic --key-test` tells you, Ctrl+Alt+V always works.
+
+OpenCode and Aider write their draft into `$TMPDIR`. `opencode-voice` and `aider-voice` point it at a private folder in
+memory (`$XDG_RUNTIME_DIR`, 0700) that is removed when the session ends. Programs the agent runs use it as well.
+
 ### Pi and OMP
 
 `install.sh` writes `~/.pi/agent/extensions/whisptastic.ts` and `~/.omp/agent/extensions/whisptastic.ts`. Then type
@@ -100,7 +131,7 @@ Meta+Space only in terminals with the kitty keyboard protocol (Konsole has it, t
 `config.enable_kitty_keyboard = true` in `wezterm.lua`).
 
 Both commands take an optional language for Whisper models: `/voice de`, `/voice en` or `/voice auto`. Without one,
-Whisper detects the language itself, everywhere (Claude Code, Codex, the key and the standalone window). Parakeet always
+Whisper detects the language itself, everywhere (the terminal agents, the key and the standalone window). Parakeet always
 detects it itself.
 
 ### Without an agent
@@ -115,7 +146,7 @@ Two keys open Whisptastic:
 - **Ctrl+Alt+V** always. It has no default meaning in GNOME, KDE Plasma (Klipper uses Meta+V), Xfce, Cinnamon, the common
   terminals or tmux, screen and zellij, and it also works over SSH.
 - **Meta+Space** (the Windows key) as the extra key, one hand is enough. Change it under Settings › Dictation key: click
-  and press the new key, Backspace for none. Claude and Codex use a new key at once.
+  and press the new key, Backspace for none. Agents started with a `*-voice` launcher use a new key at once.
 
 The extra key only reaches the agent if the desktop does not take it and the terminal reports it. Settings warn when the
 desktop already uses a key (GNOME switches the input source with Super+Space by default, KDE starts KRunner with
@@ -124,7 +155,7 @@ once the agent turns the protocol on, the relay understands both. xterm only sen
 `metaSendsEscape: true`.
 
 **Check your terminal:** run `whisptastic --key-test` in the terminal you dictate in and press the key. It says whether the
-key arrives as its own key, and if not, which layer keeps it and what helps there. `claude-voice` and `codex-voice` also
+key arrives as its own key, and if not, which layer keeps it and what helps there. The `*-voice` launchers also
 send one desktop notification per terminal that answers the agent without the kitty keyboard protocol. Inside
 multiplexers that answer for themselves (Herdr, zellij) and in Konsole with the protocol switched off in the profile,
 that notice cannot see the terminal around them, the key test can.
@@ -170,7 +201,7 @@ git pull
 ./install.sh
 ```
 
-Then `/reload` in Pi, restart OMP, Claude and Codex.
+Then `/reload` in Pi, restart OMP and the agents you started with a `*-voice` launcher.
 
 **Coming from a version before 1.10.0**: dictation in Claude and Codex moved from Ctrl+G to Meta+Space and Ctrl+Alt+V. Start running
 sessions again with `claude-voice` or `codex-voice`. `install.sh` removes the Herdr key binding older versions added
@@ -187,10 +218,11 @@ else is left in it, and is never touched if it is a git checkout.
 1. Close Whisptastic.
 2. Delete `~/.local/share/whisptastic/`, `~/.config/whisptastic/` and `~/.local/state/whisptastic/`.
 3. Delete `~/.local/bin/whisptastic`, `~/.local/bin/claude-voice`, `~/.local/bin/codex-voice`,
+   `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`,
    `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`,
    `~/.pi/agent/extensions/whisptastic.ts`, `~/.omp/agent/extensions/whisptastic.ts`.
 4. Optional: delete `~/.local/src/whisper.cpp/` (also holds the models).
 5. If you added it for an older version: the `ctrl+alt+v` entry in `~/.claude/keybindings.json`.
-6. `/reload` in Pi, restart OMP, Claude and Codex.
+6. `/reload` in Pi, restart OMP and the agents you started with a `*-voice` launcher.
 
 Messages you already sent stay in the agents' normal session history.

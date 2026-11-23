@@ -40,25 +40,32 @@ nur lesbar.
   jedem Download sehen diese Anbieter deine IP-Adresse. Das Diktat selbst nutzt nie das Netzwerk.
 - **Audio, Diagnose, Transkript** gibt es nur als namenlose `0600`-Dateien (`O_TMPFILE`) in `$XDG_RUNTIME_DIR`, also im
   Arbeitsspeicher (tmpfs). Wie jeder Speicher kann er im Swap landen, wenn dein System auf die Platte auslagert. Spätestens mit dem Prozessende sind sie weg. Keine Logs mit Transkripten.
-- Eine Ausnahme bei Claude Code und Codex: Zwischen Diktatende und Editor-Aufruf des Agenten wartet der fertige Text als
-  `0600`-Datei in `$XDG_RUNTIME_DIR/whisptastic-pending/` (Ordner 0700, atomar geschrieben). Der Editor nimmt ihn nur
-  an, solange das Relay ihn übergibt, höchstens 8 s nach dem eigenen Strg+G des Relays. Danach öffnet dein eigenes Strg+G
-  deinen normalen Editor, und nur die nächste Diktiertaste bietet den Text erneut an, bis zu 10 Minuten lang. Gelöscht
+- Eine Ausnahme bei den Terminal-Agenten (Claude Code, Codex, OpenCode, Aider): Zwischen Diktatende und Editor-Aufruf
+  des Agenten wartet der fertige Text als `0600`-Datei in `$XDG_RUNTIME_DIR/whisptastic-pending/` (Ordner 0700, atomar
+  geschrieben). Der Editor nimmt ihn nur an, solange das Relay ihn übergibt, höchstens 8 s nach der eigenen Editor-Taste
+  des Relays (Strg+G, in OpenCode Strg+Alt+G, in Aider Strg+X Strg+E). Danach öffnet deine eigene Editor-Taste deinen
+  normalen Editor, und nur die nächste Diktiertaste bietet den Text erneut an, bis zu 10 Minuten lang. Gelöscht
   wird er bei der Übergabe und wenn das Relay endet, ein älterer beim nächsten Diktatstart oder beim Start eines Relays.
-- **Relay.** `claude-voice` und `codex-voice` starten den Agenten auf einem privaten Pseudo-Terminal. Das Relay sieht
+- **Relay.** Die `*-voice`-Starter starten den Agenten auf einem privaten Pseudo-Terminal. Das Relay sieht
   jede Taste, die du dort tippst, wie jedes Terminal und jeder Multiplexer. Es speichert nichts Getipptes, schreibt nichts davon
-  auf die Platte und reagiert nur auf die Diktiertasten (Strg+Alt+V und die Zusatztaste aus den Einstellungen). Die einzige Taste, die es dem Agenten je schickt, ist Strg+G, und nur nach
-  einem fertigen Diktat. Solange dein eigener Editor aus Strg+G offen ist, hält er eine Sperre
-  (`whisptastic-pending/relay-<id>.editor`), und das Relay wartet mit seinem Strg+G, bis dieser Editor zu ist. So landet
-  die Taste nie in nano oder vim. Eine Einfüge-Startmarke zählt nur, solange der Agent Bracketed Paste eingeschaltet hat,
+  auf die Platte und reagiert nur auf die Diktiertasten (Strg+Alt+V und die Zusatztaste aus den Einstellungen). Die einzige Taste, die es selbst erzeugt, ist die Editor-Taste des Agenten, und
+  nur nach einem fertigen Diktat. Solange dein eigener Editor aus dieser Taste offen ist, hält er eine Sperre
+  (`whisptastic-pending/relay-<id>.editor`), und das Relay wartet mit seiner Taste, bis dieser Editor zu ist. So landet
+  die Taste nie in nano oder vim. Bei Aider wartet es außerdem, solange Aider antwortet (sein Terminal ist im
+  Zeilenmodus), ein Programm ausführt (`/run`, `/test`, ein Lint) oder eine Ja/Nein-Frage stellt (die zuletzt
+  ausgegebene Zeile enthält `(Y)es/(N)o`). So landet die Taste nie in diesem Programm oder in der Antwort. Der Editor
+  füllt nur eine Datei, deren Name zum Entwurf des Agenten passt (`<13 Ziffern>.md` bei OpenCode, `tmpXXXXXXXX.md` bei
+  Aider), im privaten Ordner der Sitzung. Jede andere Datei öffnet er unverändert in deinem normalen Editor. Eine Einfüge-Startmarke zählt nur, solange der Agent Bracketed Paste eingeschaltet hat,
   eingefügter Text kann den Tastenfilter also nicht abschalten. Eine Grenze bleibt: Über SSH oder in tmux kann Esc mit
   sofort folgendem Strg+V dieselben Bytes ergeben wie Strg+Alt+V und Whisptastic öffnen.
 - **Tastenhinweis** (`~/.local/state/whisptastic/key-notice`, `0600`, Ordner 0700, folgt keinem symbolischen Link): eine
   Zeile pro Terminalart, die den Hinweis schon bekam, dass sie die Zusatztaste nicht senden kann, höchstens 64 Zeilen.
   Darin stehen Terminalnamen wie `vte+tmux`, nichts Getipptes. `whisptastic --key-test` zeigt vom Angekommenen nur
   druckbare Zeichen, Escape-Sequenzen erreichen deinen Bildschirm nie.
-- `claude-voice` setzt `TMPDIR` auf einen privaten Ordner im selben Speicher, weil Claude dort seine Entwurfsdatei
-  ablegt. Programme, die Claude startet, erben ihn. `$XDG_RUNTIME_DIR` ist klein (meist 10 % des RAM), ein Build mit
+- `claude-voice`, `opencode-voice` und `aider-voice` setzen `TMPDIR` auf einen privaten Ordner im selben Speicher,
+  weil der Agent dort seine Entwurfsdatei ablegt. Programme, die der Agent startet, erben ihn. `opencode-voice` startet
+  OpenCode mit einem privaten Server (`--standalone`), der mit der Sitzung endet. So behält OpenCodes Hintergrunddienst
+  weder diesen Ordner noch die Umgebung des Relays. `$XDG_RUNTIME_DIR` ist klein (meist 10 % des RAM), ein Build mit
   sehr großen temporären Dateien kann ihn füllen. Für so einen Auftrag `TMPDIR=/tmp` vor den Befehl setzen.
 - **Wörterbuch** (`~/.config/whisptastic/dictionary.txt`, `0600`, atomar geschrieben). Gelesen wird nur eine normale
   Datei bis 64 KiB, ohne symbolischen Links zu folgen, und Zeilen mit Steuer- oder unsichtbaren Formatzeichen werden
@@ -71,13 +78,24 @@ nur lesbar.
 - Whisptastic markiert sich als „not dumpable“. Andere Programme können seinen Speicher und seine Dateien nicht über
   `/proc` lesen.
 - Live-Pegel und Mikrotest lesen dieselbe Aufnahme. Es gibt keinen zweiten Mikrofonzugriff.
+- **Fensterzustand** (claude-voice, codex-voice, opencode-voice, aider-voice): Nach der Textzeile meldet das Relay dem
+  Fenster, wie die Übergabe läuft, als JSON-Zeilen auf dessen stdin (`{"state":"late"}`). Das Fenster nimmt nur sechs
+  bekannte Zustände und zwei Gründe an, höchstens 256 Byte pro Zeile und 4 KiB pro Lesen; alles andere wird verworfen.
+  Den Agentennamen, den es zeigt, kennt es aus seinem eigenen `--host`, nie aus diesen Zeilen. Das Relay schreibt, ohne
+  zu blockieren: Ein Fenster, das nicht liest, gilt als geschlossen, dann übernimmt eine Desktop-Meldung. Das Fenster
+  läuft in eigener Sitzung, Strg+Z im Agenten kann es also nicht mit gehaltener Mikrofon-Sperre anhalten; Sperre und
+  Mikrofon gibt es ab, sobald der Text draußen ist.
+- **Fehlerton:** `/usr/bin/pw-play` spielt eine von drei mitgelieferten `.oga`-Dateien, außerhalb von bubblewrap. Es
+  bekommt einen festen Pfad, gebildet nur aus den drei bekannten Auswahlen (nie aus Text in `settings.json`), keine
+  Shell, `/` als Arbeitsordner, aus der Umgebung nur `XDG_RUNTIME_DIR` und `PIPEWIRE_RUNTIME_DIR`, kein Netz, keine
+  Nutzerdaten.
 - **Übergabe** an den Agenten über eine private Pipe als JSON `{"version":1,"text":"…"}`. Pi und OMP fügen sie mit
-  `ctx.ui.setEditorText()` ein. Claude Code und Codex lesen sie aus ihrer Datei für den externen Editor. Abschicken ist
+  `ctx.ui.setEditorText()` ein. Die Terminal-Agenten lesen sie aus ihrer Datei für den externen Editor. Abschicken ist
   immer deine Taste.
 - Solange Whisptastic offen ist und bis der Text übergeben ist, entfernt das Relay Enter aus dem, was du ins Terminal
   tippst (außerhalb von Einfügungen). Der Agent kann seinen Entwurf so nicht versehentlich abschicken. Andere Tasten
-  kommen wie gewohnt an. `claude-editor` und `codex-editor` verwerfen zusätzlich Tasten, die während der Übergabe selbst
-  ankommen (`tcflush`).
+  kommen wie gewohnt an. `claude-editor`, `codex-editor` und `draft-editor` verwerfen zusätzlich Tasten, die während der
+  Übergabe selbst ankommen (`tcflush`).
 - Gerätenamen erscheinen ohne Steuer- und Bidi-Zeichen. Ein Gerätename kann also keinen Text umsortieren oder
   verstecken. Ähnlich aussehende Namen sind weiter möglich.
 - Herdrs `agent.prompt` und `pane.send_text` schreiben Text **und Enter**, ohne den Sitzungszustand zu prüfen.
@@ -87,13 +105,23 @@ nur lesbar.
 
 ## Akzeptierte Restrisiken
 
+- Das Diktatfenster schreibt seine Textzeile blockierend ans Relay. Ein Text über dem Pipe-Puffer (64 KiB), während das
+  Relay von außen angehalten ist (SIGSTOP, nicht Strg+Z, das schließt das Fenster vorher), friert das Fenster ein, bis
+  das Relay weiterläuft; dann reagiert auch × wieder.
 - Über den PipeWire-Socket erreicht die Aufnahme das ganze Audiosystem. PipeWire läuft im Legacy-Zugriffsmodus, und das
   einzuschränken würde jedes Programm treffen.
 - Programme desselben Benutzers liegen innerhalb der Vertrauensgrenze. Helferprozesse sind nach `exec` wieder
   „dumpable“. Ihre Audio-Dateideskriptoren wären für solche Programme über `/proc/<pid>/fd` lesbar.
-- **Claude Code** braucht eine Promptdatei mit Namen. Sie liegt mit Rechten `0600` in einem privaten Ordner im
-  Arbeitsspeicher und wird beim Schließen gelöscht. `claude-voice` räumt verwaiste Ordner beim nächsten Start weg, aber
-  nur, wenn kein Prozess mehr ihre Sperre hält (`flock`).
+- **Claude Code, OpenCode und Aider** brauchen eine Entwurfsdatei mit Namen. Sie liegt in einem privaten Ordner (0700)
+  im Arbeitsspeicher und wird beim Schließen gelöscht. Die Starter räumen verwaiste Ordner beim nächsten Start weg, aber
+  nur, wenn kein Prozess mehr ihre Sperre hält (`flock`). OpenCode benennt die Datei nach der Uhrzeit, das ist
+  vorhersagbar, aber nur du kannst in den Ordner schreiben.
+- **Aider:** Zwischen der Prüfung des Relays, ob Aider an seiner Eingabezeile wartet, und der Editor-Taste vergehen
+  wenige Millisekunden. Startet Aider genau dann ein Programm oder stellt eine Frage, erreicht die Taste diese. In einem
+  Programm tut sie, was Strg+X Strg+E dort tut (bash öffnet deinen normalen Editor für die aktuelle Zeile), der diktierte
+  Text landet nie in einer anderen Datei. Aiders Ja/Nein-Fragen erkennt das Relay an ihrem Text `(Y)es/(N)o`: Eine Frage
+  in anderer Form, etwa aus einer späteren Aider-Version, bekäme den Text als Antwort. Abgeschickt wird nichts, Enter
+  bleibt deine Taste.
 - **Codex** bestimmt den Ort seiner Entwurfsdatei selbst: `~/.codex/editor/.tmpXXXXXX.md`, Ordner 0700, Datei 0600,
   **auf der Festplatte**. Sie enthält deinen bisherigen Entwurf und den diktierten Text nur für den Moment der Übergabe,
   oder solange dein eigener Editor nach deinem eigenen Strg+G offen ist. Danach löscht Codex die Datei. Stürzt Codex ab, kann

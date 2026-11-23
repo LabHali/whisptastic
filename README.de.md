@@ -17,7 +17,7 @@ Sprechen geht schneller als Tippen. Die meisten Diktat-Tools schicken deine Stim
 Whisptastic nimmt deine Stimme auf, macht daraus **auf deinem eigenen Rechner** Text und legt ihn als bearbeitbaren
 Entwurf in deinen Coding-Agenten. Du liest, korrigierst und drückst selbst Enter. Vorher wird nichts gesendet.
 
-Läuft mit **Claude Code**, **Codex**, **Pi** und **OMP** in einer Terminal-Sitzung, und ohne Agent als Diktatfenster mit
+Läuft mit **Claude Code**, **Codex**, **OpenCode**, **Aider**, **Pi** und **OMP** in einer Terminal-Sitzung, und ohne Agent als Diktatfenster mit
 Kopieren-Knopf. Weitere Agenten sind geplant, siehe [Roadmap](#roadmap).
 
 ## Features
@@ -32,6 +32,8 @@ Kopieren-Knopf. Weitere Agenten sind geplant, siehe [Roadmap](#roadmap).
 - **Deutsch und Englisch**, auch gemischt im selben Satz. Die Oberfläche kann beides.
 - **Schwebt über dem Chat.** Eine kleine Overlay-Ebene mit großem Timer, Live-Welle und kompakter Mini-Ansicht. Das
   Gespräch dahinter bleibt sichtbar. Ohne Layer-Shell-Unterstützung (zum Beispiel unter GNOME) ein normales Fenster.
+- **Sagt, wenn der Text nicht ankam.** Bei den Terminal-Agenten bleibt das Fenster offen, bis der Agent den Text
+  übernommen hat, und sagt sonst, warum. Mit Fehlerton, wählbar oder abschaltbar.
 - **Geprüfte Modell-Downloads.** Modelle kommen aus einem festen Katalog und werden erst installiert, wenn Größe und
   SHA256 stimmen.
 
@@ -65,7 +67,7 @@ Fachwörtern kommen andere Zahlen raus. Messen und Modelle ergänzen: [docs/de/m
 - Getestet: **Fedora 44 mit KDE Plasma 6**: alles, mit echtem Mikro und AMD-Grafikkarte. **Debian 13, Ubuntu 24.04,
   Arch Linux**: Installer, Unit-Tests und Spracherkennung (Prozessor) im Container, noch nicht auf echtem Desktop.
 - Grafikkarte optional. Genutzt werden nur **AMD**-Karten (Mesa RADV, Vulkan). Alles andere rechnet auf dem Prozessor.
-- Mindestens eins davon: Claude Code, Codex, Pi, OMP. Oder keins, dann nutzt du das eigenständige Fenster.
+- Mindestens eins davon: Claude Code, Codex, OpenCode, Aider, Pi, OMP. Oder keins, dann nutzt du das eigenständige Fenster.
 
 ### Installieren
 
@@ -87,6 +89,8 @@ Erweiterungsdatei für Pi und OMP an.
 | --- | --- | --- |
 | Claude Code | `claude-voice` (statt `claude`, alle Argumente gehen durch) | **Meta+Leertaste** oder **Strg+Alt+V** |
 | Codex | `codex-voice` (statt `codex`) | **Meta+Leertaste** oder **Strg+Alt+V** |
+| OpenCode | `opencode-voice` (statt `opencode`) | **Meta+Leertaste** oder **Strg+Alt+V** |
+| Aider | `aider-voice` (statt `aider`) | **Meta+Leertaste** oder **Strg+Alt+V** |
 | Pi | wie immer, nach `/reload` | `/voice`, **Meta+Leertaste** oder **Strg+Alt+V** |
 | OMP | wie immer, nach einem Neustart | `/voice-local`, **Meta+Leertaste** oder **Strg+Alt+V** |
 | keiner | Anwendungsmenü › **Whisptastic** | Text kommt über den Kopieren-Knopf in die Zwischenablage |
@@ -122,7 +126,7 @@ Alle Tasten, Ansichten und Einstellungen: [docs/de/bedienung.md](docs/de/bedienu
               │ private Pipe: {"version":1,"text":"…"}
               ▼
  ┌──────────────────────────┐
- │ Adapter deines Agenten   │   Claude Code, Codex: Terminal-Relay, dann externer Editor ($VISUAL)
+ │ Adapter deines Agenten   │   Claude Code, Codex, OpenCode, Aider: Terminal-Relay, dann externer Editor
  │                          │   Pi, OMP: Erweiterung, setEditorText()
  └────────────┬─────────────┘
               ▼
@@ -136,7 +140,7 @@ und drückt nie Enter.
 
 Geplant, noch nicht unterstützt. Jeder Punkt bekommt einen Adapter und gilt erst nach einem echten Test als unterstützt:
 
-- Weitere Agenten: OpenCode, Gemini CLI, Cursor Agent CLI, Aider
+- Weitere Agenten: Gemini CLI, Cursor Agent CLI
 - Agenten mit lokalen Modellen (Ollama, llama.cpp und ähnliche), damit die ganze Kette von der Stimme bis zur Antwort
   auf deinem Rechner bleibt
 - Grafikkarten außer AMD (Vulkan auf Intel und NVIDIA)
@@ -170,4 +174,5 @@ Whisptastic ist ein unabhängiges Projekt und nicht mit Anthropic, OpenAI oder d
 OMP oder Herdr verbunden oder von ihnen unterstützt. Ihre Namen stehen hier nur, um zu sagen, womit Whisptastic
 zusammenarbeitet. Siehe [LICENSE](LICENSE). whisper.cpp und die Modellgewichte sind nicht enthalten. `install.sh`
 lädt sie aus der Originalquelle. Ihre Lizenzen und die Namensnennung für NVIDIA Parakeet (CC BY 4.0) stehen in
-[THIRD_PARTY.md](THIRD_PARTY.md).
+[THIRD_PARTY.md](THIRD_PARTY.md). Die drei Fehlertöne in `sounds/` stammen unverändert aus KDEs Ocean-Klangthema und stehen
+weiter unter CC BY-SA 4.0 (© 2023 Guilherme Marçal Silva), siehe [THIRD_PARTY.md](THIRD_PARTY.md).

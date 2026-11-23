@@ -13,10 +13,12 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
 from i18n import t
 import i18n
+from bridge import FAIL_SECONDS
 from backend import (Audio, CATALOG_BY_FILE, hardware, VoiceError, engine_options, installed_models,
                      audio_inventory, microphone_choices, resolve_microphone)
 import dictionary
 import hotkey
+import sound
 import voice
 
 TEST_SECONDS = 30
@@ -533,6 +535,20 @@ class SettingsWindow:
         self.language.set_selected(i18n.CHOICES.index(i18n.configured()))
         self.language.connect('notify::selected', self.language_changed)
         row(rows, t('row.language'), t('sub.language'), self.language)
+        self.player = sound.Player()
+        self.sound = Gtk.DropDown.new_from_strings([t(f'sound.{key}') for key in sound.CHOICES])
+        self.sound.set_size_request(DROPDOWN_WIDTH - 88, -1)  # + play and i button + spacing = same right column
+        self.sound.set_selected(sound.CHOICES.index(sound.choice(self.settings)))
+        self.sound.connect('notify::selected', self.sound_changed)
+        self.sound_preview = voice.icon_button('media-playback-start-symbolic', t('tip.sound_preview'),
+                                               lambda: self.player.play(self.sound_choice()))
+        self.sound_info, self.sound_card = info_button(t('info.sound.tip'))
+        fill_info(self.sound_card, t('row.error_sound'), t('info.sound.note'),
+                  [(t('info.sound.when'), t('info.sound.when.text', seconds=FAIL_SECONDS)),
+                   (t('info.sound.source'), t('info.sound.source.text')),
+                   (t('info.sound.license'), t('info.sound.license.text'))])
+        row(rows, t('row.error_sound'), t('sub.error_sound'), self.sound, self.sound_preview, self.sound_info)
+        self.sound_preview.set_sensitive(self.sound_choice() != 'off')
         self.show_current_microphone()
         self.timer = GLib.timeout_add(25, self.tick)  # one meter frame per tick
         self.device_timer = GLib.timeout_add(DEVICE_POLL_MS, self.poll_devices)
@@ -650,6 +666,13 @@ class SettingsWindow:
         if can_reopen:
             self.main.open_settings()
         return False
+
+    def sound_choice(self):
+        return sound.CHOICES[self.sound.get_selected()]
+
+    def sound_changed(self, *_):
+        self.save(error_sound=self.sound_choice())
+        self.sound_preview.set_sensitive(self.sound_choice() != 'off')
 
     def gpu_changed(self, switch, _param):
         self.save(gpu=switch.get_active())

@@ -9,6 +9,43 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-11-23
+
+### Added
+
+- **OpenCode and Aider**: start them with `opencode-voice` and `aider-voice`, dictate with Meta+Space or Ctrl+Alt+V.
+  The text lands in the draft through each agent's own external editor, as with Claude Code and Codex. OpenCode gets
+  one extra editor key for the session, Ctrl+Alt+G, next to its Ctrl+X E, so a dictation never types a letter into an
+  open dialog. Tested with OpenCode 2.4.0 and aider 0.86.2 (Aider with a local model through Ollama).
+- While an agent's terminal does not take single keys (Aider while it answers), Aider runs a program or asks a yes/no
+  question, a finished dictation waits (up to 10 minutes) and goes into the draft as soon as the prompt is back.
+- **The dictation window stays until the text has arrived** (claude-voice, codex-voice, opencode-voice, aider-voice).
+  After Enter it shows "Inserting …", "Waiting for <agent>" while the text waits, a neutral note after 2 seconds and a
+  red "Not taken" with the way out after 6 seconds (measured: every agent took the text within 0.3 seconds). It
+  closes by itself once the agent took the text, an error after 30 seconds or with ×. The keyboard goes back to the
+  terminal right after Enter. On a red error one Esc closes both the agent's open dialog and the window, and inserts
+  nothing; the text stays for 10 minutes and the dictation key (named in the error) inserts it. The microphone and the
+  one-window lock are free at once. Desktop notifications remain only for windows you already closed.
+- **Error sound**, new in the settings under General: Off, Bell, Error or Error, distinct (default), with a play button
+  and an info card. It plays when a recording or dictation fails or a text is not taken, also in Pi, OMP and without an
+  agent when the window shows an error. The three sounds come
+  unchanged from KDE's Ocean sound theme 6.8.3 (CC BY-SA 4.0, see THIRD_PARTY.md) and are played with `pw-play`.
+
+### Changed
+
+- One table (`bridge.AGENTS`) holds each terminal agent's name, editor key and draft file. The relay takes
+  `--agent NAME`; `claude-voice` and `codex-voice` use it as well.
+- The relay starts Whisptastic with `--relay`: the window writes the text as one line and then reads the handover state
+  as short JSON lines on its stdin (`bridge.Dictation`). The window runs in its own session, so Ctrl+Z in the agent
+  closes it instead of stopping it. KWin keeps a layer focused when it gives up the keyboard, so the window maps
+  itself again without keyboard focus; the window you came from gets the keys back.
+- `opencode-voice` runs OpenCode with a private server (`--standalone`) unless you pass `--server`, so OpenCode's
+  background service never keeps the session's private folder.
+
+### Fixed
+
+- The unit tests remove their settings folder in `$XDG_RUNTIME_DIR` again.
+
 ## [1.10.1] - 2026-11-23
 
 ### Changed
@@ -310,7 +347,8 @@ First release.
 - Settings: microphone with live test, model, GPU (AMD/Vulkan), threads, Space mode, language (English/German).
 - `install.sh` with `--check` and `--herdr`.
 
-[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.10.1...HEAD
+[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/LabHali/whisptastic/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/LabHali/whisptastic/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/LabHali/whisptastic/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/LabHali/whisptastic/compare/v1.9.0...v1.9.1

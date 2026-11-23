@@ -1,14 +1,17 @@
 #!/usr/bin/python3 -EsB
-"""Terminal relay for claude-voice and codex-voice: the dictation key works in every terminal.
+"""Terminal relay for claude-voice, codex-voice and agent-voice: the dictation key works in every terminal.
 
 The agent runs on a private pseudo terminal. Every byte passes through unchanged in both directions, except
 the dictation keys: Ctrl+Alt+V and the extra key from the settings (Meta+Space unless changed, see
 hotkey.py). They open Whisptastic while the conversation stays on screen, in classic and
 fullscreen mode alike, in any terminal or multiplexer. When the text is ready, the relay stores it as a
-private pending file and presses Ctrl+G, the agent's own external-editor key. The editor (claude-editor,
-codex-editor) appends the text to the draft. The relay never types text and never presses Enter.
+private pending file and presses the agent's own external-editor key (bridge.AGENTS). The editor
+(claude-editor, codex-editor, draft-editor) appends the text to the draft. The relay never types text and never
+presses Enter. While the agent does not read keys one by one (its terminal is in line mode, Aider while it
+answers), the key would only be echoed and wait in the line: the text waits instead.
 
-Usage: relay.py HOST -- PROGRAM [ARGS...]   (HOST is the name Whisptastic shows, e.g. "Claude Code")
+Usage: relay.py --agent NAME -- PROGRAM [ARGS...]   (NAME from bridge.AGENTS, e.g. claude)
+       relay.py HOST -- PROGRAM [ARGS...]           (before 1.11.0: HOST is the name shown, the key is Ctrl+G)
 """
 import errno
 import fcntl
@@ -29,18 +32,24 @@ import tty
 from backend import VoiceError
 import hotkey
 import keytest
-from bridge import (KEEP_SECONDS, RELAY_ID, TAKE_SECONDS, dictate, editor_lock, pending_dir, pending_path,
-                    write_pending)
+from bridge import (AGENTS, FAIL_SECONDS, KEEP_SECONDS, LATE_SECONDS, RELAY_ID, TAKE_SECONDS, Dictation, editor_lock,
+                    pending_dir, pending_path, write_pending)
 from i18n import t
 
-CTRL_G = b'\x07'  # measured with Claude Code 2.1.328: opens the external editor in legacy and kitty key mode
+CTRL_G = AGENTS['claude'].key  # editor key of launchers that still pass a host name instead of --agent
 ESCAPE_WAIT = 0.03  # a lone ESC at the end of a read waits this long for the rest of a key sequence
 PASTE_START, PASTE_END = b'\x1b[200~', b'\x1b[201~'
 CSI = re.compile(rb'\x1b\[([0-9:;]*)([\x40-\x7e])')
 PRIVATE_MODE = re.compile(rb'\x1b\[\?([0-9;]*)([hl])')
+# Escape sequences in the agent's output: OSC (title, links), CSI (colours, cursor) and two byte ones.
+ESCAPES = re.compile(rb'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[ -~]')
+SHOWN_TAIL = 4096  # bytes of the agent's output kept to read its last line
 # Enter in legacy, kitty (13 and keypad 57414, any modifiers and events) and modifyOtherKeys form, and keypad
 # Enter in application mode. Removed from the input while a dictation runs, outside of bracketed pastes.
 ENTER = re.compile(rb'\r|\n|\x1b\[(?:13|57414)(?::[0-9]*)*(?:;[0-9:]*)*u|\x1b\[27;[0-9]+;13~|\x1bOM')
+# Desktop notification for a handover state when no dictation window can show it any more (closed with ×, crashed).
+NOTICES = {('waiting', 'editor'): 'relay.editor_open', ('waiting', 'busy'): 'relay.agent_busy',
+           ('not_taken', None): 'relay.not_taken', ('failed', None): 'relay.failed'}
 
 
 def csi_key(params, final, key):
@@ -65,6 +74,22 @@ def csi_key(params, final, key):
     return 'press' if event in (b'', b'1') else 'other'
 
 
+def escape_press(params, final):
+    """A plain Esc press in kitty (27u) or modifyOtherKeys (27;1;27~) form; repeat, release and Ctrl/Alt+Esc are not."""
+    fields = params.split(b';')
+    if final == b'u':
+        code = fields[0].split(b':')[0]
+        mods, _, event = (fields[1] if len(fields) > 1 else b'').partition(b':')
+    elif final == b'~' and len(fields) == 3 and fields[0] == b'27':
+        code, mods, event = fields[2], fields[1], b''
+    else:
+        return False
+    try:
+        return code == b'27' and (int(mods or b'1') - 1) & ~(64 | 128) == 0 and event in (b'', b'1')
+    except ValueError:
+        return False
+
+
 class KeyFilter:
     """Splits terminal input into bytes for the agent and presses of a dictation key (hotkey.Key).
 
@@ -80,6 +105,7 @@ class KeyFilter:
         self.paste = False
         self.paste_allowed = True  # the relay follows the agent's bracketed paste mode (?2004h/l)
         self.block_enter = False  # while Whisptastic is open: Enter must not send the agent's draft
+        self.escapes = 0  # plain Esc presses passed to the agent, counted for the relay (Relay.escaped)
 
     def deadline(self):
         """When held bytes have to go out, or None."""
@@ -163,6 +189,7 @@ class KeyFilter:
                 continue
             if rest[1:2] == b'\x1b':
                 out += b'\x1b'  # ESC pressed twice: the second one may start a sequence
+                self.escapes += 1
                 i = esc + 1
                 continue
             if self.block_enter and (rest[1:2] in (b'\r', b'\n') or rest.startswith(b'\x1bOM')):
@@ -185,6 +212,7 @@ class KeyFilter:
             if kind is None:
                 if not (self.block_enter and ENTER.fullmatch(match.group(0))):
                     out += match.group(0)
+                    self.escapes += escape_press(match.group(1), match.group(2))
                 else:
                     self.taken(out)
             elif kind == 'press':
@@ -196,6 +224,7 @@ class KeyFilter:
     def flush(self):
         """Held bytes after ESCAPE_WAIT: they were not our key."""
         held, self.held, self.held_since = self.held, b'', 0.0
+        self.escapes += held == b'\x1b'
         return held
 
 
@@ -246,6 +275,23 @@ def remove_stale():
                 os.unlink(entry.path)
     except (OSError, VoiceError):
         pass
+
+
+def children(pids):
+    """Child processes of the given processes (Linux /proc, all threads)."""
+    found = []
+    for pid in pids if isinstance(pids, list) else [pids]:
+        try:
+            tasks = os.listdir(f'/proc/{pid}/task')
+        except OSError:
+            continue
+        for task in tasks:
+            try:
+                with open(f'/proc/{pid}/task/{task}/children', encoding='ascii') as f:
+                    found += [int(n) for n in f.read().split()]
+            except (OSError, ValueError):
+                continue
+    return found
 
 
 def window_size(fd):
@@ -354,8 +400,12 @@ def keep_session(argv):
 
 
 class Relay:
-    def __init__(self, host, argv):
+    def __init__(self, host, argv, editor_key=CTRL_G, alone=False, question=None):
         self.host = host
+        self.editor_key = editor_key
+        self.alone = alone  # busy while the agent has child processes (bridge.Agent.alone)
+        self.question = question  # busy while the agent's last line asks this (bridge.Agent.question)
+        self.shown = b''  # the end of the agent's output, for question
         self.argv = argv
         self.relay_id = 'relay-' + secrets.token_hex(8)
         self.watcher = hotkey.Watcher()
@@ -367,10 +417,17 @@ class Relay:
         self.results = queue.Queue()
         self.dictating = False
         self.offered_again = False
-        self.delivery = None  # (pending path, deadline) while the agent's editor should take a text
-        self.waiting = None  # pending path held back while the user's own editor is open
+        self.delivery = None  # (pending path, deadline, start) while the agent's editor should take a text
+        self.reported = None  # the last delay reported for this delivery: None, 'late' or 'not_taken'
+        self.window = None  # the dictation window (bridge.Dictation) that shows the handover, owned by the main loop
+        self.dictation = None  # the window the dictation thread works with until its result arrives
+        self.closing = []  # closed windows, reaped without waiting
+        self.waiting = None  # pending path held back while the user's own editor is open or the agent is busy
         self.waiting_until = 0.0
+        self.waiting_reason = None  # 'editor' or 'busy', as last shown in the window
+        self.alert = False  # the window shows a red error (not taken, failed): the next plain Esc closes it
         self.attrs = None
+        self.master = None  # the agent's pseudo terminal, once started
         self.status = None
 
     # terminal state of the user's terminal
@@ -406,6 +463,9 @@ class Relay:
         finally:
             self.restore()
             self.drop_pending()
+            self.close_window()
+            if self.dictation is not None:
+                self.dictation.close()
         return self.status
 
     def loop(self, wake_r):
@@ -413,7 +473,8 @@ class Relay:
         user = [0]  # the user's terminal; dropped after EOF or an error, so select does not spin
         while self.status is None:
             due = self.keys.deadline()
-            timeout = max(0.0, due - time.monotonic()) if due else (0.25 if self.delivery or self.waiting else None)
+            busy = self.delivery or self.waiting or self.closing
+            timeout = max(0.0, due - time.monotonic()) if due else (0.25 if busy else None)
             want_write = [self.master] if self.to_agent else []
             try:
                 readable, writable, _ = select.select(user + [self.master, wake_r], want_write, [], timeout)
@@ -443,6 +504,9 @@ class Relay:
             due = self.keys.deadline()
             if due and time.monotonic() >= due:
                 self.to_agent += self.keys.flush()
+            if self.keys.escapes:
+                self.keys.escapes = 0
+                self.escaped()
             if self.master in readable:
                 alive = self.from_agent()
             if writable and self.to_agent:
@@ -454,6 +518,7 @@ class Relay:
                 except OSError:
                     self.to_agent.clear()
             self.handle_signals()
+            self.tend_windows()
             self.handle_results()
             self.check_delivery()
             if not alive and self.status is None:
@@ -486,6 +551,8 @@ class Relay:
             return False
         self.protocol.agent_output(data)
         self.follow_paste_mode(data)
+        if self.question:
+            self.shown = (self.shown + data)[-SHOWN_TAIL:]
         view = memoryview(data)
         while view:
             try:
@@ -522,6 +589,7 @@ class Relay:
             sig = self.signals.pop(0)
             if sig == signal.SIGCHLD:
                 self.reap(block=False)
+                self.tend_windows()
             elif sig == signal.SIGWINCH:
                 size = window_size(0)
                 if size:
@@ -567,7 +635,11 @@ class Relay:
             return
 
     def suspend(self):
-        """The agent stopped itself (Ctrl+Z): give the terminal back to the shell, resume on fg."""
+        """The agent stopped itself (Ctrl+Z): give the terminal back to the shell, resume on fg. The dictation window
+        runs in its own session and would stay on screen: it closes, a text not yet taken is offered again."""
+        self.close_window()
+        if self.dictation is not None:
+            self.dictation.close()
         while select.select([self.master], [], [], 0)[0] and self.from_agent():
             pass  # the agent's last output (leave alt screen, key modes) before the shell prompt
         self.restore()
@@ -606,21 +678,25 @@ class Relay:
             self.deliver(path)  # the last text was not taken: offer it again instead of a new dictation
             return
         self.offered_again = False
+        self.close_window()  # the error of the last dictation, the new one gets its own window
         self.dictating = True
         self.keys.block_enter = True
-        threading.Thread(target=self.dictate, daemon=True).start()
+        self.dictation = Dictation()
+        threading.Thread(target=self.dictate, args=(self.dictation,), daemon=True).start()
 
-    def dictate(self):
+    def dictate(self, window):
+        """Dictation thread: start the window, wait for its text. The window goes back to the main loop with the result."""
         text = error = None
         try:
             agent = os.pidfd_open(self.pid)
             try:
-                text = dictate(agent, self.host)
+                window.start(self.host)
+                text = window.read_text(agent)
             finally:
                 os.close(agent)
         except Exception:  # noqa: BLE001 - any failure must end the dictation, or the key stays dead
             error = True
-        self.results.put((text, error))
+        self.results.put((text, error, window))
         try:
             os.write(self.wake_w, b'.')
         except OSError:
@@ -629,78 +705,163 @@ class Relay:
     def handle_results(self):
         while True:
             try:
-                text, error = self.results.get_nowait()
+                text, error, window = self.results.get_nowait()
             except queue.Empty:
                 return
             self.dictating = False
+            self.dictation = None
             self.keys.block_enter = bool(self.delivery)
+            if window.child is not None and window.poll():  # not one that Ctrl+Z closed meanwhile
+                self.window = window
+            elif window.child is not None:
+                self.closing.append(window)
             if error:
-                notify(t('relay.failed'))
+                self.report('failed')
+                continue
             if not text or self.status is not None:
+                self.close_window()
                 continue
             try:
                 path = pending_path(self.relay_id, create=True)
                 write_pending(path, text)
             except (OSError, VoiceError):
-                notify(t('relay.failed'))
+                self.report('failed')
                 continue
             self.deliver(path)
 
+    def report(self, state, reason=None):
+        """Show a handover state in the dictation window; a desktop notification if no window can show it."""
+        if self.window is not None:
+            if self.window.send(state, reason):
+                self.alert = state in ('not_taken', 'failed')
+                return
+            self.close_window()  # gone or not reading
+        key = NOTICES.get((state, reason))
+        if key:
+            notify(t(key, keys=keytest.dictation_keys()))
+
+    def close_window(self):
+        self.alert = False
+        if self.window is not None:
+            self.window.close()
+            self.closing.append(self.window)
+            self.window = None
+
+    def tend_windows(self):
+        """Reap ended windows without waiting, kill closed ones that outlive their grace time."""
+        if self.window is not None and not self.window.poll():
+            self.window, self.alert = None, False  # ended by itself (error timeout, Ctrl+Z): no error shown any more
+        self.closing = [window for window in self.closing if window.poll()]
+
     def editor_open(self):
-        """The user's own editor (opened with Ctrl+G, see bridge.take_editor_lock) is still running."""
+        """The user's own editor (opened with the editor key, see bridge.take_editor_lock) is still running."""
         try:
             return locked(editor_lock(self.relay_id))
         except (OSError, VoiceError):
             return False
 
-    def deliver(self, path):
+    def agent_busy(self):
+        """The editor key would not reach the agent's prompt: its terminal is in line mode (nobody reads keys one
+        by one, the key would be echoed and wait in the line, Aider while it answers), it asks a question
+        (Agent.question) or it runs a program (Agent.alone)."""
+        if self.master is None:
+            return False
+        try:
+            if termios.tcgetattr(self.master)[3] & termios.ICANON:
+                return True
+        except termios.error:
+            return False
+        if self.question and self.question.search(self.last_line()):
+            return True  # a yes/no question of the agent: the editor key would put the text into the answer
+        return self.alone and bool(children(children(self.pid)))  # keeper -> agent -> a program it runs
+
+    def last_line(self):
+        """The line the agent printed last, without escape sequences (redraws of the same line included)."""
+        return ESCAPES.sub(b'', self.shown.rsplit(b'\n', 1)[-1]).decode('utf-8', 'replace')
+
+    def blocked(self):
+        """Why the editor key must not be pressed now: 'editor' (the user's own editor is open, the key would go
+        into it, help in nano), 'busy' (see agent_busy) or None."""
         if self.editor_open():
-            # Ctrl+G would go into that editor (help in nano). The text waits until it is closed.
+            return 'editor'
+        return 'busy' if self.agent_busy() else None
+
+    def escaped(self):
+        """A plain Esc went to the agent, where it also closes an open dialog. While the window shows a red error it
+        closes the window as well; nothing is inserted, the text stays for the next dictation key. Esc never reaches
+        the window itself: its keyboard went back to the terminal with the handover."""
+        if self.alert:
+            self.close_window()
+
+    def deliver(self, path):
+        reason = self.blocked()
+        if reason:
             if self.waiting is None:
-                notify(t('relay.editor_open'))
                 self.waiting_until = time.monotonic() + KEEP_SECONDS  # an editor that never lets go of the lock
+            if reason != self.waiting_reason:
+                self.waiting_reason = reason
+                self.report('waiting', reason)
             self.waiting = path
             self.keys.block_enter = False
             return
         self.waiting = None
+        self.waiting_reason = None
         try:
             os.utime(path, follow_symlinks=False)  # opens the short window in which the editor accepts it
         except OSError:
+            self.report('failed')  # the text is gone (removed meanwhile): say so instead of waiting forever
             return
-        self.to_agent += CTRL_G
+        self.to_agent += self.editor_key
         self.keys.block_enter = True
-        self.delivery = (path, time.monotonic() + TAKE_SECONDS)
+        now = time.monotonic()
+        self.delivery = (path, now + TAKE_SECONDS, now)
+        self.reported = None
+        self.report('delivering')
 
     def check_delivery(self):
-        if self.waiting and not self.editor_open():
+        reason = self.blocked() if self.waiting else None
+        if self.waiting and not reason:
             self.deliver(self.waiting)
         elif self.waiting:
+            if reason != self.waiting_reason:  # the user's editor closed, Aider still answers (or the other way)
+                self.waiting_reason = reason
+                self.report('waiting', reason)
             path_waiting = self.waiting
             expired = time.monotonic() > self.waiting_until
             if expired:
                 self.waiting = None
+                self.waiting_reason = None
             try:  # young while it waits (no other relay's cleanup takes it), and outside the take window
                 old = time.time() - TAKE_SECONDS - 1
                 os.utime(path_waiting, (old, old), follow_symlinks=False)
             except OSError:
                 pass
             if expired:
-                notify(t('relay.not_taken'))  # the next dictation key offers it again
+                self.report('not_taken')  # the next dictation key offers it again
         if not self.delivery:
             return
-        path, deadline = self.delivery
+        path, deadline, start = self.delivery
+        now = time.monotonic()
         if not os.path.lexists(path):
             self.delivery = None
             self.keys.block_enter = self.dictating
-        elif time.monotonic() > deadline:
+            self.report('done')
+        elif now > deadline:
             self.delivery = None
             self.keys.block_enter = self.dictating
-            try:  # close the window: from now on only the next Ctrl+Alt+V offers it, never the user's Ctrl+G
+            try:  # close the window: from now on only the next Ctrl+Alt+V offers it, never the user's own editor key
                 old = time.time() - TAKE_SECONDS - 1
                 os.utime(path, (old, old), follow_symlinks=False)
             except OSError:
                 pass
-            notify(t('relay.not_taken'))
+            if self.reported != 'not_taken':
+                self.report('not_taken')
+        elif now - start >= FAIL_SECONDS and self.reported != 'not_taken':
+            self.reported = 'not_taken'
+            self.report('not_taken')  # a late take until the deadline still closes the window
+        elif now - start >= LATE_SECONDS and self.reported is None:
+            self.reported = 'late'
+            self.report('late')
 
     def drop_pending(self):
         for path in (lambda: pending_path(self.relay_id), lambda: editor_lock(self.relay_id)):
@@ -711,14 +872,19 @@ class Relay:
 
 
 def main(argv):
-    if len(argv) < 4 or argv[2] != '--' or not argv[3].startswith('/'):
-        print('Usage: relay.py HOST -- /path/to/program [ARGS...]', file=sys.stderr)
+    agent = AGENTS.get(argv[2]) if len(argv) > 2 and argv[1] == '--agent' else None
+    first = 3 if agent else 2
+    if (len(argv) < first + 2 or argv[first] != '--' or not argv[first + 1].startswith('/')
+            or (argv[1] == '--agent' and agent is None)):
+        print('Usage: relay.py --agent NAME -- /path/to/program [ARGS...]', file=sys.stderr)
         return 2
-    host, program = argv[1], argv[3:]
+    host, key, alone, question = (agent.host, agent.key, agent.alone, agent.question) if agent else (
+        argv[1], CTRL_G, False, None)
+    program = argv[first + 1:]
     if not (os.isatty(0) and os.isatty(1)):
         os.execv(program[0], program)  # no terminal (pipe, script): nothing to relay, no dictation key
     try:
-        status = Relay(host, program).run()
+        status = Relay(host, program, key, alone, question).run()
     except (OSError, termios.error) as exc:
         print(f'whisptastic relay: {exc}', file=sys.stderr)
         return 1

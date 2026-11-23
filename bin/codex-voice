@@ -23,4 +23,4 @@ if [[ ! -e $drafts ]]; then mkdir -p -m 700 -- "$drafts"
 elif [[ -d $drafts && ! -L $drafts && -O $drafts ]]; then chmod 700 -- "$drafts"; fi
 export WHISPTASTIC_USER_EDITOR="${VISUAL:-${EDITOR:-}}"
 export VISUAL="$HOME/.local/share/whisptastic/codex-editor" EDITOR="$HOME/.local/share/whisptastic/codex-editor"
-exec /usr/bin/python3 -EsB "$HOME/.local/share/whisptastic/relay.py" "Codex" -- "$codex" "$@"
+exec /usr/bin/python3 -EsB "$HOME/.local/share/whisptastic/relay.py" --agent codex -- "$codex" "$@"

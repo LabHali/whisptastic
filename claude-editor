@@ -51,7 +51,6 @@ PANE = re.compile(r'[A-Za-z0-9][A-Za-z0-9:_.-]{0,63}')
 # Claude sessions started with claude-voice before 1.7.0 keep the old folder names until they are restarted.
 ROOT_PREFIXES = ('whisptastic-claude.', 'herdr-voice-claude.')
 TMP_VARS = ('WHISPTASTIC_CLAUDE_TMP', 'HERDR_VOICE_CLAUDE_TMP')
-OWN = {'claude-editor', 'codex-editor'}
 
 
 def draft_root_env():
@@ -112,7 +111,7 @@ def normal_editor(args):
         print(t('editor.no_terminal'), file=sys.stderr)
         return 1
     try:
-        user_editor(args, OWN)
+        user_editor(args)
     except OSError:
         print(t('editor.no_fallback'), file=sys.stderr)
     return 1

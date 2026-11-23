@@ -41,4 +41,4 @@ export TMPDIR="$work" WHISPTASTIC_CLAUDE_TMP="$work"
 # The editor the user had: claude-editor opens it for the user's own Ctrl+G.
 export WHISPTASTIC_USER_EDITOR="${VISUAL:-${EDITOR:-}}"
 export VISUAL="$HOME/.local/share/whisptastic/claude-editor" EDITOR="$HOME/.local/share/whisptastic/claude-editor"
-/usr/bin/python3 -EsB "$HOME/.local/share/whisptastic/relay.py" "Claude Code" -- "$claude" "$@"
+/usr/bin/python3 -EsB "$HOME/.local/share/whisptastic/relay.py" --agent claude -- "$claude" "$@"

@@ -149,6 +149,27 @@ STRINGS = {
     'sub.pos.center': {'en': 'In the middle of the screen', 'de': 'Mitten auf dem Bildschirm'},
     'sub.pos.bottom': {'en': 'Bottom of the screen, centred', 'de': 'Unten in der Bildschirmmitte'},
     'sub.pos.last': {'en': 'Opens where you last dragged it', 'de': 'Öffnet, wo du es zuletzt hingezogen hast'},
+    'row.error_sound': {'en': 'Error sound', 'de': 'Fehlerton'},
+    'sub.error_sound': {'en': 'When a dictation fails or is not taken', 'de': 'Wenn ein Diktat scheitert oder nicht ankommt'},
+    'sound.off': {'en': 'Off', 'de': 'Aus'},
+    'sound.bell': {'en': 'Bell', 'de': 'Glocke'},
+    'sound.error': {'en': 'Error', 'de': 'Fehler'},
+    'sound.serious': {'en': 'Error, distinct', 'de': 'Fehler deutlich'},
+    'tip.sound_preview': {'en': 'Listen', 'de': 'Anhören'},
+    'info.sound.tip': {'en': 'When does the error sound play?', 'de': 'Wann kommt der Fehlerton?'},
+    'info.sound.note': {'en': 'Only when something goes wrong, never for a dictation that arrives.',
+                        'de': 'Nur wenn etwas schiefgeht, nie bei einem Diktat, das ankommt.'},
+    'info.sound.when': {'en': 'When', 'de': 'Wann'},
+    'info.sound.when.text': {'en': 'A recording or dictation failed, or the agent did not take the text within {seconds} '
+                                   'seconds (claude-voice, codex-voice, opencode-voice, aider-voice).',
+                             'de': 'Eine Aufnahme oder ein Diktat ist gescheitert, oder der Agent hat den Text nach '
+                                   '{seconds} Sekunden nicht übernommen (claude-voice, codex-voice, opencode-voice, '
+                                   'aider-voice).'},
+    'info.sound.source': {'en': 'Source', 'de': 'Quelle'},
+    'info.sound.source.text': {'en': 'KDE sound theme Ocean 6.8.3, unchanged', 'de': 'KDE-Klangthema Ocean 6.8.3, unverändert'},
+    'info.sound.license': {'en': 'License', 'de': 'Lizenz'},
+    'info.sound.license.text': {'en': '© 2023 Guilherme Marçal Silva, CC BY-SA 4.0',
+                                'de': '© 2023 Guilherme Marçal Silva, CC BY-SA 4.0'},
     'row.language': {'en': 'Language', 'de': 'Sprache'},
     'sub.language': {'en': 'Interface language', 'de': 'Sprache der Oberfläche'},
     # extra dictation key
@@ -370,10 +391,41 @@ STRINGS = {
     'model.more': {'en': 'More models: ./install.sh --list-models in the Whisptastic folder',
                    'de': 'Weitere Modelle: ./install.sh --list-models im Whisptastic-Ordner'},
     # Terminal relay and editor adapters (Claude Code, Codex)
-    'relay.not_taken': {'en': 'The agent did not take the text. Close any open dialog in the agent and press Ctrl+Alt+V again.',
-                        'de': 'Der Agent hat den Text nicht übernommen. Offenen Dialog im Agenten schließen und Strg+Alt+V erneut drücken.'},
+    'relay.not_taken': {'en': 'The agent did not take the text. Close any open dialog in the agent, then {keys} inserts it.',
+                        'de': 'Der Agent hat den Text nicht übernommen. Offenen Dialog im Agenten schließen, dann fügt {keys} '
+                              'ihn ein.'},
     'relay.editor_open': {'en': 'Your editor is open. The dictation goes into the draft as soon as you close it.', 'de': 'Dein Editor ist offen. Das Diktat kommt in den Entwurf, sobald du ihn schließt.'},
+    'relay.agent_busy': {'en': 'The agent is busy or asks a question. The dictation goes into the draft as soon as it '
+                               'waits for your next message.',
+                         'de': 'Der Agent ist beschäftigt oder stellt eine Frage. Das Diktat kommt in den Entwurf, '
+                               'sobald er auf deine nächste Nachricht wartet.'},
     'relay.failed': {'en': 'Dictation failed. Nothing inserted.', 'de': 'Diktat fehlgeschlagen. Nichts eingefügt.'},
+    # Dictation window after the text went to the relay (voice.py --relay)
+    'window.kicker.handover': {'en': 'Handover', 'de': 'Übergabe'},
+    'window.kicker.waiting': {'en': 'Waiting', 'de': 'Wartet'},
+    'window.delivering': {'en': 'Inserting …', 'de': 'Wird eingefügt …'},
+    'window.delivering.detail': {'en': 'Into {agent}', 'de': 'In {agent}'},
+    'window.late': {'en': '{agent} has not taken the text yet …', 'de': '{agent} übernimmt den Text noch nicht …'},
+    'window.waiting': {'en': 'Waiting for {agent}', 'de': 'Wartet auf {agent}'},
+    'window.waiting.busy': {'en': 'The text comes as soon as {agent} is ready. × closes this window, the text still comes.',
+                            'de': 'Der Text kommt, sobald {agent} bereit ist. × schließt das Fenster, der Text kommt trotzdem.'},
+    'window.waiting.editor': {'en': 'The text comes as soon as you close your editor. × closes this window, the text '
+                                    'still comes.',
+                              'de': 'Der Text kommt, sobald du deinen Editor schließt. × schließt das Fenster, der Text '
+                                    'kommt trotzdem.'},
+    'window.not_taken': {'en': 'Not taken', 'de': 'Nicht übernommen'},
+    'window.not_taken.detail': {'en': 'A dialog is open in {agent}. Close it, then {keys} inserts the text. It is kept for '
+                                      '{minutes} minutes.',
+                                'de': 'In {agent} ist ein Dialog offen. Schließen, dann fügt {keys} den Text ein. Er bleibt '
+                                      '{minutes} Minuten erhalten.'},
+    'window.not_taken.aider': {'en': 'Aider is not waiting for a message. Once it is: {keys}. The text is kept for '
+                                     '{minutes} minutes.',
+                               'de': 'Aider wartet gerade nicht auf eine Nachricht. Sobald es bereit ist: {keys}. Der '
+                                     'Text bleibt {minutes} Minuten erhalten.'},
+    'window.failed': {'en': 'Dictation failed', 'de': 'Diktat fehlgeschlagen'},
+    'window.failed.detail': {'en': 'Nothing inserted.', 'de': 'Nichts eingefügt.'},
+    'window.closes': {'en': 'Esc or × closes', 'de': 'Esc oder × schließt'},
+    'window.keys': {'en': '{key} or {fixed}', 'de': '{key} oder {fixed}'},
     'editor.failed': {'en': 'Local dictation failed. Draft not changed.',
                       'de': 'Lokales Diktat fehlgeschlagen. Entwurf nicht verändert.'},
     'editor.no_terminal': {'en': 'No terminal to open an editor in. Draft not changed.',

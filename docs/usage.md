@@ -57,6 +57,13 @@ Shown at the top of the window, saved for next time.
 - After 2 s of almost no signal (below −72 dBFS) Whisptastic says so: mic muted or gain at zero?
 - The draft is appended to text that is already in the input field, with a blank line in between.
 - Text that would start with `/`, `!` or `#` gets `Dictation: ` in front, so dictated text never runs as a command.
+- In claude-voice, codex-voice, opencode-voice and aider-voice the window stays after Enter until the agent took the
+  text: "Inserting …" (usually a fraction of a second), "Waiting for <agent>" while the agent is busy or your own
+  editor is open, a neutral note after 2 s and a red **Not taken** with the way out after 6 s. The keyboard is back in
+  the terminal right away, so Esc no longer reaches the window: close it with × (the text still comes). On a red
+  error, one Esc closes the agent's open dialog (OpenCode's command list, for example) and the window; nothing is
+  inserted, and the dictation key named in the error inserts the text. An error closes after 30 s. Pi and OMP close the window at once, as before. Ctrl+Z in the agent closes the window; a
+  recording still running is discarded, a finished text is offered again by the next dictation key.
 
 ## Settings
 
@@ -82,10 +89,12 @@ Invalid values are ignored, the default applies.
 | `position` | 0 to 1, horizontal centre as share of the screen width | `0.5` |
 | `lift` | 0 to 1, bottom margin as share of the free height | 28 px above the panel |
 | `ui_language` | `"auto"`, `"en"`, `"de"` | `"auto"`, follows the system |
+| `error_sound` | `"off"`, `"bell"`, `"error"`, `"serious"` | `"serious"` (Error, distinct) |
 
 The settings window also has a **mic test**: a level meter in traffic light colours. Green is good, amber too quiet,
 red means no signal or clipping (from −0.5 dBFS). It stops after 30 s or when you close the window. Nothing is saved.
-The **i** next to the model list explains each model.
+The **i** next to the model list explains each model. **Error sound** has a play button and an **i** that says when it
+plays: a failed recording or dictation, or a text the agent did not take.
 
 ## Microphones and Bluetooth
 

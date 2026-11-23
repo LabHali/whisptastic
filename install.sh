@@ -163,15 +163,17 @@ fi
 
 step "2. Program files in $TARGET"
 if [[ "$HERE" != "$TARGET" ]]; then
-  for f in backend.py bridge.py relay.py hotkey.py keytest.py dictionary.py i18n.py voice.py settings_window.py voice.css harness.mjs claude-editor codex-editor whisptastic.svg whisptastic-mark.svg icons/whisptastic-mini-symbolic.svg icons/whisptastic-expand-symbolic.svg test_voice.py LICENSE THIRD_PARTY.md SECURITY.md install.sh models.json VERSION CHANGELOG.md; do
+  for f in backend.py bridge.py relay.py hotkey.py keytest.py dictionary.py i18n.py voice.py settings_window.py sound.py voice.css harness.mjs claude-editor codex-editor draft-editor whisptastic.svg whisptastic-mark.svg icons/whisptastic-mini-symbolic.svg icons/whisptastic-expand-symbolic.svg sounds/bell-window-system.oga sounds/bell-window-system.oga.license sounds/dialog-error.oga sounds/dialog-error.oga.license sounds/dialog-error-serious.oga sounds/dialog-error-serious.oga.license test_voice.py LICENSE LICENSES/CC-BY-SA-4.0.txt THIRD_PARTY.md SECURITY.md install.sh models.json VERSION CHANGELOG.md; do
     mode=600; [[ $f == *-editor || $f == install.sh ]] && mode=700
     put "$mode" "$TARGET/$f" < "$HERE/$f"
   done
-  for f in whisptastic claude-voice codex-voice; do put 700 "$TARGET/bin/$f" < "$HERE/bin/$f"; done
+  for f in whisptastic claude-voice codex-voice agent-voice opencode-voice aider-voice; do put 700 "$TARGET/bin/$f" < "$HERE/bin/$f"; done
 else
   ok "already running from $TARGET"
 fi
-[[ -d "$TARGET" ]] && ! ((CHECK)) && chmod 700 "$TARGET"
+if ! ((CHECK)); then  # sounds/ and LICENSES/ are created by put with the umask
+  for d in "$TARGET" "$TARGET/sounds" "$TARGET/LICENSES"; do [[ -d $d && ! -L $d ]] && chmod 700 -- "$d"; done
+fi
 
 step "3. whisper.cpp $WHISPER_TAG"
 if [[ ! -d "$WHISPER/.git" ]]; then
@@ -240,6 +242,8 @@ step "5. Launchers, icon, menu entry"
 put 755 "$HOME/.local/bin/whisptastic" < "$HERE/bin/whisptastic"
 put 755 "$HOME/.local/bin/claude-voice" < "$HERE/bin/claude-voice"
 put 755 "$HOME/.local/bin/codex-voice" < "$HERE/bin/codex-voice"
+put 755 "$HOME/.local/bin/opencode-voice" < "$HERE/bin/opencode-voice"
+put 755 "$HOME/.local/bin/aider-voice" < "$HERE/bin/aider-voice"
 put 644 "$HOME/.local/share/icons/hicolor/scalable/apps/whisptastic.svg" < "$HERE/whisptastic.svg"
 # Desktop Entry spec: quote the path when $HOME holds spaces. Quotes, backslashes, $ and ` are not supported there.
 DESKTOP_EXEC="$HOME/.local/bin/whisptastic"
@@ -407,6 +411,10 @@ if command -v claude >/dev/null 2>&1 || [[ -x $HOME/.local/bin/claude ]]; then
 else ok "Claude Code not installed, skipped"; fi
 if command -v codex >/dev/null 2>&1; then ok "Codex found: start it with codex-voice, dictate with Ctrl+Alt+V"
 else ok "Codex not installed, skipped"; fi
+if command -v opencode >/dev/null 2>&1; then ok "OpenCode found: start it with opencode-voice, dictate with Ctrl+Alt+V"
+else ok "OpenCode not installed, skipped"; fi
+if command -v aider >/dev/null 2>&1; then ok "Aider found: start it with aider-voice, dictate with Ctrl+Alt+V"
+else ok "Aider not installed, skipped"; fi
 
 step "7. Self test"
 if [[ -f "$TARGET/test_voice.py" ]]; then
@@ -417,5 +425,5 @@ fi
 
 printf '\n'
 if ((TODOS)); then printf '%d open items (see TODO above).\n' "$TODOS"; else printf 'Whisptastic is fully set up.\n'; fi
-if ! ((CHECK)); then printf 'Next: /reload in Pi, restart OMP, start Claude with claude-voice and Codex with codex-voice.\n'; fi
+if ! ((CHECK)); then printf 'Next: /reload in Pi, restart OMP, start Claude, Codex, OpenCode or Aider with claude-voice, codex-voice,\n      opencode-voice or aider-voice.\n'; fi
 if ((CHECK && TODOS)); then exit 1; fi  # --check: exit status 1 while items are open, for scripts

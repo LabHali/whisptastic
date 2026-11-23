@@ -1,0 +1,95 @@
+#!/usr/bin/bash
+# Opt-in launcher for harnesses that write their draft into $TMPDIR: agent-voice NAME [ARGS...], NAME opencode or
+# aider (bridge.AGENTS). opencode-voice and aider-voice call it. The harness runs behind Whisptastic's terminal
+# relay: Ctrl+Alt+V dictates while the conversation stays visible. The text reaches the draft through the harness'
+# own external editor (the relay presses its editor key, never text or Enter); draft-editor appends it.
+set -eu
+case ${1:-} in
+  opencode) program=opencode host=OpenCode ;;
+  aider) program=aider host=Aider ;;
+  *) printf 'Usage: agent-voice opencode|aider [ARGS...]\n' >&2; exit 2 ;;
+esac
+name=$1
+shift
+share="$HOME/.local/share/whisptastic"
+# OpenCode splits $VISUAL at spaces, Aider runs it through the shell: the path must not need quoting.
+[[ $share =~ ^[A-Za-z0-9._/+-]+$ ]] || {
+  printf 'Your home folder path contains characters %s cannot hand to an editor safely: %s\n' "$host" "$HOME" >&2
+  exit 1
+}
+runtime=${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is not set}
+# The draft path below it reaches the shell in Aider as well. Resolved, as draft-editor compares it resolved.
+if [[ ! $runtime =~ ^[A-Za-z0-9._/+-]+$ || -L "$runtime" ]] || ! runtime=$(realpath -e -- "$runtime"); then
+  printf 'No private tmpfs runtime directory (XDG_RUNTIME_DIR) available.\n' >&2
+  exit 1
+fi
+if [[ ! -d "$runtime" || ! -O "$runtime" || $(stat -c %a -- "$runtime") != 700 || $(findmnt -n -o FSTYPE --target "$runtime") != tmpfs ]]; then
+  printf 'No private tmpfs runtime directory (XDG_RUNTIME_DIR) available.\n' >&2
+  exit 1
+fi
+# A copy of a launcher earlier in PATH under the harness' name would call itself forever: stop at once.
+[[ -z ${WHISPTASTIC_AGENT_VOICE:-} ]] || { printf '%s-voice would call itself, check PATH.\n' "$name" >&2; exit 1; }
+# The harness from PATH, never a Whisptastic launcher.
+binary=
+IFS=: read -r -a dirs <<< "${PATH:-}"
+for dir in "${dirs[@]}" "$HOME/.local/bin"; do
+  candidate="$dir/$program"
+  [[ $dir == /* && -x $candidate && ! -d $candidate ]] || continue
+  [[ $(readlink -f -- "$candidate") == "$share/bin/"* ]] && continue
+  binary=$candidate
+  break
+done
+[[ -n $binary ]] || { printf '%s not found in PATH.\n' "$program" >&2; exit 127; }
+pending="$runtime/whisptastic-pending"
+# Remove draft folders left behind by a crashed session (same lock scheme as claude-voice): each folder holds a lock
+# the harness and all its child processes inherit (fd 9). Folders without a lock file are never touched.
+for old in "$runtime/whisptastic-$name".*; do
+  [[ -d "$old" && ! -L "$old" && -O "$old" && -f "$old/.lock" && ! -L "$old/.lock" ]] || continue
+  flock -n "$old/.lock" rm -rf -- "$old" || true
+done
+work=$(mktemp -d -- "$runtime/whisptastic-$name.XXXXXXXX")  # 0700
+trap 'rm -rf -- "$work"' EXIT
+exec 9>"$work/.lock.new"
+flock -n 9
+mv -- "$work/.lock.new" "$work/.lock"
+# TMPDIR: the harness writes its draft there (OpenCode under a predictable name). Its tools inherit it, so they
+# write into the same private folder in RAM.
+export TMPDIR="$work" WHISPTASTIC_AGENT_TMP="$work" WHISPTASTIC_AGENT_VOICE=1
+# The editor the user had: draft-editor opens it for the user's own editor key. Inside another Whisptastic
+# launcher $VISUAL is one of ours already, the user's editor is then the one saved by that launcher.
+user=${VISUAL:-${EDITOR:-}}
+read -r first _ <<< "$user" || true
+case ${first##*/} in
+  claude-editor|codex-editor|draft-editor) ;;
+  *) export WHISPTASTIC_USER_EDITOR="$user" ;;
+esac
+export VISUAL="$share/draft-editor --agent=$name" EDITOR="$share/draft-editor --agent=$name"
+if [[ $name == opencode ]]; then
+  # One extra key for OpenCode's external editor next to its default Ctrl+X E: a single key never types a letter,
+  # also not when a dialog has the focus. Merged into inline settings the user may already pass.
+  if merged=$(/usr/bin/python3 -I -c '
+import json, os, sys
+config = json.loads(os.environ.get("OPENCODE_CLI_CONFIG_CONTENT") or "{}")
+if not isinstance(config, dict) or not isinstance(config.setdefault("keybinds", {}), dict):
+    sys.exit(1)
+keys = config["keybinds"]
+own = keys.get("prompt.editor", "<leader>e")
+if not isinstance(own, str):
+    sys.exit(1)
+keys["prompt.editor"] = own if "ctrl+alt+g" in own.split(",") else own + ",ctrl+alt+g"
+print(json.dumps(config))
+' 2>/dev/null); then
+    export OPENCODE_CLI_CONFIG_CONTENT="$merged"
+  else
+    printf 'OPENCODE_CLI_CONFIG_CONTENT could not be extended, dictation may not reach the draft.\n' >&2
+  fi
+  # OpenCode's background service, started by the first OpenCode that needs it, outlives this session: it would
+  # keep this environment (the private folder deleted at the end, the relay). A private server ends with the
+  # session. A user who connects to a server with --server keeps it.
+  standalone=--standalone
+  for arg in "$@"; do
+    [[ $arg == --server || $arg == --server=* || $arg == --standalone ]] && standalone=
+  done
+  set -- ${standalone:+"$standalone"} "$@"
+fi
+/usr/bin/python3 -EsB "$share/relay.py" --agent "$name" -- "$binary" "$@"

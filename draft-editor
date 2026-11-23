@@ -1,0 +1,84 @@
+#!/usr/bin/python3 -EsB
+"""Adapter for harnesses that write their draft into $TMPDIR and open it with $VISUAL (OpenCode, Aider).
+
+agent-voice starts the harness with TMPDIR pointing at a private 0700 folder in $XDG_RUNTIME_DIR
+(whisptastic-<agent>.XXXXXXXX, also in WHISPTASTIC_AGENT_TMP) and VISUAL="draft-editor --agent=<agent>".
+On the harness' editor key the draft file lands in that folder under the name the harness always uses
+(bridge.AGENTS). If the relay just finished a dictation and pressed that key itself, the text is appended to
+the draft. Otherwise this is the user's own editor key, or a tool the harness runs (git commit) inherited
+$VISUAL: the user's normal editor opens. Sending stays the user's own Enter.
+"""
+import os
+from pathlib import Path
+import sys
+
+from backend import VoiceError, runtime_dir
+from bridge import AGENTS, FOLDER_PREFIX, fill_draft, give_back, open_in_private_folder, take_pending, user_editor
+from i18n import t
+
+FOLDER_TAIL = 8  # mktemp XXXXXXXX in agent-voice
+
+
+def agent_of(arg):
+    """The harness from the first argument (--agent=NAME), None if it is not one with a draft pattern."""
+    name = arg[len('--agent='):] if arg.startswith('--agent=') else ''
+    agent = AGENTS.get(name)
+    return (name, agent) if agent and agent.draft else (None, None)
+
+
+def own_folder(name):
+    """This session's private draft folder: a direct child of the runtime folder with the agent's name."""
+    value = os.environ.get('WHISPTASTIC_AGENT_TMP', '')
+    folder = Path(os.path.normpath(value)) if value.startswith('/') else None
+    prefix = f'{FOLDER_PREFIX}{name}.'
+    if (folder is None or folder.parent != runtime_dir() or not folder.name.startswith(prefix)
+            or len(folder.name) != len(prefix) + FOLDER_TAIL or not folder.name[len(prefix):].isalnum()):
+        raise VoiceError('No private draft folder.')
+    return folder
+
+
+def is_draft(name, agent, value):
+    path = Path(value)
+    if not value.startswith('/') or not agent.draft.fullmatch(path.name):
+        return False
+    try:
+        return Path(os.path.normpath(path.parent)) == own_folder(name)
+    except (VoiceError, OSError):
+        return False
+
+
+def normal_editor(args):
+    if not os.isatty(0):
+        # A tool the agent runs (git commit without -m) inherits $VISUAL: fail fast instead of blocking.
+        print(t('editor.no_terminal'), file=sys.stderr)
+        return 1
+    try:
+        user_editor(args)
+    except OSError:
+        print(t('editor.no_fallback'), file=sys.stderr)
+    return 1
+
+
+def main():
+    args = sys.argv[1:]
+    name, agent = agent_of(args[0]) if args else (None, None)
+    if args and args[0].startswith('--agent='):
+        args = args[1:]  # Whisptastic's own argument, never for the user's editor
+    if agent is None or len(args) != 1 or not is_draft(name, agent, args[0]):
+        return normal_editor(args)
+    text = take_pending()
+    if text is None:
+        return normal_editor(args)  # the user's own editor key
+    path = Path(args[0])
+    try:
+        with open_in_private_folder(own_folder(name), path.name, private_file=False) as draft:
+            fill_draft(draft, lambda _parent: text)
+    except (OSError, KeyError, ValueError, TypeError, AttributeError, VoiceError):
+        give_back(text)
+        print(t('editor.failed'), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

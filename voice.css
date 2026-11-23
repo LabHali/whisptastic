@@ -89,6 +89,7 @@ window.voice-window .voice-no-titlebar { min-height: 0; background: none; box-sh
 .voice-window .processing .voice-kicker { color: var(--accent); }
 .voice-window .finished .voice-kicker { color: var(--ok); }
 .voice-window .failed .voice-kicker { color: var(--warn); }
+.voice-window .alert .voice-kicker { color: var(--rec); }
 .voice-window .voice-timer {
   font-family: "JetBrains Mono", monospace; font-size: 56px; font-weight: 600; letter-spacing: -1px;
   font-feature-settings: "tnum"; color: var(--text);
@@ -103,6 +104,7 @@ window.voice-window .voice-no-titlebar { min-height: 0; background: none; box-sh
 .voice-window .voice-state { color: var(--text); font-size: 14px; font-weight: 600; }
 .voice-window .voice-detail { color: var(--sub); font-size: 12.5px; }
 .voice-window .failed .voice-state { color: var(--warn); }
+.voice-window .alert .voice-state { color: var(--rec); }
 
 .voice-window progressbar trough { background: var(--soft); min-height: 6px; border: 0; border-radius: 999px; }
 .voice-window progressbar progress {

@@ -17,7 +17,7 @@ You talk faster than you type. Most dictation tools send your voice to a cloud s
 Whisptastic records your voice, turns it into text **on your own machine** and drops the text into your coding agent
 as an editable draft. You read it, fix it, press Enter yourself. Nothing is sent before that.
 
-It works with **Claude Code**, **Codex**, **Pi** and **OMP** in a terminal session, and on its own as a dictation window
+It works with **Claude Code**, **Codex**, **OpenCode**, **Aider**, **Pi** and **OMP** in a terminal session, and on its own as a dictation window
 with a copy button. More agents are planned, see [Roadmap](#roadmap).
 
 ## Features
@@ -32,6 +32,8 @@ with a copy button. More agents are planned, see [Roadmap](#roadmap).
 - **German and English**, also mixed in one sentence. The interface speaks both.
 - **Floats over the chat.** A small overlay layer with a big timer, a live waveform and a compact mini mode. The
   conversation behind it stays visible. Without layer-shell support (for example on GNOME) it is a normal window.
+- **Says when the text did not arrive.** In the terminal agents the window stays until the agent took the text and
+  says why if it did not, with an error sound you can pick or turn off.
 - **Checked model downloads.** Models come from a fixed catalog and are only installed after size and SHA256 match.
 
 <p align="center">
@@ -64,7 +66,7 @@ different numbers. How to measure and add models: [docs/models.md](docs/models.m
 - Tested: **Fedora 44 with KDE Plasma 6**: everything, with a real mic and an AMD GPU. **Debian 13, Ubuntu 24.04,
   Arch Linux**: installer, unit tests and speech recognition (CPU) in containers, not yet on a real desktop.
 - GPU optional. Only **AMD** cards (Mesa RADV, Vulkan) are used. Everything else runs on the CPU.
-- At least one of: Claude Code, Codex, Pi, OMP. Or none, then you use the standalone window.
+- At least one of: Claude Code, Codex, OpenCode, Aider, Pi, OMP. Or none, then you use the standalone window.
 
 ### Install
 
@@ -85,6 +87,8 @@ versions before 1.10.0 (with a backup). It only adds its own extension file for 
 | --- | --- | --- |
 | Claude Code | `claude-voice` (instead of `claude`, all arguments pass through) | **Meta+Space** or **Ctrl+Alt+V** |
 | Codex | `codex-voice` (instead of `codex`) | **Meta+Space** or **Ctrl+Alt+V** |
+| OpenCode | `opencode-voice` (instead of `opencode`) | **Meta+Space** or **Ctrl+Alt+V** |
+| Aider | `aider-voice` (instead of `aider`) | **Meta+Space** or **Ctrl+Alt+V** |
 | Pi | as usual, after `/reload` | `/voice`, **Meta+Space** or **Ctrl+Alt+V** |
 | OMP | as usual, after a restart | `/voice-local`, **Meta+Space** or **Ctrl+Alt+V** |
 | none | app menu › **Whisptastic** | text goes to the clipboard via the copy button |
@@ -119,7 +123,7 @@ All keys, views and settings: [docs/usage.md](docs/usage.md).
               │ private pipe: {"version":1,"text":"…"}
               ▼
  ┌──────────────────────────┐
- │ adapter of your agent    │   Claude Code, Codex: terminal relay, then external editor ($VISUAL)
+ │ adapter of your agent    │   Claude Code, Codex, OpenCode, Aider: terminal relay, then external editor
  │                          │   Pi, OMP: extension, setEditorText()
  └────────────┬─────────────┘
               ▼
@@ -133,7 +137,7 @@ never presses Enter.
 
 Planned, not supported yet. Each one gets an adapter and is only listed as supported after a real test:
 
-- More agents: OpenCode, Gemini CLI, Cursor Agent CLI, Aider
+- More agents: Gemini CLI, Cursor Agent CLI
 - Agents on local models (Ollama, llama.cpp and similar), so the whole chain from voice to answer stays on your
   machine
 - GPUs other than AMD (Vulkan on Intel and NVIDIA)
@@ -165,4 +169,5 @@ Whisptastic is source-available, not open source in the OSI sense.
 Whisptastic is an independent project, not affiliated with or endorsed by Anthropic, OpenAI or
 the makers of Pi, OMP or Herdr. Their names are only used to say what Whisptastic works with. See [LICENSE](LICENSE). whisper.cpp and the model weights are not bundled. `install.sh` downloads
 them from the original source. Their licenses and the attribution for NVIDIA Parakeet (CC BY 4.0) are in
-[THIRD_PARTY.md](THIRD_PARTY.md).
+[THIRD_PARTY.md](THIRD_PARTY.md). The three error sounds in `sounds/` come unchanged from KDE's Ocean sound theme and stay
+under CC BY-SA 4.0 (© 2023 Guilherme Marçal Silva), see [THIRD_PARTY.md](THIRD_PARTY.md).

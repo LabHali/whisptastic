@@ -43,7 +43,7 @@ def normal_editor(args):
         print(t('editor.no_terminal'), file=sys.stderr)
         return 1
     try:
-        user_editor(args, {'claude-editor', 'codex-editor'})
+        user_editor(args)
     except OSError:
         print(t('editor.no_fallback'), file=sys.stderr)
     return 1

@@ -46,7 +46,7 @@ jobs:
           persist-credentials: false
 
       - name: Shell scripts and harness parse
-        run: bash -n install.sh && bash -n bin/whisptastic && bash -n bin/claude-voice && bash -n bin/codex-voice && node --check harness.mjs
+        run: bash -n install.sh && bash -n bin/whisptastic && bash -n bin/claude-voice && bash -n bin/codex-voice && bash -n bin/agent-voice && bash -n bin/opencode-voice && bash -n bin/aider-voice && node --check harness.mjs
 
       - name: Model catalog is valid (same strict check as install.sh)
         run: python3 -B -c "import backend; backend.load_catalog(strict=True)"

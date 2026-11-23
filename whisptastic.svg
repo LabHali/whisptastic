@@ -1,24 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Whisptastic app icon: a sound wave that flows into a soft W (a whisper), droplet accent. -->
+<!-- Whisptastic app icon: a sound wave that flows into a soft W, ending in a recording dot with rings. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <defs>
-    <linearGradient id="band" gradientUnits="userSpaceOnUse" x1="34" y1="0" x2="214" y2="0">
-      <stop offset="0" stop-color="#bd93f9"/><stop offset="0.55" stop-color="#6f8dff"/><stop offset="1" stop-color="#00b4ff"/>
-    </linearGradient>
-    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1f2430"/><stop offset="1" stop-color="#0c0f14"/>
-    </linearGradient>
-    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#bd93f9" stop-opacity="0.55"/><stop offset="1" stop-color="#00b4ff" stop-opacity="0.7"/>
-    </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0.55" r="0.55">
-      <stop offset="0" stop-color="#00b4ff" stop-opacity="0.28"/><stop offset="1" stop-color="#00b4ff" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
+  <defs><linearGradient id="m-band" gradientUnits="userSpaceOnUse" x1="24" y1="0" x2="205" y2="0"><stop offset="0" stop-color="#bd93f9"/><stop offset="0.55" stop-color="#6f8dff"/><stop offset="1" stop-color="#00b4ff"/></linearGradient><linearGradient id="m-ring" gradientUnits="userSpaceOnUse" x1="193.82" y1="110.75" x2="259.32" y2="45.25"><stop offset="0" stop-color="#bd93f9"/><stop offset="1" stop-color="#00b4ff"/></linearGradient><linearGradient id="tile" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f2430"/><stop offset="1" stop-color="#0c0f14"/></linearGradient><linearGradient id="edge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#bd93f9" stop-opacity="0.55"/><stop offset="1" stop-color="#00b4ff" stop-opacity="0.7"/></linearGradient><radialGradient id="glow" cx="0.5" cy="0.55" r="0.55"><stop offset="0" stop-color="#00b4ff" stop-opacity="0.28"/><stop offset="1" stop-color="#00b4ff" stop-opacity="0"/></radialGradient></defs>
   <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#tile)"/>
   <rect x="9" y="9" width="238" height="238" rx="55" fill="none" stroke="url(#edge)" stroke-width="2"/>
   <circle cx="128" cy="140" r="104" fill="url(#glow)"/>
-  <path d="M30 130 l10 -12 l10 24 l11 -40 l11 52 l10 -24 C94 112 96 86 106 86 C116 86 118 176 131 176 C143 176 141 112 151 112 C161 112 159 176 173 176 C187 176 191 86 205 86"
-        fill="none" stroke="url(#band)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="215" cy="74" r="10" fill="#00d1c1"/>
+  <g transform="translate(30.00 70.88) scale(0.82939) translate(-23.5 -44.75)"><path d="M208.567 78.000a18 18 0 1 0 36 0a18 18 0 1 0 -36 0" fill="none" stroke="url(#m-ring)" stroke-width="5.5" stroke-linecap="round"/>
+  <path d="M202.326 86.685A25.75 25.75 0 1 1 217.882 102.241" fill="none" stroke="url(#m-ring)" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.72"/>
+  <path d="M197.849 91.541A31.75 31.75 0 1 1 213.061 106.734" fill="none" stroke="url(#m-ring)" stroke-width="2" stroke-linecap="round" stroke-opacity="0.42"/>
+  <path d="M30 130 l10 -12 l10 24 l11 -40 l11 52 l10 -24 C94 112 96 86 106 86 C116 86 118 176 131 176 C143 176 141 112 151 112 C161 112 159 176 173 176 C187 176 181.680 122.887 205.000 99.567" fill="none" stroke="url(#m-band)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="226.567" cy="78.000" r="8.5" fill="#ff3b4e"/></g>
 </svg>

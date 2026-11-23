@@ -47,7 +47,7 @@ GLib.set_prgname(APP_ID)
 GLib.set_application_name(APP_NAME)
 Gtk.Window.set_default_icon_name(APP_ID)
 MARK = Path(__file__).with_name('whisptastic-mark.svg')
-MARK_SIZE = (36, 22)  # the mark's viewBox is 210 x 128
+MARK_SIZE = (40, 22)  # the mark's viewBox is 232.3 x 129.5
 
 CLIPBOARD_SECONDS = 45
 ENTER = (Gdk.KEY_Return, Gdk.KEY_KP_Enter)

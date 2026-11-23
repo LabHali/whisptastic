@@ -9,6 +9,13 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-11-23
+
+### Changed
+- New logo: the wave now ends in a recording dot inside a ring, with two fine rings that open towards the wave.
+  "tastic" in the wordmark runs from violet to teal. Updated app icon, README banner and social preview.
+- The app header uses a small-size cut of the mark (one ring, heavier wave) so it stays clear at 22 px.
+
 ## [1.10.0] - 2026-11-22
 
 ### Changed
@@ -303,7 +310,8 @@ First release.
 - Settings: microphone with live test, model, GPU (AMD/Vulkan), threads, Space mode, language (English/German).
 - `install.sh` with `--check` and `--herdr`.
 
-[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.10.1...HEAD
+[1.10.1]: https://github.com/LabHali/whisptastic/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/LabHali/whisptastic/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/LabHali/whisptastic/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/LabHali/whisptastic/compare/v1.8.0...v1.9.0

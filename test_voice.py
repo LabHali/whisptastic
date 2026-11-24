@@ -1444,7 +1444,10 @@ class SettingsWindowTests(unittest.TestCase):
             self.w = voice.VoiceWindow(SimpleNamespace(host='Pi', language='de'))
         import settings_window
         self.sw = settings_window
+        # Fixed example hardware, so every test machine shows the same rows and limits (8 threads).
+        example = backend.Hardware('Example CPU', 4, 8, 8, ['Example GPU'], 'Example GPU', True)
         with patch('settings_window.audio_inventory', return_value=backend.AudioInventory()), \
+                patch('settings_window.hardware', return_value=example), \
                 patch('voice.load_settings', return_value={}):
             self.s = settings_window.SettingsWindow(self.w)
 

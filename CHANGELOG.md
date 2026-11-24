@@ -9,6 +9,14 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-11-24
+
+### Fixed
+
+- The right settings column keeps its width in every GTK theme. With Adwaita the microphone and model fields were
+  2 and 6 pixels wider than the other rows; their text now fills the column and ends in … when it is too long.
+- No GTK warning when the Hardware row opens or closes; screen readers get its open state as GTK expects it.
+
 ## [1.13.0] - 2026-11-24
 
 ### Added
@@ -438,7 +446,8 @@ First release.
 - Settings: microphone with live test, model, GPU (AMD/Vulkan), threads, Space mode, language (English/German).
 - `install.sh` with `--check` and `--herdr`.
 
-[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.13.0...HEAD
+[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.13.1...HEAD
+[1.13.1]: https://github.com/LabHali/whisptastic/compare/v1.13.0...v1.13.1
 [1.13.0]: https://github.com/LabHali/whisptastic/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/LabHali/whisptastic/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/LabHali/whisptastic/compare/v1.11.0...v1.12.0

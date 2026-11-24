@@ -36,11 +36,13 @@ SCROLL_HEIGHT = 640  # settings content above this scrolls, so the window stays 
 METER_SMOOTH = 0.5  # per display frame: glides between the 25 ms level frames instead of stepping
 
 
-def ellipsized_factory(chars):
-    """DropDown button factory: long device names end in … instead of widening the column."""
+def ellipsized_factory():
+    """DropDown button factory: long names end in … instead of widening the column. The label asks for little
+    width of its own (a few characters), so the column width decides in every theme and font, and the label
+    fills whatever the column gives it."""
     factory = Gtk.SignalListItemFactory()
     factory.connect('setup', lambda _f, item: item.set_child(
-        Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=chars, width_chars=chars)))
+        Gtk.Label(xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END, width_chars=4, max_width_chars=4)))
     factory.connect('bind', lambda _f, item: item.get_child().set_text(item.get_item().get_string()))
     return factory
 
@@ -134,13 +136,14 @@ def expander(rows, title):
     # Screen readers hear the summary too, kept current whenever it changes.
     summary.connect('notify::label', lambda label, _p: head.update_property(
         [Gtk.AccessibleProperty.DESCRIPTION], [label.get_label()]))
-    head.update_state([Gtk.AccessibleState.EXPANDED], [False])
+    # EXPANDED is 'boolean or undefined': GTK reads it as an int (-1 undefined), a Python bool warns.
+    head.update_state([Gtk.AccessibleState.EXPANDED], [0])
 
     def toggle(_button):
         opened = not revealer.get_reveal_child()
         revealer.set_reveal_child(opened)
         chevron.set_from_icon_name('go-down-symbolic' if opened else 'go-next-symbolic')
-        head.update_state([Gtk.AccessibleState.EXPANDED], [opened])
+        head.update_state([Gtk.AccessibleState.EXPANDED], [int(opened)])
 
     head.connect('clicked', toggle)
     rows.append(head)
@@ -484,7 +487,7 @@ class SettingsWindow:
         self.mic_choices = []
         self.mic_model = Gtk.StringList()
         self.mic = Gtk.DropDown(model=self.mic_model)
-        self.mic.set_factory(ellipsized_factory(25))
+        self.mic.set_factory(ellipsized_factory())
         plain = Gtk.SignalListItemFactory()  # the open list shows full names
         plain.connect('setup', lambda _f, item: item.set_child(Gtk.Label(xalign=0)))
         plain.connect('bind', lambda _f, item: item.get_child().set_text(item.get_item().get_string()))
@@ -511,7 +514,7 @@ class SettingsWindow:
         if not self.models:
             labels = [t('model.none')]
         self.model = Gtk.DropDown(model=Gtk.StringList.new(labels))
-        self.model.set_factory(ellipsized_factory(20))
+        self.model.set_factory(ellipsized_factory())
         self.model.set_sensitive(bool(self.models))
         if options['model'] in self.models:
             self.model.set_selected(self.models.index(options['model']))

@@ -14,7 +14,10 @@ Sicherheitslücke gefunden? Siehe [SECURITY.md](../../SECURITY.md).
 
 - Eigener Netzwerk-, PID- und Benutzer-Namespace, `--new-session`.
 - Kein Home-Ordner, kein Wayland, kein D-Bus, kein PipeWire.
-- Lesbar: nur das Programm, seine Bibliotheken und das Modell.
+- Lesbar: nur das Programm, seine Bibliotheken und das Modell. Whisper bekommt dazu bash und cat, die sein Ergebnis
+  herauskopieren.
+- Die Aufnahme kommt schreibgeschützt an: Die Engine kann den Ton, den ein zweiter Versuch auf dem Prozessor erneut
+  erkennt, nicht verändern.
 - Mit Grafikkarte: nur der Render-Knoten (`/dev/dri/renderD*`, nie `card*`), der Ordner der Systembibliotheken, der
   Radeon-Treiber und der passende sysfs-Zweig, alles schreibgeschützt. Shader-Cache aus. Kein beschreibbarer Pfad auf der Festplatte.
 
@@ -33,13 +36,18 @@ nur lesbar.
 - Dateigrößen-Limit je Helfer (`prlimit`): Aufnahme 15 min Audio plus 4 MB, Erkennung 16 MB.
 - Watchdog: Aufnahme 15:02, Erkennung 600 s.
 - Stirbt Whisptastic, sterben die Helfer mit (`--die-with-parent`).
+- `/dev` und jedes tmpfs in einer Sandbox sind schreibgeschützt oder größenbegrenzt, ein Helfer kann darüber nicht den
+  gemeinsamen Speicher füllen. Sein eigener Arbeitsspeicher (auch namenlose Dateien im Speicher) zählt zu seinem
+  Prozess und endet mit ihm, spätestens beim Watchdog.
 
 ## Was wo bleibt
 
 - **Netzwerk nur bei der Einrichtung.** `install.sh` lädt whisper.cpp von GitHub und Modelle von Hugging Face. Wie bei
   jedem Download sehen diese Anbieter deine IP-Adresse. Das Diktat selbst nutzt nie das Netzwerk.
 - **Audio, Diagnose, Transkript** gibt es nur als namenlose `0600`-Dateien (`O_TMPFILE`) in `$XDG_RUNTIME_DIR`, also im
-  Arbeitsspeicher (tmpfs). Wie jeder Speicher kann er im Swap landen, wenn dein System auf die Platte auslagert. Spätestens mit dem Prozessende sind sie weg. Keine Logs mit Transkripten.
+  Arbeitsspeicher (tmpfs). Wie jeder Speicher kann er im Swap landen, wenn dein System auf die Platte auslagert. Spätestens mit dem Prozessende sind sie weg. Keine Logs mit Transkripten. Aider führt im Projektordner einen eigenen
+  Eingabe- und Chatverlauf (`.aider.input.history`, `.aider.chat.history.md`), diktierter Text eingeschlossen, wie
+  getippter. Aiders `--input-history-file` und `--chat-history-file` legen fest, wo sie landen.
 - Eine Ausnahme bei den Terminal-Agenten (Claude Code, Codex, OpenCode, Aider): Zwischen Diktatende und Editor-Aufruf
   des Agenten wartet der fertige Text als `0600`-Datei in `$XDG_RUNTIME_DIR/whisptastic-pending/` (Ordner 0700, atomar
   geschrieben). Der Editor nimmt ihn nur an, solange das Relay ihn übergibt, höchstens 8 s nach der eigenen Editor-Taste
@@ -75,7 +83,7 @@ nur lesbar.
   der Prozessliste sehen (`/proc/<pid>/cmdline`), wie bei jedem Programmargument. Keine Geheimnisse ins Wörterbuch.
 - **Desktop-Prüfung** in den Einstellungen: Um vor einer belegten Taste zu warnen, fragt Whisptastic KDE (`gdbus`,
   kglobalaccel) oder GNOME (`gsettings`), welches Kürzel sie nutzt. Nur lesend, höchstens 2 s, nichts wird geändert.
-- Whisptastic markiert sich als „not dumpable“. Andere Programme können seinen Speicher und seine Dateien nicht über
+- Das Diktierfenster markiert sich als „not dumpable“. Andere Programme können seinen Speicher und seine Dateien nicht über
   `/proc` lesen.
 - Live-Pegel und Mikrotest lesen dieselbe Aufnahme. Es gibt keinen zweiten Mikrofonzugriff.
 - **Fensterzustand** (claude-voice, codex-voice, opencode-voice, aider-voice): Nach der Textzeile meldet das Relay dem

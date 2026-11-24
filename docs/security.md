@@ -14,7 +14,8 @@ Found a vulnerability? See [SECURITY.md](../SECURITY.md).
 
 - Own network, PID and user namespace, `--new-session`.
 - No home folder, no Wayland, no D-Bus, no PipeWire.
-- Readable: only the program, its libraries and the model.
+- Readable: only the program, its libraries and the model. Whisper also gets bash and cat, which copy its result out.
+- The recording comes in read-only: the engine cannot change the audio a CPU retry transcribes again.
 - With GPU: only the render node (`/dev/dri/renderD*`, never `card*`), the system library folder, the Radeon driver
   and the matching sysfs branch, all read-only. Shader cache off. No writable path on disk.
 
@@ -32,13 +33,18 @@ The system library folder is the one of the distribution's loader: `/usr/lib64` 
 - File size limit per helper (`prlimit`): recorder 15 min of audio plus 4 MB, recognition 16 MB.
 - Watchdog: recorder 15:02, recognition 600 s.
 - If Whisptastic dies, the helpers die with it (`--die-with-parent`).
+- `/dev` and every tmpfs inside a sandbox are read-only or size-limited, so a helper cannot fill shared memory through
+  them. Its own working memory (anonymous in-memory files included) belongs to its process and ends with it, at the
+  latest at the watchdog.
 
 ## What stays where
 
 - **Network only during setup.** `install.sh` downloads whisper.cpp from GitHub and models from Hugging Face. Like any
   download, those providers see your IP address. Dictation itself never uses the network.
 - **Audio, diagnostics, transcript** only exist as nameless `0600` files (`O_TMPFILE`) in `$XDG_RUNTIME_DIR`, which is
-  in memory (tmpfs). Like any memory, it can end up in swap if your system swaps to disk. They are gone when the process ends at the latest. No logs with transcripts.
+  in memory (tmpfs). Like any memory, it can end up in swap if your system swaps to disk. They are gone when the process ends at the latest. No logs with transcripts. Aider keeps its own input and chat
+  history in the project folder (`.aider.input.history`, `.aider.chat.history.md`), dictated text included, as with
+  typed text. Aider's `--input-history-file` and `--chat-history-file` set where they go.
 - One exception for the terminal agents (Claude Code, Codex, OpenCode, Aider): between the end of a dictation and the
   agent's editor call, the finished text waits as a `0600` file in `$XDG_RUNTIME_DIR/whisptastic-pending/` (folder 0700,
   written atomically). The editor takes it only while the relay delivers it, at most 8 s after the relay's own editor
@@ -72,7 +78,7 @@ The system library folder is the one of the distribution's loader: `/usr/lib64` 
   process list (`/proc/<pid>/cmdline`), as with any program argument. Do not put secrets in the dictionary.
 - **Desktop check** in the settings: to warn about a taken key, Whisptastic asks KDE (`gdbus`, kglobalaccel) or GNOME
   (`gsettings`) which shortcut uses it. Read only, with a 2 s limit, nothing is changed.
-- Whisptastic marks itself not dumpable, so other programs cannot read its memory or files through `/proc`.
+- The dictation window marks itself not dumpable, so other programs cannot read its memory or files through `/proc`.
 - Live level and mic test read the same recording. There is no second mic access.
 - **Window state** (claude-voice, codex-voice, opencode-voice, aider-voice): after the text line the relay tells the
   window how the handover goes, as JSON lines on the window's stdin (`{"state":"late"}`). The window takes only six

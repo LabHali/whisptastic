@@ -30,3 +30,6 @@ whisptastic-pending*
 *.swp
 *~
 .aider*
+
+# Local design drafts, never published
+logo-entwuerfe/

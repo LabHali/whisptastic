@@ -21,7 +21,6 @@ import re
 import secrets
 import select
 import signal
-import struct
 import subprocess
 import sys
 import termios
@@ -32,8 +31,8 @@ import tty
 from backend import VoiceError
 import hotkey
 import keytest
-from bridge import (AGENTS, FAIL_SECONDS, KEEP_SECONDS, LATE_SECONDS, RELAY_ID, TAKE_SECONDS, Dictation, editor_lock,
-                    pending_dir, pending_path, write_pending)
+from bridge import (AGENTS, FAIL_SECONDS, KEEP_SECONDS, LATE_SECONDS, RELAY_ID, TAKE_SECONDS, TAKING, Dictation,
+                    editor_lock, pending_dir, pending_path, taking_path, write_pending)
 from i18n import t
 
 CTRL_G = AGENTS['claude'].key  # editor key of launchers that still pass a host name instead of --agent
@@ -61,7 +60,9 @@ def csi_key(params, final, key):
         keys = fields[0].split(b':')  # key : shifted key : base layout key (non-Latin layouts)
         # The base layout key only stands in for a key outside ASCII (Cyrillic, Greek). A Latin layout with moved
         # letters (QWERTZ, AZERTY) reports its own letter in keys[0], and that one counts.
-        codes = [keys[2]] if len(keys) > 2 and keys[2] and keys[0].isdigit() and int(keys[0]) > 127 else [keys[0]]
+        # length first: Python refuses int() of more than 4300 digits, and no key code has more than 7
+        wide = len(keys) > 2 and keys[2] and keys[0].isdigit() and len(keys[0]) <= 7 and int(keys[0]) > 127
+        codes = [keys[2]] if wide else [keys[0]]
         mods, _, event = fields[1].partition(b':')
     else:
         return None
@@ -268,8 +269,9 @@ def remove_stale():
             name = entry.name
             temp = name.startswith('.') and RELAY_ID.fullmatch(name[1:].split('.', 1)[0])  # crash in write_pending
             lock = name.endswith('.editor') and RELAY_ID.fullmatch(name[:-len('.editor')])
+            claim = name.endswith(TAKING) and RELAY_ID.fullmatch(name[:-len(TAKING)])  # editor died while writing
             age = time.time() - entry.stat(follow_symlinks=False).st_mtime
-            if (RELAY_ID.fullmatch(name) or temp or lock) and not 0 <= age <= KEEP_SECONDS:
+            if (RELAY_ID.fullmatch(name) or temp or lock or claim) and not 0 <= age <= KEEP_SECONDS:
                 if lock and locked(entry.path):
                     continue  # an editor is open right now
                 os.unlink(entry.path)
@@ -842,13 +844,21 @@ class Relay:
             return
         path, deadline, start = self.delivery
         now = time.monotonic()
-        if not os.path.lexists(path):
+        claim = taking_path(path)  # an editor took it and still writes the draft (bridge.take_pending)
+        if not os.path.lexists(path) and not os.path.lexists(claim):
             self.delivery = None
             self.keys.block_enter = self.dictating
             self.report('done')
+        elif now > deadline and not os.path.lexists(path) and locked(claim):
+            pass  # an editor still writes it (slow machine): done or given back once it lets go, never twice
         elif now > deadline:
             self.delivery = None
             self.keys.block_enter = self.dictating
+            try:  # an editor that took it but never confirmed (it died): the text comes back, it is never lost
+                if not os.path.lexists(path):
+                    os.rename(claim, path)
+            except OSError:
+                pass
             try:  # close the window: from now on only the next Ctrl+Alt+V offers it, never the user's own editor key
                 old = time.time() - TAKE_SECONDS - 1
                 os.utime(path, (old, old), follow_symlinks=False)
@@ -864,7 +874,8 @@ class Relay:
             self.report('late')
 
     def drop_pending(self):
-        for path in (lambda: pending_path(self.relay_id), lambda: editor_lock(self.relay_id)):
+        for path in (lambda: pending_path(self.relay_id), lambda: taking_path(pending_path(self.relay_id)),
+                     lambda: editor_lock(self.relay_id)):
             try:
                 os.unlink(path())
             except (OSError, VoiceError):

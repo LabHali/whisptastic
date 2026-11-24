@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 from backend import VoiceError
-from bridge import fill_draft, give_back, open_in_private_folder, take_pending, user_editor
+from bridge import fill_draft, give_back, open_in_private_folder, take_pending, taken, user_editor
 from i18n import t
 
 DRAFT_NAME = re.compile(r'\.tmp[A-Za-z0-9]{6}\.md')
@@ -59,11 +59,15 @@ def main():
     path = Path(sys.argv[1])
     try:
         with open_in_private_folder(path.parent.resolve(strict=True), path.name) as draft:
-            fill_draft(draft, lambda _parent: text)
+            written = fill_draft(draft, lambda _parent: text)
     except (OSError, KeyError, ValueError, TypeError, AttributeError, VoiceError, subprocess.SubprocessError):
         give_back(text)
         print(t('editor.failed'), file=sys.stderr)
         return 1
+    if not written:  # the agent ended meanwhile: the text stays for the next dictation key
+        give_back(text)
+        return 1
+    taken()
     return 0
 
 

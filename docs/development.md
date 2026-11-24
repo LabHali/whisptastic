@@ -60,6 +60,6 @@ draft name) and a case in `bin/agent-voice` are enough, see OpenCode and Aider. 
 
 ## Tested versions
 
-Claude Code 2.1.328, codex-cli 0.165.0, OpenCode 2.4.0, aider 0.86.2, Pi 1.6.0, OMP 19.0.1, Herdr 0.9.5, Fedora 44, KDE Plasma 6.8.3, PipeWire 1.6.11,
-WirePlumber 0.5.19, whisper.cpp v1.9.5. In containers: Debian 13, Ubuntu 24.04, Arch Linux (installer, unit and
+Agents: Claude Code 2.1.328, codex-cli 0.165.0, OpenCode 2.4.0, aider 0.86.2, Pi 1.6.0, OMP 19.0.1,
+Herdr 0.9.5, whisper.cpp v1.9.5. Desktop: Fedora 44, KDE Plasma 6, PipeWire 1.6. In containers: Debian 13, Ubuntu 24.04, Arch Linux (installer, unit and
 integration tests on the CPU).

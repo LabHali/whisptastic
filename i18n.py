@@ -136,7 +136,6 @@ STRINGS = {
     'row.level': {'en': 'Level', 'de': 'Pegel'},
     'row.model': {'en': 'Model', 'de': 'Modell'},
     'row.gpu': {'en': 'Use graphics card', 'de': 'Grafikkarte verwenden'},
-    'row.threads': {'en': 'Processor cores', 'de': 'Prozessorkerne'},
     'row.space': {'en': 'Space key', 'de': 'Leertaste'},
     'row.view': {'en': 'View on open', 'de': 'Ansicht beim Öffnen'},
     'sub.view': {'en': 'Standard shows details, Mini stays small', 'de': 'Standard mit Details, Mini ganz klein'},
@@ -285,6 +284,15 @@ STRINGS = {
     'info.dict.file': {'en': 'File: {path}, also editable in any editor', 'de': 'Datei: {path}, auch in jedem Editor bearbeitbar'},
     # dictionary
     'row.dictionary': {'en': 'Dictionary', 'de': 'Wörterbuch'},
+    'row.symbols': {'en': 'Spoken symbols', 'de': 'Gesprochene Zeichen'},
+    'sub.symbols': {'en': 'Say "slash" for /, "percent sign" for %', 'de': 'Sag „Schrägstrich“ für /, „Prozentzeichen“ für %'},
+    'info.symbols.tip': {'en': 'Which words become symbols?', 'de': 'Welche Wörter werden zu Zeichen?'},
+    'info.symbols.note': {'en': 'With every model. An own dictionary entry for the same words wins.',
+                          'de': 'Bei jedem Modell. Ein eigener Wörterbuch-Eintrag für dieselben Wörter geht vor.'},
+    'info.symbols.foot': {'en': 'A slash joins the words next to it: "src slash main" becomes src/main. '
+                                '"Percent" alone stays a word.',
+                          'de': 'Ein Schrägstrich verbindet die Wörter daneben: „src Schrägstrich main“ wird src/main. '
+                                '„Prozent“ allein bleibt ein Wort.'},
     'sub.dictionary.0': {'en': 'Words Whisptastic should spell your way', 'de': 'Wörter, die Whisptastic so schreibt wie du'},
     'sub.dictionary.1': {'en': '1 entry', 'de': '1 Eintrag'},
     'sub.dictionary.n': {'en': '{count} entries', 'de': '{count} Einträge'},
@@ -304,10 +312,10 @@ STRINGS = {
     'dict.remove': {'en': 'Remove', 'de': 'Entfernen'},
     'dict.open_file': {'en': 'Open file', 'de': 'Datei öffnen'},
     'dict.invalid_lines': {'en': 'Ignored lines: {lines}', 'de': 'Ignorierte Zeilen: {lines}'},
-    'dict.invalid_entry': {'en': 'Not added. Letters or digits needed, at most 100 characters, no "->", and heard '
-                                 'must differ from the word.',
-                           'de': 'Nicht hinzugefügt. Buchstaben oder Ziffern nötig, höchstens 100 Zeichen, kein „->“, '
-                                 'und Gehört muss sich vom Wort unterscheiden.'},
+    'dict.invalid_entry': {'en': 'Not added. Heard and a word alone need letters or digits, at most 100 characters, '
+                                 'no "->", and heard must differ from the word.',
+                           'de': 'Nicht hinzugefügt. Gehört und ein Wort allein brauchen Buchstaben oder Ziffern, '
+                                 'höchstens 100 Zeichen, kein „->“, und Gehört muss sich vom Wort unterscheiden.'},
     'dict.full': {'en': 'The dictionary is full (500 entries).', 'de': 'Das Wörterbuch ist voll (500 Einträge).'},
     'dict.changed': {'en': 'The file changed in the meantime. This is its current content.',
                      'de': 'Die Datei hat sich inzwischen geändert. Das ist ihr aktueller Inhalt.'},
@@ -336,7 +344,6 @@ STRINGS = {
     'sub.cores': {'en': 'Threads for recognition · {threads} available',
                   'de': 'Threads für die Erkennung · {threads} verfügbar'},
     'hw.cpu_unknown': {'en': 'Unknown processor', 'de': 'Unbekannter Prozessor'},
-    'group.system': {'en': 'This computer', 'de': 'Dieser Computer'},
     'mic.auto': {'en': 'Automatic · {title}', 'de': 'Automatisch · {title}'},
     'mic.auto_plain': {'en': 'Automatic', 'de': 'Automatisch'},
     'mic.saved': {'en': 'Saved device', 'de': 'Gespeichertes Gerät'},
@@ -367,7 +374,6 @@ STRINGS = {
     'model.fact.size': {'en': 'Size', 'de': 'Größe'},
     'model.fact.errors': {'en': 'Word errors', 'de': 'Wortfehler'},
     'model.fact.speed': {'en': 'Speed', 'de': 'Tempo'},
-    'model.fact.file': {'en': 'File', 'de': 'Datei'},
     'model.errors.measured': {'en': '{value} % (measured, German/English)', 'de': '{value} % (gemessen, Deutsch/Englisch)'},
     'model.errors.unmeasured': {'en': 'not measured yet', 'de': 'noch nicht gemessen'},
     'model.lang.parakeet': {'en': '25 European languages, mixed in one sentence works',

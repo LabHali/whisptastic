@@ -5,7 +5,6 @@ The microphone test uses the same network-less recorder sandbox as dictation. It
 a nameless O_TMPFILE in the private tmpfs and is dropped when the test stops or the window closes.
 """
 import math
-import os
 import threading
 import time
 
@@ -18,6 +17,7 @@ from backend import (Audio, CATALOG_BY_FILE, hardware, VoiceError, engine_option
                      audio_inventory, microphone_choices, resolve_microphone)
 import dictionary
 import hotkey
+import keytest
 import sound
 import voice
 
@@ -237,14 +237,7 @@ def key_name(keys, keyval, code, mods):
 
 def key_label(name):
     """Key name as it is printed on the keyboard, in the interface language; 'none' for no extra key."""
-    if not name:
-        return t('key.none')
-    parsed = hotkey.parse(name)
-    if parsed is None:
-        return name
-    mods, key = parsed
-    return '+'.join([t(f'key.mod.{m}') for m in hotkey.MODIFIERS if m in mods]
-                    + [t('key.space') if key == 'space' else key.upper()])
+    return keytest.label(name) if name else t('key.none')
 
 
 class DictionaryWindow:
@@ -527,6 +520,16 @@ class SettingsWindow:
                   t('info.dict.file', path='~/.config/whisptastic/dictionary.txt'))
         _line, self.dict_sub = row(rows, t('row.dictionary'), '', self.dict_button, self.dict_info)
         self.show_dictionary_summary()
+        self.symbols = Gtk.Switch(active=self.settings.get('spoken_symbols', True) is not False)
+        self.symbols.update_property([Gtk.AccessibleProperty.LABEL], [t('row.symbols')])
+        self.symbols.connect('notify::active', lambda switch, _param: self.save(spoken_symbols=switch.get_active()))
+        self.symbols_info, card = info_button(t('info.symbols.tip'))
+        spoken = {}
+        for heard, sign in dictionary.SPOKEN_SYMBOLS:  # one line per sign, its words in list order
+            spoken.setdefault(sign, []).append(heard)
+        fill_info(card, t('row.symbols'), t('info.symbols.note'),
+                  [(sign, ', '.join(words)) for sign, words in spoken.items()], t('info.symbols.foot'))
+        row(rows, t('row.symbols'), t('sub.symbols'), self.symbols, self.symbols_info)
 
         # General
         rows = group(box, t('group.general'))

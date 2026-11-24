@@ -3,7 +3,8 @@ import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-const MAX_REPLY = 128 * 1024;
+// same limit as bridge.MAX_REPLY: 96 KiB of text (backend.MAX_TEXT), each " or \ escaped to two bytes
+const MAX_REPLY = 2 * 96 * 1024 + 1024;
 const MAX_SETTINGS = 64 * 1024; // same limit as i18n.MAX_SETTINGS
 const SHORTCUT = 'ctrl+alt+v';
 // settings.json "dictation_key": one more key, Meta+Space when missing, none when "". Same rules as hotkey.py.

@@ -9,6 +9,64 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-11-24
+
+### Added
+
+- Spoken symbols are built in, as in macOS and Dragon dictation: "slash", "forward slash" or "Schrägstrich" write `/`,
+  "backslash" or "umgekehrter Schrägstrich" write `\`, "percent sign" or "Prozentzeichen" write `%`, with every
+  model and without a dictionary entry. "Percent" alone stays a word. A new switch in the settings turns them off,
+  and an own dictionary entry for the same words wins.
+- A dictated slash joins the words next to it, as in dictation apps: "src slash main" becomes `src/main` and
+  "docs slash setup.md" becomes `docs/setup.md`. Other symbols keep their spaces, a slash
+  next to punctuation too (after a full stop or a colon), and a slash the model wrote itself stays as it is. Path dots
+  and drive letters join: `../src`, `~/.config`, `C:\Users`.
+- Setup guide: a short note on local models in OpenCode and Aider, with links to their own docs. Local models are
+  not tested regularly.
+
+### Changed
+
+- Wordmark: "tastic" uses the exact colours of the mark's wave, mirrored: the wave runs from violet to teal, the
+  wordmark from teal back to violet. The logo starts and ends in violet and meets in teal. README banner and social
+  preview are rendered again.
+- Setup and development docs list the hardware class and the tested versions without patch levels and build dates.
+
+### Fixed
+
+- Dictionary: a replacement may write symbols only, for example `slash -> /`. Before, every side needed a letter or
+  digit, so a slash could not be added. A word alone still needs one, symbols are no spelling hint for Whisper.
+  A dictation that is only such a symbol (`%`) now reaches the terminal agents too, instead of counting as silence.
+  Text that starts with `/`, `!` or `#` still gets `Dictation: ` in front, so it never runs as a command.
+- Dictionary: a replacement may change capitals only, for example `opencode -> OpenCode`. Parakeet has no spelling
+  hints, so this was the only way to fix its capitals.
+- A dictionary file that fails while it is read no longer stops the dictation, it is skipped like an unusable one.
+  The settings show it as unreadable instead of failing to open.
+- A long dictation full of quotes or backslashes no longer gets lost on its way to the terminal agent. JSON doubles
+  these characters, which pushed a valid text over the transport limit; the limit now allows for that, also for Pi
+  and Oh My Pi. The text limit itself is unchanged.
+- A dictation right at the size limit that starts with `/`, `!` or `#` is no longer accepted first and dropped at the
+  hand-over: the limit now counts the `Dictation: ` in front.
+- Editor hand-over: the dictation window reports "done" only after the editor wrote the draft. If it could not, the
+  window reports "not taken" and the next dictation key offers the text again. An editor that ends in between gives
+  the text back as well.
+- `claude-voice` no longer passes its private umask (077) on to Claude Code: files Claude writes into a project get
+  their usual modes again, as with the other launchers.
+- A leftover temporary file of a crashed hand-over no longer blocks the next one.
+
+### Security
+
+- Sandboxes: `/dev` is read-only and the GPU cache tmpfs has a size limit, so a hostile engine can no longer fill the
+  memory with file contents through many files below the per-file limit.
+- The engine reads the recording through a read-only file descriptor, so it cannot change the audio a CPU retry
+  transcribes again.
+- Settings are saved through a fresh private temporary file (`0600`, never through an existing file or link). After
+  a failed write it is removed.
+- The terminal relay no longer stops on a key sequence with an absurdly long number in it (more than 4300 digits,
+  for example pasted junk), which ended the agent session.
+- Security docs: Whisper's sandbox also contains bash and cat, only the dictation window is marked not dumpable, and
+  Aider keeps its own history files. The note on memory limits now names exactly what is limited: the sandbox
+  filesystems, not a helper's own working memory.
+
 ## [1.11.0] - 2026-11-23
 
 ### Added
@@ -16,7 +74,7 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 - **OpenCode and Aider**: start them with `opencode-voice` and `aider-voice`, dictate with Meta+Space or Ctrl+Alt+V.
   The text lands in the draft through each agent's own external editor, as with Claude Code and Codex. OpenCode gets
   one extra editor key for the session, Ctrl+Alt+G, next to its Ctrl+X E, so a dictation never types a letter into an
-  open dialog. Tested with OpenCode 2.4.0 and aider 0.86.2 (Aider with a local model through Ollama).
+  open dialog. Tested with OpenCode 2.4.0 and aider 0.86.2.
 - While an agent's terminal does not take single keys (Aider while it answers), Aider runs a program or asks a yes/no
   question, a finished dictation waits (up to 10 minutes) and goes into the draft as soon as the prompt is back.
 - **The dictation window stays until the text has arrived** (claude-voice, codex-voice, opencode-voice, aider-voice).
@@ -347,7 +405,8 @@ First release.
 - Settings: microphone with live test, model, GPU (AMD/Vulkan), threads, Space mode, language (English/German).
 - `install.sh` with `--check` and `--herdr`.
 
-[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/LabHali/whisptastic/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/LabHali/whisptastic/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/LabHali/whisptastic/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/LabHali/whisptastic/compare/v1.9.1...v1.10.0

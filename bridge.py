@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import select
 import signal
 import stat
@@ -17,7 +18,7 @@ import sys
 import termios
 import time
 
-from backend import VoiceError, clean_text, runtime_dir
+from backend import MAX_TEXT, VoiceError, clean_text, runtime_dir
 
 
 class Agent:
@@ -117,7 +118,7 @@ class Dictation:
                     end = chunks.find(b'\n')
                     if end >= 0:
                         return self.parse(chunks[:end])
-                    if len(chunks) > 128 * 1024:
+                    if len(chunks) > MAX_REPLY:
                         raise VoiceError('Dictation too long.')
                     continue
                 # EOF without a line end: a window that writes its reply when it closes (no layer shell)
@@ -133,7 +134,7 @@ class Dictation:
         reply = json.loads(bytes(raw).decode('utf-8'))
         if not isinstance(reply, dict) or reply.get('version') != 1 or not isinstance(reply.get('text'), str):
             raise VoiceError('Invalid reply from the dictation window.')
-        return clean_text(reply['text'].encode('utf-8')).encode('utf-8')
+        return clean_text(reply['text'].encode('utf-8'), speech=False).encode('utf-8')
 
     def send(self, state, reason=None):
         """Tell the window a handover state; False if it cannot take it (closed, gone, not reading)."""
@@ -215,7 +216,8 @@ def open_in_private_folder(folder, name, private_file=True):
 def fill_draft(draft, produce):
     """Append produce(harness pidfd) to the harness' draft file; a blank line separates it from text that
     is already there. Nothing changes if the dictation is empty, the harness ended meanwhile or the draft
-    changed under us. Keys typed into the terminal meanwhile are discarded, so nothing gets sent."""
+    changed under us. Keys typed into the terminal meanwhile are discarded, so nothing gets sent.
+    True if the text was written."""
     initial = draft.read(LIMIT + 1)
     if len(initial) > LIMIT:
         raise VoiceError('Draft too large, left unchanged.')
@@ -223,7 +225,7 @@ def fill_draft(draft, produce):
     try:
         text = produce(parent)
         if not text or select.select([parent], [], [], 0)[0]:
-            return
+            return False
         draft.seek(0)
         if draft.read(LIMIT + 1) != initial:
             raise VoiceError('Draft changed meanwhile.')
@@ -234,17 +236,22 @@ def fill_draft(draft, produce):
         except OSError:
             draft.truncate(len(initial))
             raise
+        return True
     finally:
         os.close(parent)
         drop_typeahead()
 
 
+# A reply carries at most MAX_TEXT bytes of text. JSON (ensure_ascii=False) escapes " and \ to two bytes each; control
+# characters would take six, but clean_text never lets one through, so a valid reply is never longer than this. The text limit itself is checked after decoding (clean_text).
+MAX_REPLY = 2 * MAX_TEXT + 1024
 PENDING_DIR = 'whisptastic-pending'  # in $XDG_RUNTIME_DIR, not in the agent's TMPDIR where its tools write
 RELAY_ID = re.compile(r'relay-[0-9a-f]{16}')
 TAKE_SECONDS = 8  # the editor accepts a pending text only while the relay delivers it, this long after its Ctrl+G
+TAKING = '.taking'  # suffix of a text an editor took and is writing into the draft right now
 KEEP_SECONDS = 600  # an undelivered text is offered again on the next dictation key for this long
 # The dictation window reports a handover that takes this long, first neutrally, then as not taken (with its sound).
-# Measured 2026-11-23, 10 runs per agent: the editor took the text within 0.30 s (Claude Code, first run) and
+# Measured over 10 runs per agent: the editor took the text within 0.30 s (Claude Code, first run) and
 # 0.07 s otherwise (Codex, OpenCode, Aider). Both stay below TAKE_SECONDS: a late take still closes the window.
 LATE_SECONDS = 2
 FAIL_SECONDS = 6
@@ -272,7 +279,8 @@ def pending_dir(create=False):
 
 def write_pending(path, text):
     """Atomic: a half-written file is never visible (temporary name, then rename)."""
-    tmp = path.with_name(f'.{path.name}.{os.getpid()}')
+    # random part: a leftover of a crashed write under a reused PID must not block the next one
+    tmp = path.with_name(f'.{path.name}.{os.getpid()}.{secrets.token_hex(4)}')
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
         with os.fdopen(fd, 'wb') as f:
@@ -286,30 +294,80 @@ def write_pending(path, text):
         raise
 
 
+def taking_path(path):
+    return path.with_name(path.name + TAKING)
+
+
 def take_pending():
     """Text the relay of this agent finished, consumed exactly once and only right after the relay
-    pressed Ctrl+G. None if there is none, so the editor opens the user's normal editor instead."""
+    pressed Ctrl+G. None if there is none, so the editor opens the user's normal editor instead.
+    The text stays claimed (TAKING) until the editor calls taken() or give_back(): the relay reports the
+    hand-over done only then, never while the draft is still unwritten."""
     try:
         path = pending_path(os.environ.get('WHISPTASTIC_RELAY', ''))
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
     except (OSError, VoiceError):
         return None
+    claim = taking_path(path)
     try:
         info = os.fstat(fd)
         if not 0 <= time.time() - info.st_mtime <= TAKE_SECONDS:
+            os.close(fd)
             return None  # not requested just now: the user pressed Ctrl+G, leave it for the relay
-        os.unlink(path)  # consumed or rejected: it never stays behind
+        # held until this editor process ends: while it writes the draft, the relay never takes the text back
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        os.rename(path, claim)  # exactly once: a second editor finds nothing
+        now = os.stat(claim, follow_symlinks=False)
+    except OSError:
+        os.close(fd)
+        return None
+    if (now.st_dev, now.st_ino) != (info.st_dev, info.st_ino):  # replaced between open and rename: not ours
+        try:
+            os.rename(claim, path)
+        except OSError:
+            pass
+        os.close(fd)
+        return None
+    try:
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077
                 or info.st_nlink != 1):
-            return None
-        reply = json.loads(os.read(fd, 256 * 1024).decode('utf-8'))
+            raise ValueError
+        reply = json.loads(os.read(fd, MAX_REPLY + 1).decode('utf-8'))
         if reply.get('version') != 1 or not isinstance(reply.get('text'), str):
-            return None
-        return clean_text(reply['text'].encode('utf-8')).encode('utf-8') or None
+            raise ValueError
+        text = clean_text(reply['text'].encode('utf-8'), speech=False).encode('utf-8')
+        if not text:
+            raise ValueError
+        _claims.append(fd)  # closed (lock released) by taken(), give_back() or the end of this process
+        return text
     except (OSError, ValueError, AttributeError, VoiceError):
-        return None
-    finally:
+        _unlink(claim)  # rejected: it never stays behind
         os.close(fd)
+        return None
+
+
+_claims = []
+
+
+def _release():
+    while _claims:
+        os.close(_claims.pop())
+
+
+def taken():
+    """The editor wrote the taken text into the draft: the hand-over is done."""
+    try:
+        _unlink(taking_path(pending_path(os.environ.get('WHISPTASTIC_RELAY', ''))))
+    except VoiceError:
+        pass
+    _release()
+
+
+def _unlink(path):
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
 
 
 def give_back(text):
@@ -320,8 +378,10 @@ def give_back(text):
         write_pending(path, text)
         old = time.time() - TAKE_SECONDS - 1
         os.utime(path, (old, old), follow_symlinks=False)
+        _unlink(taking_path(path))
     except (OSError, VoiceError):
         pass
+    _release()  # a claim left behind (the write failed) goes back to the relay at its deadline
 
 
 def editor_lock(relay_id):

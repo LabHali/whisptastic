@@ -1,5 +1,6 @@
 """No microphone, terminal injection, clipboard, or model network calls in these tests."""
 import array
+import fcntl
 import io
 import math
 import json
@@ -265,9 +266,13 @@ class BackendTests(unittest.TestCase):
 
     def test_gpu_failure_is_retried_on_the_cpu(self):
         audio = backend.Audio(backend.runtime_dir())
-        commands = []
-        def fake_spawn(cmd, **_kw):
+        commands, stdins = [], []
+        def fake_spawn(cmd, **kw):
             commands.append(cmd)
+            # the engine reads the recording but can never change it for the CPU retry
+            stdin = kw['stdin'] if isinstance(kw['stdin'], int) else kw['stdin'].fileno()
+            # read like the engine does, from the current offset: each try must start at the header
+            stdins.append((fcntl.fcntl(stdin, fcntl.F_GETFL) & os.O_ACCMODE, os.read(stdin, 4)))
             proc = Mock()
             proc.poll.return_value = 1 if len(commands) == 1 else 0
             proc.stderr.fileno.return_value = os.open('/dev/null', os.O_RDONLY)
@@ -280,11 +285,13 @@ class BackendTests(unittest.TestCase):
             with patch('backend.spawn', side_effect=fake_spawn), patch('backend.gpu_device', return_value=gpu), \
                     patch('backend.kill'), patch('backend.model_ready', return_value=True):
                 audio.transcribe('de', options)
+                self.assertEqual(audio.wav.tell(), os.fstat(audio.wav.fileno()).st_size)  # a next take appends
                 self.assertIsNone(audio.transcript())  # GPU run failed -> CPU retry started
                 audio.out.write(b'Hallo Welt')
                 self.assertEqual(audio.transcript(), 'Hallo Welt')
             self.assertNotIn('-ng', commands[0])
             self.assertIn('-ng', commands[1])
+            self.assertEqual(stdins, [(os.O_RDONLY, b'RIFF')] * 2)
             for cmd in commands:
                 self.assertEqual(cmd[:2], ['/usr/bin/prlimit', f'--fsize={backend.ENGINE_FILE_LIMIT}'])
         finally:
@@ -329,6 +336,21 @@ class BackendTests(unittest.TestCase):
             self.assertNotIn('--share-net', args)
         self.assertIn('-ng', backend.parakeet_command(4, model, gpu=None))
         self.assertIn('--new-session', cmd)
+
+    def test_every_sandbox_seals_dev_and_caps_its_tmpfs(self):
+        """bwrap's --dev /dev is a writable tmpfs without a size limit and --remount-ro / does not reach it: a
+        hostile engine could fill the RAM with many files below the per-file limit."""
+        model = backend.MODELS / 'ggml-small.bin'
+        gpu = (Path('/dev/dri/renderD128'), Path('/sys/devices/x'))
+        commands = [backend.whisper_command('de', 4, model, gpu=g) for g in (None, gpu)]
+        commands += [backend.parakeet_command(4, model, gpu=g) for g in (None, gpu)]
+        commands.append(backend.recorder_command(Path('/tmp'), 'alsa_input.test'))
+        for args in commands:
+            box = args[:args.index('--')]
+            self.assertEqual(box[-4:], ['--remount-ro', '/dev', '--remount-ro', '/'])  # after every mount into /dev
+            for i, a in enumerate(box):
+                if a == '--tmpfs':
+                    self.assertEqual(box[i - 2], '--size', box[i + 1])
 
     def test_gpu_choice_prefers_amd_card_with_most_vram(self):
         root = Path(backend.runtime_dir()) / f'whisptastic-gputest-{os.getpid()}'
@@ -1940,6 +1962,7 @@ class PendingTests(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         self.relay_id = 'relay-0123456789abcdef'
+        self.addCleanup(bridge._release)  # claims this process took, as if the editor ended
         env = patch.dict(os.environ, {'WHISPTASTIC_RELAY': self.relay_id})
         env.start()
         self.addCleanup(env.stop)
@@ -1957,6 +1980,31 @@ class PendingTests(unittest.TestCase):
         self.assertEqual(self.bridge.take_pending(), b'Hallo Claude')
         self.assertFalse(path.exists())
         self.assertIsNone(self.bridge.take_pending())
+        claim = self.bridge.taking_path(path)
+        self.assertTrue(claim.exists())  # claimed until the draft is written: the relay does not report done yet
+        self.bridge.taken()
+        self.assertEqual(list(path.parent.iterdir()), [])
+
+    def test_file_replaced_between_open_and_claim_is_left_alone(self):
+        path = self.pending()
+        real_rename = os.rename
+
+        def swap_then_rename(src, dst):
+            if str(dst).endswith(self.bridge.TAKING):  # another writer replaces the file just before the claim
+                self.bridge.write_pending(path, b'Neu')
+                os.utime(path)
+            return real_rename(src, dst)
+        with patch.object(self.bridge.os, 'rename', side_effect=swap_then_rename):
+            self.assertIsNone(self.bridge.take_pending())
+        self.assertEqual(json.loads(path.read_bytes())['text'], 'Neu')  # not consumed, not deleted
+        self.assertFalse(self.bridge.taking_path(path).exists())
+
+    def test_text_that_could_not_be_written_is_given_back_unclaimed(self):
+        path = self.pending()
+        text = self.bridge.take_pending()
+        self.bridge.give_back(text)
+        self.assertFalse(self.bridge.taking_path(path).exists())
+        self.assertEqual(json.loads(path.read_bytes())['text'], 'Hallo Claude')
 
     def test_folder_and_file_are_private_and_written_atomically(self):
         path = self.pending()
@@ -1972,11 +2020,30 @@ class PendingTests(unittest.TestCase):
     def test_exposed_pending_text_is_dropped(self):
         path = self.pending(mode=0o644)
         self.assertIsNone(self.bridge.take_pending())
-        self.assertFalse(path.exists())
+        self.assertEqual(list(path.parent.iterdir()), [])  # neither the text nor a claim stays behind
 
     def test_pending_text_is_cleaned_like_a_dictation(self):
         self.pending('/clear alles')
         self.assertEqual(self.bridge.take_pending(), b'Diktat: /clear alles')
+
+    def test_dictation_of_symbols_only_reaches_the_draft(self):
+        # the window already replaced "percent" by "%" from the dictionary: the hand-over must not call it silence
+        self.pending('%')
+        self.assertEqual(self.bridge.take_pending(), b'%')
+        self.assertEqual(self.bridge.Dictation.parse(b'{"version": 1, "text": "%"}'), b'%')
+        with self.assertRaises(backend.VoiceError):
+            self.bridge.Dictation.parse(b'{"version": 1, "text": " "}')
+        with self.assertRaises(backend.VoiceError):
+            backend.clean_text(b'[Musik] ...')  # what the engine says without speech stays an error
+
+    def test_size_limit_counts_the_protecting_prefix(self):
+        prefix = i18n.t('prefix.dictation').encode()
+        fits = b'/' + b'a' * (backend.MAX_TEXT - len(prefix) - 1)
+        self.assertEqual(len(backend.clean_text(fits).encode()), backend.MAX_TEXT)
+        with self.assertRaises(backend.VoiceError):
+            backend.clean_text(fits + b'a')  # accepted here would be rejected by the hand-over
+        self.assertEqual(self.bridge.Dictation.parse(json.dumps({'version': 1, 'text': backend.clean_text(fits)})
+                                                     .encode()), backend.clean_text(fits).encode())
 
     def test_relay_ids_are_validated(self):
         for bad in ('', '../x', 'relay-0123', 'relay-0123456789abcdeg', 'relay-0123456789abcdef/../y'):
@@ -2103,6 +2170,14 @@ class ClaudeEditorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         give_back.assert_called_once_with(b'Hallo')
 
+    def test_agent_that_ended_meanwhile_gets_the_text_back_not_done(self):
+        with patch.object(self.editor, 'fill_draft', return_value=False), \
+                patch.object(self.editor, 'give_back') as give_back, patch.object(self.editor, 'taken') as taken:
+            code, _ = self.main([str(self.draft)], pending=b'Hallo')
+        self.assertEqual(code, 1)
+        give_back.assert_called_once_with(b'Hallo')
+        taken.assert_not_called()
+
     def test_other_documents_open_in_the_normal_editor(self):
         code, user = self.main(['/tmp/notes.md'], pending=b'Hallo')
         self.assertEqual(code, 'user editor')
@@ -2168,6 +2243,12 @@ class KeyFilterTests(unittest.TestCase):
         for key in (b'\x1b\x16', b'\x1b[118;7u', b'\x1b[118;7:1u', b'\x1b[118:86;7u', b'\x1b[27;7;118~',
                     b'\x1b[118;71u', b'\x1b[118;199u', b'\x1b[118;7;118u'):
             self.assertEqual(self.feed(b'ab' + key + b'cd'), (b'abcd', 1), key)
+
+    def test_absurdly_long_numbers_pass_instead_of_ending_the_session(self):
+        # Python refuses int() of more than 4300 digits: a pasted or garbled sequence must not stop the relay
+        for junk in (b'\x1b[' + b'9' * 5000 + b';7u', b'\x1b[' + b'9' * 5000 + b':1:118;7u',
+                     b'\x1b[118;' + b'7' * 5000 + b'u', b'\x1b[27;' + b'7' * 5000 + b';118~'):
+            self.assertEqual(self.feed(junk), (junk, 0), junk[:12])
 
     def test_repeat_and_release_are_swallowed_without_a_second_press(self):
         self.assertEqual(self.feed(b'\x1b[118;7u\x1b[118;7:2u\x1b[118;7:3u'), (b'', 1))
@@ -2265,6 +2346,47 @@ class KeyFilterTests(unittest.TestCase):
         self.assertEqual(self.feed(junk), (junk, 0))
 
 
+class SettingsFileTests(unittest.TestCase):
+    """settings.json is replaced atomically through a fresh private file, never through a planted one."""
+
+    def test_save_is_private_atomic_and_never_follows_a_planted_file(self):
+        base = Path(tempfile.mkdtemp(prefix='settings'))
+        self.addCleanup(shutil.rmtree, base)
+        path = base / 'whisptastic/settings.json'
+        victim = base / 'victim.txt'
+        victim.write_text('keep')
+        path.parent.mkdir(mode=0o700)
+        (path.parent / 'settings.tmp').symlink_to(victim)  # the fixed name before 1.12.0
+        with patch.object(voice, 'SETTINGS', path), patch.object(i18n, 'SETTINGS', path):
+            old = os.umask(0o022)
+            try:
+                voice.save_settings(view='mini')
+                voice.save_settings(sound='off')
+            finally:
+                os.umask(old)
+        self.assertEqual(victim.read_text(), 'keep')
+        self.assertEqual(json.loads(path.read_text()), {'view': 'mini', 'sound': 'off'})
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual(sorted(p.name for p in path.parent.iterdir()), ['settings.json', 'settings.tmp'])
+
+
+    def test_failed_write_keeps_the_previous_file_byte_for_byte(self):
+        base = Path(tempfile.mkdtemp(prefix='settings'))
+        self.addCleanup(shutil.rmtree, base)
+        path = base / 'whisptastic/settings.json'
+        with patch.object(voice, 'SETTINGS', path), patch.object(i18n, 'SETTINGS', path):
+            voice.save_settings(view='mini')
+            before = path.read_bytes()
+
+            def broken_dump(data, f, **kw):
+                f.write('{"view": ')  # half written, then the disk is full
+                raise OSError(28, 'No space left on device')
+            with patch.object(voice.json, 'dump', side_effect=broken_dump):
+                voice.save_settings(view='full')
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual([p.name for p in path.parent.iterdir()], ['settings.json'])  # no temporary file left
+
+
 class DictionaryTests(unittest.TestCase):
     """Personal dictionary: hints for Whisper, whole-word replacements, a file that is read and written safely."""
 
@@ -2278,9 +2400,10 @@ class DictionaryTests(unittest.TestCase):
     def test_lines(self):
         d = dictionary.Dictionary('# comment\n\nCodex\nCodecs -> Codex\n  open   ai  ->  OpenAI \n'
                                   'x -> \n-> y\nsame -> Same\n\u200bzero\n---\n')
-        self.assertEqual([(h, w) for _i, h, w in d.entries], [(None, 'Codex'), ('Codecs', 'Codex'), ('open ai', 'OpenAI')])
-        self.assertEqual(d.invalid, [6, 7, 8, 9, 10])
-        self.assertEqual(d.words(), ['Codex', 'OpenAI'])
+        self.assertEqual([(h, w) for _i, h, w in d.entries],
+                         [(None, 'Codex'), ('Codecs', 'Codex'), ('open ai', 'OpenAI'), ('same', 'Same')])
+        self.assertEqual(d.invalid, [6, 7, 9, 10])
+        self.assertEqual(d.words(), ['Codex', 'OpenAI', 'Same'])
 
     def test_replacements(self):
         d = dictionary.Dictionary('Codecs -> Codex\nopen ai -> OpenAI\nopen -> Offen\nC++ -> Cpp\n'
@@ -2291,6 +2414,98 @@ class DictionaryTests(unittest.TestCase):
         self.assertEqual(d.apply('viele grüße'), 'viele Gruesse')
         self.assertEqual(d.apply('a'), 'b')  # one pass: b is not replaced again by c
         self.assertEqual(d.apply('xgrüße'), 'xgrüße')  # umlauts are part of a word
+
+    def test_replacement_may_write_only_symbols(self):
+        d = dictionary.Dictionary('slash -> /\nSchrägstrich -> /\nPfeil -> =>\n/\n# -> x\nx -> #\n')
+        self.assertEqual([(h, w) for _i, h, w in d.entries],
+                         [('slash', '/'), ('Schrägstrich', '/'), ('Pfeil', '=>'), ('x', '#')])
+        self.assertEqual(d.invalid, [4])  # a hint alone needs letters or digits, it would only confuse Whisper
+        self.assertEqual(d.apply('src slash main, Schrägstrich'), 'src/main, /')
+        self.assertEqual(d.apply('a Pfeil b'), 'a => b')  # only a slash joins, other symbols keep their spaces
+        self.assertIsNone(d.prompt())  # symbols are no spelling hint
+        words = dictionary.add('slash', '/', self.path)
+        self.assertEqual([(h, w) for _i, h, w in words.entries], [('slash', '/')])
+        with self.assertRaises(dictionary.DictionaryError):
+            dictionary.add('', '/', self.path)
+        with self.assertRaises(dictionary.DictionaryError):
+            dictionary.add('/', 'slash', self.path)
+
+    def test_dictated_slash_joins_its_neighbours_like_a_path(self):
+        d = dictionary.Dictionary('slash -> /\nbackslash -> \\\nslash exit -> /exit\n')
+        self.assertEqual(d.apply('src slash main'), 'src/main')
+        self.assertEqual(d.apply('öffne docs SLASH setup.md bitte'), 'öffne docs/setup.md bitte')
+        self.assertEqual(d.apply('home slash user slash code'), 'home/user/code')
+        self.assertEqual(d.apply('a slash slash b'), 'a//b')
+        self.assertEqual(d.apply('Users backslash Max'), 'Users\\Max')
+        self.assertEqual(d.apply('Pfad: slash home, slash'), 'Pfad: /home, /')  # punctuation keeps its space
+        self.assertEqual(d.apply('~ slash .config'), '~/.config')
+        self.assertEqual(d.apply('slash'), '/')
+        self.assertEqual(d.apply('und slash, oder'), 'und/, oder')  # only spaces go, punctuation stays
+        self.assertEqual(d.apply('bitte slash exit tippen'), 'bitte /exit tippen')  # a word with letters keeps them
+        self.assertEqual(d.apply('src / main'), 'src / main')  # a slash Whisper wrote itself stays as it is
+        self.assertEqual(d.apply('Fertig. slash home'), 'Fertig. /home')  # a full stop ends the sentence
+        self.assertEqual(d.apply('.. slash src'), '../src')  # a dot of a path does not
+        self.assertEqual(d.apply('C: backslash Users'), 'C:\\Users')  # a drive letter glues
+        self.assertEqual(d.apply('src slash . Dann'), 'src/ . Dann')  # a lone full stop keeps its space
+        prefix = i18n.t('prefix.dictation')
+        self.assertEqual(backend.clean_text(b'slash help', d), prefix + '/help')  # never a command
+        self.assertEqual(backend.clean_text(b'  slash   help ', d), prefix + '/help')
+        self.assertEqual(backend.clean_text(b'src slash main', d), 'src/main')
+        self.assertEqual(backend.clean_text('src/main'.encode(), speech=False), 'src/main')
+
+    def test_spoken_symbols_work_without_an_entry(self):
+        d = dictionary.Dictionary('', symbols=True)
+        self.assertEqual(d.apply('src slash main'), 'src/main')
+        self.assertEqual(d.apply('öffne src Schrägstrich main'), 'öffne src/main')
+        self.assertEqual(d.apply('Fertig. Schrägstrich home'), 'Fertig. /home')
+        self.assertEqual(d.apply('src forward slash main'), 'src/main')
+        self.assertEqual(d.apply('Users backslash Max'), 'Users\\Max')
+        self.assertEqual(d.apply('Users umgekehrter Schrägstrich Max'), 'Users\\Max')
+        self.assertEqual(d.apply('zehn Prozentzeichen'), 'zehn %')
+        self.assertEqual(d.apply('setz den umgekehrten Schrägstrich'), 'setz den \\')
+        self.assertEqual(d.apply('Users Back-Slash Max, Users back slash Max'), 'Users\\Max, Users\\Max')
+        self.assertEqual(d.apply('das Schrägstrich-Zeichen und slash-Befehle'), 'das Schrägstrich-Zeichen und slash-Befehle')
+        self.assertEqual(d.apply('Ich drücke slash'), 'Ich drücke /')  # nothing on the right: no path
+        self.assertEqual(d.apply('ten percent sign'), 'ten %')
+        self.assertEqual(d.apply('zehn Prozent mehr, ten percent more'), 'zehn Prozent mehr, ten percent more')
+        self.assertEqual((d.entries, d.words(), d.prompt()), ([], [], None))  # no entry, no hint for Whisper
+        self.assertEqual(backend.clean_text(b'slash help', d), i18n.t('prefix.dictation') + '/help')
+        self.assertEqual(dictionary.Dictionary('').apply('src slash main'), 'src slash main')  # switched off
+
+    def test_own_entry_beats_a_spoken_symbol(self):
+        d = dictionary.Dictionary('slash -> Slash\nCodex\n', symbols=True)
+        self.assertEqual(d.apply('slash und a backslash b'), 'Slash und a\\b')
+        self.assertEqual([w for _i, _h, w in d.entries], ['Slash', 'Codex'])
+
+    def test_spoken_symbols_stay_when_the_file_is_missing_or_broken(self):
+        self.assertEqual(dictionary.load(self.path, symbols=True).apply('a slash b'), 'a/b')
+        self.path.write_bytes(b'\xff')
+        self.assertEqual(dictionary.load(self.path, symbols=True).apply('a slash b'), 'a/b')
+        self.assertEqual(dictionary.load(self.path).apply('a slash b'), 'a slash b')
+
+    def test_dictation_uses_the_spoken_symbols_setting(self):
+        with patch.object(dictionary, 'PATH', self.path):
+            for stored, expected in (({}, 'a/b'), ({'spoken_symbols': True}, 'a/b'), ({'spoken_symbols': False}, 'a slash b'),
+                                     ({'spoken_symbols': 'nein'}, 'a/b')):  # a hand-edited value keeps the default
+                with patch.object(voice, 'load_settings', return_value=stored):
+                    self.assertEqual(voice.dictation_words().apply('a slash b'), expected, stored)
+
+    def test_read_error_after_open_still_gives_an_empty_dictionary(self):
+        self.path.write_text('Codex\n')
+        with patch('dictionary.os.read', side_effect=OSError(5, 'I/O error')):
+            self.assertEqual(dictionary.load(self.path).entries, [])
+            with self.assertRaises(dictionary.DictionaryError) as caught:  # the settings show it, never crash
+                dictionary.read(self.path)
+        self.assertEqual(str(caught.exception), 'dict.unreadable')
+
+    def test_replacement_may_only_fix_capitals(self):
+        d = dictionary.Dictionary('opencode -> OpenCode\nSame -> Same\n')
+        self.assertEqual([(h, w) for _i, h, w in d.entries], [('opencode', 'OpenCode')])
+        self.assertEqual(d.invalid, [2])  # a rule that changes nothing at all
+        self.assertEqual(d.apply('opencode und OPENCODE'), 'OpenCode und OpenCode')
+        dictionary.add('codex', 'Codex', self.path)
+        with self.assertRaises(dictionary.DictionaryError):
+            dictionary.add('Codex', 'Codex', self.path)
 
     def test_prompt_is_capped_at_a_whole_word(self):
         d = dictionary.Dictionary('\n'.join(f'Wort{i:03}' for i in range(300)))
@@ -2331,7 +2546,7 @@ class DictionaryTests(unittest.TestCase):
         self.assertTrue(text.startswith('# Whisptastic dictionary'))
         self.assertTrue(text.endswith('Codex\nCodecs -> Codex\n'))
         self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
-        for heard, word in (('x', ''), ('', '#nope'), ('a -> b', 'c'), ('same', 'SAME'), ('\u202e', 'x'), (None, '!!')):
+        for heard, word in (('x', ''), ('', '#nope'), ('a -> b', 'c'), ('same', 'same'), ('\u202e', 'x'), (None, '!!')):
             with self.assertRaises(dictionary.DictionaryError, msg=(heard, word)):
                 dictionary.add(heard, word, self.path)
         index, heard, word = d.entries[0]
@@ -2786,6 +3001,16 @@ class RelayGuardTests(unittest.TestCase):
         self.assertEqual(bytes(self.r.to_agent), b'\x07')
         self.assertIsNone(self.r.waiting)
 
+    def test_leftover_temporary_file_of_a_crashed_write_does_not_block_the_next(self):
+        import bridge
+        path = bridge.pending_path(self.r.relay_id, create=True)
+        leftover = path.with_name(f'.{path.name}.{os.getpid()}')  # the name before 1.12.0, PIDs are reused
+        leftover.write_bytes(b'{')
+        self.addCleanup(leftover.unlink, True)
+        bridge.write_pending(path, b'Hallo')
+        self.assertEqual(json.loads(path.read_bytes())['text'], 'Hallo')
+        self.assertEqual(sorted(p.name for p in path.parent.iterdir()), sorted([path.name, leftover.name]))
+
     def test_editor_that_never_lets_go_gives_up_and_keeps_the_text(self):
         import bridge
         import fcntl
@@ -3132,6 +3357,14 @@ class DictationTests(unittest.TestCase):
         self.assertFalse(results[-1])  # the window does not read: treated as gone
         d.close()
 
+    def test_longest_text_reaches_the_agent_even_when_escaped(self):
+        # 80 000 backslashes are a valid text (below MAX_TEXT) but 160 000 bytes of JSON
+        self.fake('import json\nprint(json.dumps({"version": 1, "text": "\\\\" * 80000}), flush=True)\n'
+                  'time.sleep(30)\n')
+        d = self.start()
+        self.assertEqual(d.read_text(self.parent_r), b'\\' * 80000)
+        d.close()
+
     def test_window_without_relay_reply_and_cancel(self):
         self.fake('sys.stdout.write(\'{"version": 1, "text": "Alt"}\')\n')  # the reply at exit, no newline
         self.assertEqual(self.start().read_text(self.parent_r), b'Alt')
@@ -3151,6 +3384,7 @@ class DictationTests(unittest.TestCase):
             d.read_text(self.parent_r)
         d.close()
         self.fake('sys.stdout.write("x" * 200000)\nsys.stdout.flush()\ntime.sleep(30)\n')
+        self.assertGreater(200000, self.bridge.MAX_REPLY)
         d = self.start()
         with self.assertRaises(backend.VoiceError):
             d.read_text(self.parent_r)
@@ -3576,7 +3810,42 @@ class RelayHandoverTests(unittest.TestCase):
             self.r.check_delivery()  # straight past the deadline (the relay was stopped meanwhile)
         self.assertEqual(self.sent(), ['delivering', 'not_taken'])
         self.assertTrue(path.exists())  # offered again by the next key
-        self.assertIsNone(self.bridge.take_pending())  # but never to the user's own editor key
+        with patch.dict(os.environ, {'WHISPTASTIC_RELAY': self.r.relay_id}):
+            self.assertIsNone(self.bridge.take_pending())  # but never to the user's own editor key
+        self.assertTrue(path.exists())
+
+    def test_done_only_after_the_editor_wrote_the_draft(self):
+        env = patch.dict(os.environ, {'WHISPTASTIC_RELAY': self.r.relay_id})  # what the agent's editor sees
+        env.start()
+        self.addCleanup(env.stop)
+        path = self.pending()
+        self.r.deliver(path)
+        self.assertEqual(self.bridge.take_pending(), b'Hallo')
+        self.r.check_delivery()
+        self.assertEqual(self.sent(), ['delivering'])  # taken but not yet written: a failed write must not say done
+        self.bridge.taken()
+        self.r.check_delivery()
+        self.assertEqual(self.sent(), ['delivering', 'done'])
+
+    def test_editor_that_died_after_taking_gives_the_text_back(self):
+        env = patch.dict(os.environ, {'WHISPTASTIC_RELAY': self.r.relay_id})  # what the agent's editor sees
+        env.start()
+        self.addCleanup(env.stop)
+        path = self.pending()
+        self.r.deliver(path)
+        self.assertEqual(self.bridge.take_pending(), b'Hallo')
+        self.addCleanup(self.bridge._release)
+        late = self.r.delivery[2] + self.relay.TAKE_SECONDS + 1
+        with patch.object(self.relay.time, 'monotonic', return_value=late):
+            self.r.check_delivery()
+        self.assertFalse(path.exists())  # the editor still holds it (slow machine): never offered twice
+        self.assertIsNotNone(self.r.delivery)
+        self.bridge._release()  # the editor ended without confirming
+        with patch.object(self.relay.time, 'monotonic', return_value=late):
+            self.r.check_delivery()
+        self.assertEqual(self.sent(), ['delivering', 'not_taken'])
+        self.assertEqual(json.loads(path.read_bytes())['text'], 'Hallo')  # the next key offers it again
+        self.assertFalse(self.bridge.taking_path(path).exists())
 
     def not_taken(self):
         """A delivery the agent did not take (a dialog was open): its pending path."""
@@ -3827,6 +4096,38 @@ class AgentVoiceLauncherTests(unittest.TestCase):
 def time_now():
     import time
     return time.time()
+
+
+class ClaudeVoiceLauncherTests(unittest.TestCase):
+    """bin/claude-voice: its own folders stay private, Claude and its tools keep the user's umask."""
+
+    def test_claude_keeps_the_users_umask_and_gets_a_private_draft_folder(self):
+        base = Path(tempfile.mkdtemp(prefix='home'))
+        self.addCleanup(shutil.rmtree, base)
+        here = Path(__file__).resolve().parent
+        share = base / '.local/share/whisptastic'
+        (share / 'bin').mkdir(parents=True)
+        for f in ('relay.py', 'bridge.py', 'backend.py', 'hotkey.py', 'keytest.py', 'i18n.py', 'dictionary.py'):
+            (share / f).symlink_to(here / f)
+        (share / 'bin/claude-voice').symlink_to(here / 'bin/claude-voice')
+        fakes = base / 'bin'
+        fakes.mkdir()
+        out = base / 'seen.json'
+        claude = fakes / 'claude'
+        claude.write_text('#!/usr/bin/python3\nimport json, os\n'
+                          f'json.dump({{"umask": oct(os.umask(0)), "tmp": os.environ["TMPDIR"], '
+                          f'"tmp_mode": oct(os.stat(os.environ["TMPDIR"]).st_mode & 0o777)}}, open({str(out)!r}, "w"))\n')
+        claude.chmod(0o755)
+        env = private_env(self, base)
+        env['PATH'] = f'{fakes}:/usr/bin'
+        result = subprocess.run([str(share / 'bin/claude-voice')], env=env, stdin=subprocess.DEVNULL,
+                                capture_output=True, text=True, timeout=20, preexec_fn=lambda: os.umask(0o022))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        seen = json.loads(out.read_text())
+        self.assertEqual(seen['umask'], '0o22')
+        self.assertEqual(seen['tmp_mode'], '0o700')
+        self.assertRegex(Path(seen['tmp']).name, r'^whisptastic-claude\.[A-Za-z0-9]{8}$')
+        self.assertFalse(Path(seen['tmp']).exists())
 
 
 class RelayProtocolTests(unittest.TestCase):

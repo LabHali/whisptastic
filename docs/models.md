@@ -22,7 +22,7 @@ A model can be picked in the settings if it has a valid catalog entry and its fi
 ./install.sh --model whisper-turbo  # download one, used only if size and SHA256 match
 ```
 
-| ID | File | Size | WER (my measurement) | In the UI |
+| ID | File | Size | WER (own measurement) | In the UI |
 | --- | --- | --- | --- | --- |
 | `parakeet-compact` (default) | `ggml-parakeet-tdt-0.6b-v3-q4_k.bin` | 416 MB | 9.6 % | Compact (recommended) |
 | `parakeet-precise` | `ggml-parakeet-tdt-0.6b-v3-q8_0.bin` | 669 MB | 9.6 % | Precise |
@@ -91,16 +91,16 @@ Voxtral do not run on whisper.cpp and would need a new engine.
 7. Measure (below) and fill in `wer`.
 8. Bump `VERSION` and `CHANGELOG.md`, commit.
 
-## How I measure
+## How the catalog numbers are measured
 
 Public leaderboards use read-aloud, clean recordings and strip punctuation and case before counting. For dictation your
-own voice, mic and vocabulary matter more. So the numbers in the catalog are my own:
+own voice, mic and vocabulary matter more. So the numbers in the catalog come from an own recording:
 
-- Recording: one real speaker (me), 25 s of German with English tech terms, normal mic.
+- Recording: one speaker, 25 s of German with English tech terms, normal mic.
 - Reference: the correct text, typed by hand.
 - WER: wrong, missing and extra words divided by the words in the reference.
 - Time: once CPU only, once on the GPU.
-- Machine: my own laptop, AMD processor with integrated Radeon graphics. Date: 21 Nov 2026.
+- Machine: a laptop with an AMD APU (integrated Radeon graphics).
 
 | Model | WER | Time for the 25 s |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ reference.
 ## Other models
 
 Public rankings: [Open ASR Leaderboard](https://huggingface.co/spaces/hf-audio/open_asr_leaderboard) on Hugging Face
-(it has a multilingual tab with German). I did not measure the models there myself, and numbers for the same model
+(it has a multilingual tab with German). The models there were not measured for this catalog, and numbers for the same model
 differ by source (test set, quantisation, text normalisation).
 
 Worth a try if you want:

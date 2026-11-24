@@ -3,6 +3,7 @@
 ~/.config/whisptastic/dictionary.txt, one entry per line, UTF-8:
     Codex                 a word: Whisper gets it as a spelling hint
     Codecs -> Codex       a replacement: what was heard becomes the word on the right, also for Parakeet
+    slash -> /            the right side of a replacement may be symbols only; a slash joins: src/main
     # comment             blank lines and lines starting with # are ignored
 
 Replacements work on whole words, ignore upper and lower case and run in one pass, so a result is never
@@ -22,19 +23,29 @@ MAX_SIDE = 100  # characters per word or heard phrase
 # whisper.cpp keeps at most n_text_ctx/2 = 224 tokens of a prompt and silently drops the front of a longer one.
 # German technical words are often 3 to 4 characters per token, so 500 characters stay below that.
 MAX_PROMPT = 500
+JOINERS = frozenset('/\\')  # a replacement of only these glues to its neighbours (src/main)
+PATH_CHARS = frozenset('/\\._-~')
+# Spoken symbols built in, as in macOS and Dragon dictation, in English and German (technical German often uses the
+# English word). Only the names of the sign: a bare "percent"/"Prozent" stays a word, so "zehn Prozent" keeps reading.
+SPOKEN_SYMBOLS = (('slash', '/'), ('forward slash', '/'), ('Schrägstrich', '/'),
+                  ('backslash', '\\'), ('back slash', '\\'), ('back-slash', '\\'),
+                  ('umgekehrter Schrägstrich', '\\'), ('umgekehrten Schrägstrich', '\\'),
+                  ('umgekehrtem Schrägstrich', '\\'),
+                  ('percent sign', '%'), ('Prozentzeichen', '%'))
 HEADER = ('# Whisptastic dictionary. One entry per line:\n'
           '#   Word             spelling hint for Whisper\n'
           '#   heard -> Word    replacement after recognition (Whisper and Parakeet)\n')
 
 
-def clean_side(text):
-    """One side of an entry, normalised, or None if it is empty, too long or has invisible characters."""
+def clean_side(text, symbols=False):
+    """One side of an entry, normalised, or None if it is empty, too long or has invisible characters.
+    Without letters or digits only if symbols is set: the written side of a replacement (slash -> /)."""
     text = ' '.join(unicodedata.normalize('NFC', text).split())
     if not text or len(text) > MAX_SIDE or ARROW in text:
         return None
     if any(unicodedata.category(c) in ('Cc', 'Cf', 'Cs', 'Co', 'Cn', 'Zl', 'Zp') for c in text):
         return None
-    if not any(c.isalnum() for c in text):
+    if not symbols and not any(c.isalnum() for c in text):
         return None
     return text
 
@@ -48,14 +59,16 @@ def parse_line(line):
     if not arrow:
         word = clean_side(stripped)
         return (None, word) if word else None
-    heard, word = clean_side(heard), clean_side(word)
-    if not heard or not word or heard.casefold() == word.casefold():
+    heard, word = clean_side(heard), clean_side(word, symbols=True)
+    if not heard or not word or heard == word:  # capitals alone may change: opencode -> OpenCode
         return None
     return heard, word
 
 
 class Dictionary:
-    def __init__(self, text=''):
+    def __init__(self, text='', symbols=False):
+        """text: the dictionary file. symbols: also replace SPOKEN_SYMBOLS; an own entry for the same phrase wins.
+        They are rules only, never entries: not listed, not written to the file and no hint for Whisper."""
         self.lines = text.split('\n') if text else []
         self.entries = []  # (line index, heard or None, word)
         self.invalid = []  # 1-based line numbers
@@ -73,6 +86,12 @@ class Dictionary:
             if heard is not None and heard.casefold() not in self.rules:
                 self.rules[heard.casefold()] = word  # the first entry for a phrase wins
                 phrases.append(heard)
+        self.builtin = set()  # spoken symbols in use (no own entry): never part of a hyphenated word
+        for heard, word in SPOKEN_SYMBOLS if symbols else ():
+            if heard.casefold() not in self.rules:
+                self.rules[heard.casefold()] = word
+                self.builtin.add(heard.casefold())
+                phrases.append(heard)
         self.pattern = None
         if self.rules:
             # longest phrase first, so "Open AI" beats "Open"; spaces inside a phrase match any spacing
@@ -82,10 +101,11 @@ class Dictionary:
             self.pattern = re.compile(rf'(?<!\w)(?:{body})(?!\w)', re.IGNORECASE)
 
     def words(self):
-        """Unique words for the Whisper hint, in file order: plain words and the right side of replacements."""
+        """Unique words for the Whisper hint, in file order: plain words and the right side of replacements.
+        Pure symbols (slash -> /) are left out, they are no spelling."""
         seen, out = set(), []
         for _index, _heard, word in self.entries:
-            if word.casefold() not in seen:
+            if word.casefold() not in seen and any(c.isalnum() for c in word):
                 seen.add(word.casefold())
                 out.append(word)
         return out
@@ -101,10 +121,55 @@ class Dictionary:
         return text + '.' if text else None
 
     def apply(self, text):
+        """Replacements in one pass. A replacement that is only slashes (slash -> /) joins its neighbours, as in
+        dictation apps: "src slash main" becomes src/main. A side next to punctuation (a comma) keeps its space."""
         if self.pattern is None:
             return text
         text = unicodedata.normalize('NFC', text)
-        return self.pattern.sub(lambda m: self.rules.get(' '.join(m.group().split()).casefold(), m.group()), text)
+        plain, words, end = [], [], 0
+        for match in self.pattern.finditer(text):
+            key = ' '.join(match.group().split()).casefold()
+            if key in self.builtin and '-' in (text[match.start() - 1:match.start()], text[match.end():match.end() + 1]):
+                continue  # "Schrägstrich-Zeichen" talks about the sign, it is no sign
+            plain.append(text[end:match.start()])
+            words.append(self.rules.get(key, match.group()))
+            end = match.end()
+        plain.append(text[end:])
+        for i, word in enumerate(words):
+            if not all(c in JOINERS for c in word):
+                continue
+            before = plain[i].rstrip() or (words[i - 1] if i else '')
+            after = plain[i + 1].lstrip() or (words[i + 1] if i + 1 < len(words) else '')
+            if before and after and _joins_left(before):  # at the very end it stays apart: "Ich drücke /"
+                plain[i] = plain[i].rstrip()
+            if after and _joins_right(after):
+                plain[i + 1] = plain[i + 1].lstrip()
+        return ''.join(part for pair in zip(plain, words + ['']) for part in pair)
+
+
+def _joins(char):
+    """True if a joining slash may glue to this neighbour: a letter, digit or a character of a path."""
+    return char.isalnum() or char in PATH_CHARS
+
+
+def _joins_left(text):
+    """The text before a joining slash ends in something it glues to. A dot after a word ends the sentence
+    ("Fertig. slash home" keeps its space), a dot of a path does not (".. slash src" is ../src). A drive letter
+    glues too ("C: backslash Users" is C:\\Users), a colon after a word does not ("Pfad: slash home")."""
+    token = text.split()[-1]
+    if token.endswith('.'):
+        return not token.rstrip('.')[-1:].isalnum()
+    if token.endswith(':'):
+        return len(token) == 2 and token[0].isascii() and token[0].isalpha()
+    return _joins(token[-1])
+
+
+def _joins_right(text):
+    """The text after a joining slash starts with something it glues to; a dot only as the start of a name
+    (".config"), not a lone full stop."""
+    if text[0] == '.':
+        return len(text) > 1 and not text[1].isspace()
+    return _joins(text[0])
 
 
 def read(path=None):
@@ -121,6 +186,8 @@ def read(path=None):
         if not stat.S_ISREG(info.st_mode):
             raise DictionaryError('dict.unreadable')
         data = os.read(fd, MAX_BYTES + 1)
+    except OSError as exc:  # a disk or network error after opening: the same message as before opening
+        raise DictionaryError('dict.unreadable') from exc
     finally:
         os.close(fd)
     if len(data) > MAX_BYTES:
@@ -131,13 +198,14 @@ def read(path=None):
         raise DictionaryError('dict.not_utf8') from None
 
 
-def load(path=None):
-    """The dictionary, or an empty one if the file is missing or cannot be used (dictation must still work)."""
+def load(path=None, symbols=False):
+    """The dictionary, or an empty one if the file is missing or cannot be used (dictation must still work).
+    symbols: with the built-in SPOKEN_SYMBOLS, also when the file cannot be used."""
     path = PATH if path is None else path
     try:
-        return Dictionary(read(path))
-    except DictionaryError:
-        return Dictionary()
+        return Dictionary(read(path), symbols)
+    except (DictionaryError, OSError):
+        return Dictionary(symbols=symbols)
 
 
 def write(text, path=None):
@@ -167,7 +235,7 @@ def add(heard, word, path=None):
     path = PATH if path is None else path
     raw_heard = heard.strip() if heard else ''
     heard = clean_side(raw_heard) if raw_heard else None
-    word = clean_side(word or '')
+    word = clean_side(word or '', symbols=bool(heard))
     line = f'{heard} {ARROW} {word}' if heard else word
     if not word or (raw_heard and not heard) or line.startswith('#') or parse_line(line) in (None, 'skip'):
         raise DictionaryError('dict.invalid_entry')

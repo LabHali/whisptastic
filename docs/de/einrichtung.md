@@ -106,7 +106,7 @@ eine Meldung, der Text wartet, und die nächste Diktiertaste bietet ihn erneut a
 
 ### Aider
 
-Aider mit `aider-voice` statt `aider` starten. Alle Argumente gehen durch (`aider-voice --model ollama_chat/qwen3:8b`).
+Aider mit `aider-voice` statt `aider` starten. Alle Argumente gehen durch (`aider-voice --model <modell>`).
 Im Eingabefeld **Strg+Alt+V** drücken. Getestet mit aider 0.86.2.
 
 Das Relay drückt **Strg+X Strg+E**, Aiders eigene Taste für den externen Editor. Dieselbe Taste öffnet, von dir gedrückt,
@@ -120,6 +120,16 @@ das Protokoll melden (Konsole). `whisptastic --key-test` zeigt es, Strg+Alt+V ge
 OpenCode und Aider schreiben ihren Entwurf nach `$TMPDIR`. `opencode-voice` und `aider-voice` setzen das auf einen
 privaten Ordner im Arbeitsspeicher (`$XDG_RUNTIME_DIR`, 0700), der am Ende der Sitzung gelöscht wird. Programme, die der
 Agent startet, nutzen ihn ebenfalls.
+
+### Lokale Modelle
+
+Whisptastic schreibt nur den Entwurf. Welches Modell antwortet, stellst du im Agenten ein. OpenCode und Aider können
+auch mit einem Modell auf deinem eigenen Rechner arbeiten, zum Beispiel über [Ollama](https://ollama.com), dann bleibt
+auch der Text lokal. Wie das geht, steht in der Doku des Agenten ([OpenCode](https://opencode.ai/docs/models/),
+[Aider](https://aider.chat/docs/llms/ollama.html)). Whisptastic testet lokale Modelle nicht regelmäßig: Sie brauchen
+starke Hardware, und Tempo und Qualität hängen davon ab. Prüf im Agenten vor dem Abschicken, welches Modell aktiv ist,
+ein Cloud-Modell schickt deinen Text nach draußen. Die Agenten selbst gehen unter Umständen trotzdem ins Netz, zum
+Beispiel für Update-Prüfungen.
 
 ### Pi und OMP
 
@@ -165,7 +175,7 @@ mit im Profil abgeschaltetem Protokoll sieht diese Meldung das Terminal darum he
 
 | Meta+Leertaste | Terminals und Multiplexer |
 | --- | --- |
-| getestet | Konsole 26.08, WezTerm 20261114 mit `config.enable_kitty_keyboard = true`, Herdr 0.9.5 in beiden |
+| getestet | Konsole 26.08, WezTerm mit `config.enable_kitty_keyboard = true`, Herdr 0.9.5 in beiden |
 | geht laut Hersteller (ungeprüft) | kitty ab 0.20, foot ab 1.10.3, Ghostty, Alacritty ab 0.13, Rio, Contour, VS Code ab 1.109 mit `terminal.integrated.enableKittyKeyboardProtocol`, zellij ab 0.41, wenn das Terminal darum herum die Taste meldet |
 | geht nicht | VTE-Terminals (GNOME Terminal, Ptyxis, GNOME Console, Tilix, Terminator, Xfce-Terminal, MATE Terminal, LXTerminal), xterm, urxvt, st, Tabby, Konsole vor 26.08, tmux (aus Meta wird Alt), GNU screen |
 
@@ -188,11 +198,21 @@ Editor. Ein Eintrag pro Zeile:
 Codex
 Codecs -> Codex
 open ai -> OpenAI
+Klammeraffe -> @
 ```
 
 - Ein Wort allein ist ein Schreibhinweis für Whisper-Modelle. Parakeet kennt keine Hinweise, es nutzt nur Ersetzungen.
 - `Gehört -> Wort` ersetzt nach der Erkennung, was gehört wurde, bei jedem Modell. Nur ganze Wörter, Groß- und
   Kleinschreibung egal, längere Wendungen zuerst, und ein Ergebnis wird nie noch einmal ersetzt.
+- Gesprochene Zeichen sind eingebaut, wie beim Diktat in macOS und Dragon: „Schrägstrich“, „slash“ oder „forward
+  slash“ schreiben `/`, „umgekehrter Schrägstrich“ oder „backslash“ schreiben `\`, „Prozentzeichen“ oder „percent
+  sign“ schreiben `%`. „Prozent“ allein bleibt ein Wort. Einstellungen › Gesprochene Zeichen schaltet sie ab; ein
+  eigener Eintrag für dieselben Wörter geht vor.
+- Die geschriebene Seite darf sich nur in der Groß- und Kleinschreibung unterscheiden (`opencode -> OpenCode`) oder
+  nur aus Zeichen bestehen (`Klammeraffe -> @`). Ein Schrägstrich verbindet die Wörter daneben wie in einem Pfad:
+  „src Schrägstrich main“ wird `src/main`. Andere Zeichen behalten ihre Leerzeichen, ebenso ein Schrägstrich neben
+  einem Komma oder anderem Satzzeichen. Text, der mit `/`, `!` oder `#` anfängt, bekommt weiter `Diktat: ` davor,
+  siehe [Bedienung](bedienung.md). Ein Wort allein braucht einen Buchstaben oder eine Ziffer.
 - Höchstens 500 Einträge, 100 Zeichen je Seite, 64 KiB. Zeilen, die nicht passen, werden ignoriert und in den
   Einstellungen angezeigt.
 - Der Hinweis wird auf 500 Zeichen gekürzt, mehr beachtet Whisper nicht. Eine fast stille Aufnahme bekommt keinen

@@ -19,7 +19,7 @@ import i18n
 import keytest
 import sound
 from backend import (Audio, HOLD_SECONDS, RATE, VoiceError, audio_inventory, engine_options, harden_process,
-                     hardware, lock_runtime, microphone_choices, resolve_microphone, runtime_dir)
+                     lock_runtime, microphone_choices, resolve_microphone, runtime_dir)
 
 os.environ['GDK_BACKEND'] = 'wayland'
 os.environ['GTK_IM_MODULE'] = 'simple'
@@ -125,15 +125,29 @@ def load_settings():
     return {key: value for key, value in data.items() if key not in TEXT_SETTINGS or isinstance(value, str)}
 
 
+def dictation_words():
+    """The dictionary for a take: the user's file plus the built-in spoken symbols unless switched off."""
+    return dictionary.load(symbols=load_settings().get('spoken_symbols', True) is not False)
+
+
 def save_settings(**changes):
     data = load_settings()
     data.update(changes)
     try:
         SETTINGS.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        tmp = SETTINGS.with_suffix('.tmp')
-        with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=2)
-        os.replace(tmp, SETTINGS)
+        # a fresh private file under an unused name: never through a planted file or link, never readable by others
+        tmp = SETTINGS.with_name(f'.{SETTINGS.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp')
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp, SETTINGS)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
     except OSError:
         pass  # a preference must never break dictation
 
@@ -1335,7 +1349,7 @@ class VoiceWindow:
             self.warn(t('warn.short'), 'short')
 
     def transcribe(self):
-        self.audio.transcribe(self.args.language, engine_options(load_settings()), dictionary.load())
+        self.audio.transcribe(self.args.language, engine_options(load_settings()), dictation_words())
         self.state = 'transcribe'
         self.present_state(t('state.processing'), t('status.transcribing'), t('detail.local'), 'processing',
                            seconds=self.total_seconds())

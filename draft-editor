@@ -13,7 +13,8 @@ from pathlib import Path
 import sys
 
 from backend import VoiceError, runtime_dir
-from bridge import AGENTS, FOLDER_PREFIX, fill_draft, give_back, open_in_private_folder, take_pending, user_editor
+from bridge import (AGENTS, FOLDER_PREFIX, fill_draft, give_back, open_in_private_folder, take_pending, taken,
+                    user_editor)
 from i18n import t
 
 FOLDER_TAIL = 8  # mktemp XXXXXXXX in agent-voice
@@ -72,11 +73,15 @@ def main():
     path = Path(args[0])
     try:
         with open_in_private_folder(own_folder(name), path.name, private_file=False) as draft:
-            fill_draft(draft, lambda _parent: text)
+            written = fill_draft(draft, lambda _parent: text)
     except (OSError, KeyError, ValueError, TypeError, AttributeError, VoiceError):
         give_back(text)
         print(t('editor.failed'), file=sys.stderr)
         return 1
+    if not written:  # the agent ended meanwhile: the text stays for the next dictation key
+        give_back(text)
+        return 1
+    taken()
     return 0
 
 

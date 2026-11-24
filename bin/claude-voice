@@ -3,7 +3,8 @@
 # conversation stays visible, in any terminal. The text reaches the draft through Claude's own external editor
 # (the relay presses Ctrl+G, never text or Enter). Ctrl+G by the user keeps opening the normal editor.
 set -eu
-umask 077
+user_umask=$(umask)
+umask 077  # only for the launcher's own folders, Claude gets the user's umask back below
 runtime=${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is not set}
 if [[ ! -d "$runtime" || -L "$runtime" || ! -O "$runtime" || $(stat -c %a -- "$runtime") != 700 || $(findmnt -n -o FSTYPE --target "$runtime") != tmpfs ]]; then
   printf 'No private tmpfs runtime directory (XDG_RUNTIME_DIR) available.\n' >&2
@@ -41,4 +42,5 @@ export TMPDIR="$work" WHISPTASTIC_CLAUDE_TMP="$work"
 # The editor the user had: claude-editor opens it for the user's own Ctrl+G.
 export WHISPTASTIC_USER_EDITOR="${VISUAL:-${EDITOR:-}}"
 export VISUAL="$HOME/.local/share/whisptastic/claude-editor" EDITOR="$HOME/.local/share/whisptastic/claude-editor"
+umask "$user_umask"  # files Claude writes into a project keep their usual modes
 /usr/bin/python3 -EsB "$HOME/.local/share/whisptastic/relay.py" --agent claude -- "$claude" "$@"

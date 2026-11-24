@@ -60,6 +60,6 @@ Großteil. Schreibt er den Entwurf unter festem Namensmuster in `$TMPDIR`, reich
 
 ## Getestete Versionen
 
-Claude Code 2.1.328, codex-cli 0.165.0, OpenCode 2.4.0, aider 0.86.2, Pi 1.6.0, OMP 19.0.1, Herdr 0.9.5, Fedora 44, KDE Plasma 6.8.3, PipeWire 1.6.11,
-WirePlumber 0.5.19, whisper.cpp v1.9.5. Im Container: Debian 13, Ubuntu 24.04, Arch Linux (Installer, Unit- und
+Agenten: Claude Code 2.1.328, codex-cli 0.165.0, OpenCode 2.4.0, aider 0.86.2, Pi 1.6.0, OMP 19.0.1,
+Herdr 0.9.5, whisper.cpp v1.9.5. Desktop: Fedora 44, KDE Plasma 6, PipeWire 1.6. Im Container: Debian 13, Ubuntu 24.04, Arch Linux (Installer, Unit- und
 Integrationstests auf dem Prozessor).

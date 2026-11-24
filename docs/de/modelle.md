@@ -23,7 +23,7 @@ Katalog-Größe in `~/.local/src/whisper.cpp/models/` liegt.
 ./install.sh --model whisper-turbo  # eins laden, benutzt nur bei passender Größe und SHA256
 ```
 
-| ID | Datei | Größe | WER (meine Messung) | In der Oberfläche |
+| ID | Datei | Größe | WER (eigene Messung) | In der Oberfläche |
 | --- | --- | --- | --- | --- |
 | `parakeet-compact` (Standard) | `ggml-parakeet-tdt-0.6b-v3-q4_k.bin` | 416 MB | 9,6 % | Kompakt (empfohlen) |
 | `parakeet-precise` | `ggml-parakeet-tdt-0.6b-v3-q8_0.bin` | 669 MB | 9,6 % | Präzise |
@@ -93,17 +93,17 @@ oder Voxtral laufen nicht mit whisper.cpp und bräuchten eine neue Engine.
 7. Messen (unten) und `wer` eintragen.
 8. `VERSION` und `CHANGELOG.md` hochzählen, committen.
 
-## Wie ich messe
+## Wie die Katalog-Zahlen gemessen werden
 
 Öffentliche Ranglisten nutzen vorgelesene, saubere Aufnahmen und entfernen vor dem Zählen Satzzeichen und
 Groß-/Kleinschreibung. Fürs Diktieren zählen die eigene Stimme, das Mikro und die Fachwörter mehr. Die Zahlen im Katalog
-sind deshalb meine eigenen:
+stammen deshalb aus einer eigenen Aufnahme:
 
-- Aufnahme: ein echter Sprecher (ich), 25 s Deutsch mit englischen Fachbegriffen, normales Mikro.
+- Aufnahme: ein Sprecher, 25 s Deutsch mit englischen Fachbegriffen, normales Mikro.
 - Referenz: der richtige Text, von Hand getippt.
 - WER: falsche, fehlende und zusätzliche Wörter geteilt durch die Wörter der Referenz.
 - Zeit: einmal nur Prozessor, einmal auf der Grafikkarte.
-- Rechner: mein eigener Laptop, AMD-Prozessor mit integrierter Radeon-Grafik. Datum: 21.11.2026.
+- Rechner: ein Laptop mit AMD-APU (integrierte Radeon-Grafik).
 
 | Modell | WER | Zeit für die 25 s |
 | --- | --- | --- |
@@ -121,7 +121,7 @@ derselben Referenz nehmen.
 ## Andere Modelle
 
 Öffentliche Rangliste: [Open ASR Leaderboard](https://huggingface.co/spaces/hf-audio/open_asr_leaderboard) auf Hugging
-Face (mit einem mehrsprachigen Reiter inklusive Deutsch). Die Modelle dort habe ich nicht selbst gemessen, und Werte für
+Face (mit einem mehrsprachigen Reiter inklusive Deutsch). Die Modelle dort wurden für diesen Katalog nicht gemessen, und Werte für
 dasselbe Modell weichen je nach Quelle ab (Testsätze, Quantisierung, Textnormalisierung).
 
 Einen Versuch wert, wenn du magst:

@@ -46,8 +46,8 @@ Kopieren-Knopf. Weitere Agenten sind geplant, siehe [Roadmap](#roadmap).
 
 ## Wie gut es erkennt
 
-Von mir gemessen auf meinem eigenen Laptop (AMD-Prozessor mit integrierter Radeon-Grafik), ein Sprecher, 25 s Deutsch mit englischen
-Fachbegriffen, am 21.11.2026:
+Gemessen auf einem Laptop mit AMD-APU (integrierte Radeon-Grafik), ein Sprecher, 25 s Deutsch mit englischen
+Fachbegriffen:
 
 | Modell | Wortfehlerrate | Zeit für die 25 s |
 | --- | --- | --- |
@@ -152,7 +152,7 @@ Ideen und Wünsche gern als Issue.
 
 - [docs/de/einrichtung.md](docs/de/einrichtung.md): Installation, Einrichtung je Agent, Tasten, Update, Deinstallation
 - [docs/de/bedienung.md](docs/de/bedienung.md): Ansichten, Tasten, Space-Modi, Einstellungen, Mikrofone und Bluetooth
-- [docs/de/modelle.md](docs/de/modelle.md): Modellkatalog, Modell ergänzen, wie ich messe
+- [docs/de/modelle.md](docs/de/modelle.md): Modellkatalog, Modell ergänzen, wie die Zahlen gemessen werden
 - [docs/de/sicherheit.md](docs/de/sicherheit.md): Sandboxen, was wo bleibt, akzeptierte Restrisiken
 - [docs/de/fehlerhilfe.md](docs/de/fehlerhilfe.md): häufige Probleme und Lösungen
 - [docs/de/entwicklung.md](docs/de/entwicklung.md): Tests, Aufbau, weiteren Agenten anbinden

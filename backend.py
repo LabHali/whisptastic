@@ -206,6 +206,11 @@ def box():
             '--new-session', '--clearenv', '--dev', '/dev', '--chdir', '/', '--setenv', 'LC_ALL', 'C']
 
 
+# Last mounts of every sandbox. bwrap's --remount-ro / does not reach the --dev /dev tmpfs, which has no size limit:
+# without its own remount a hostile engine could fill the RAM with many files below the per-file limit.
+SEAL = ['--remount-ro', '/dev', '--remount-ro', '/']
+
+
 def readonly(src, dest):
     return ['--ro-bind', str(src), str(dest)]
 
@@ -520,10 +525,6 @@ def hardware(refresh=False):
     return _HARDWARE[0]
 
 
-def gpu_available():
-    return gpu_device() is not None
-
-
 def system_libs():
     """Read-only system library folder at its real path plus the loader at the path every program asks for."""
     return readonly(LIB_DIR, LIB_DIR) + readonly(os.path.realpath(LOADER), LOADER)
@@ -551,7 +552,7 @@ def engine_base(libs, gpu=None):
         args += readonly(Path('/sys/dev/char'), '/sys/dev/char') + readonly(sysfs, sysfs)
         # No shader cache: it would be thrown away after every run anyway and only count against
         # the file size limit.
-        args += ['--tmpfs', '/cache', '--setenv', 'VK_DRIVER_FILES', '/vulkan/radeon_icd.json',
+        args += ['--size', str(ENGINE_FILE_LIMIT), '--tmpfs', '/cache', '--setenv', 'VK_DRIVER_FILES', '/vulkan/radeon_icd.json',
                  '--setenv', 'MESA_SHADER_CACHE_DISABLE', 'true', '--setenv', 'HOME', '/cache']
     else:
         for lib in SYSTEM_LIBS:
@@ -577,7 +578,7 @@ def parakeet_command(threads=4, model=None, gpu=None):
     args, build = engine_base(WHISPER_LIBS + ('libparakeet.so.1',), gpu)
     args += readonly(build / 'parakeet-cli', '/whisper/parakeet-cli')
     args += readonly(model, '/whisper/model.bin')
-    args += ['--remount-ro', '/', '--', LOADER, '--library-path', library_path(),
+    args += [*SEAL, '--', LOADER, '--library-path', library_path(),
              '/whisper/parakeet-cli', '-m', '/whisper/model.bin', '-f', '-', *device_flags(gpu),
              '-t', threads_for(threads)]
     return args
@@ -600,7 +601,7 @@ def whisper_command(language, threads=4, model=None, gpu=None, prompt=None):
     args += readonly(tool('bash'), '/bin/bash') + readonly(tool('cat'), '/bin/cat')
     # whisper-cli 1.9.5 disables -pp for -of -. Keep the result in sandbox tmpfs,
     # discard its realtime stdout and copy out only the validated process result.
-    args += ['--size', str(256 * 1024), '--tmpfs', '/result', '--remount-ro', '/', '--',
+    args += ['--size', str(256 * 1024), '--tmpfs', '/result', *SEAL, '--',
              '/bin/bash', '-c', '"$@" >/dev/null && exec /bin/cat /result/text.txt', 'voice-whisper',
              LOADER, '--library-path', library_path(), '/whisper/whisper-cli',
              '-m', '/whisper/model.bin', '-f', '-', '-l', language, *device_flags(gpu),
@@ -651,7 +652,7 @@ def recorder_command(path, target):
                     *readonly(path / 'pipewire-0', '/run/voice/pipewire-0'),
                     '--setenv', 'XDG_RUNTIME_DIR', '/run/voice',
                     '--setenv', 'PIPEWIRE_RUNTIME_DIR', '/run/voice',
-                    '--remount-ro', '/', '--', '/usr/bin/bash', '-c', RECORD_CONTROL,
+                    *SEAL, '--', '/usr/bin/bash', '-c', RECORD_CONTROL,
                     'voice-capture', str(HOLD_SECONDS + 2), str(STDBUF_LIB) if STDBUF_LIB.is_file() else '',
                     '--remote=pipewire-0',
                     '--media-category=Capture', '--rate=16000', '--channels=1', '--format=s16',
@@ -704,9 +705,10 @@ def window_rms(block):
     return math.sqrt(math.sumprod(samples, samples) / len(samples)) if samples else 0.0
 
 
-def clean_text(raw, words=None):
+def clean_text(raw, words=None, speech=True):
     """Validated transcript. words (dictionary.Dictionary) replaces heard phrases before the command check, so a
-    replacement can never turn the text into a /command for the agent."""
+    replacement can never turn the text into a /command for the agent. speech=False for a text that was already
+    cleaned once (hand-over to an agent): only symbols are fine there, a dictionary may have written them (% or /)."""
     if len(raw) > MAX_TEXT:
         raise VoiceError(t('error.too_big'))
     try:
@@ -718,13 +720,15 @@ def clean_text(raw, words=None):
         raise VoiceError(t('error.control'))
     text = ' '.join(text.split())
     # Whisper may produce just textual non-speech annotations even without spoken words.
-    if not any(c.isalnum() for c in re.sub(r'\[[^\]]*\]|\([^)]*\)|<[^>]*>', '', text)):
+    if not text or (speech and not any(c.isalnum() for c in re.sub(r'\[[^\]]*\]|\([^)]*\)|<[^>]*>', '', text))):
         raise VoiceError(t('error.no_speech'))
     if words is not None:
         text = ' '.join(words.apply(text).split())
-        if len(text.encode('utf-8')) > MAX_TEXT:
-            raise VoiceError(t('error.too_big'))
-    return t('prefix.dictation') + text if text.startswith(('/', '!', '#')) else text
+    if text.startswith(('/', '!', '#')):
+        text = t('prefix.dictation') + text
+    if len(text.encode('utf-8')) > MAX_TEXT:  # the finished text, prefix included: the hand-over checks it again
+        raise VoiceError(t('error.too_big'))
+    return text
 
 
 PROGRESS = re.compile(rb'whisper_print_progress_callback: progress = {1,3}([0-9]{1,3})%')
@@ -918,11 +922,17 @@ class Audio:
 
     def run_engine(self):
         language, options = self.attempt
-        self.wav.seek(0)
         self.out = anonymous_file(self.path)
         self.progress_reader = ProgressReader()
-        self.proc = spawn(limited(transcriber_command(language, options), ENGINE_FILE_LIMIT), stdin=self.wav,
-                          stdout=self.out, stderr=subprocess.PIPE)
+        # A read-only view of the recording with its own offset: the engine can never change the audio a CPU retry
+        # transcribes again.
+        recording = os.open(f'/proc/self/fd/{self.wav.fileno()}', os.O_RDONLY | os.O_CLOEXEC)
+        self.wav.seek(0, os.SEEK_END)  # a later take is appended at the end, never over the recording
+        try:
+            self.proc = spawn(limited(transcriber_command(language, options), ENGINE_FILE_LIMIT), stdin=recording,
+                              stdout=self.out, stderr=subprocess.PIPE)
+        finally:
+            os.close(recording)
         os.set_blocking(self.proc.stderr.fileno(), False)
         self.started = time.monotonic()
         # The recording stays open until a validated transcript exists, so a failed GPU run can be

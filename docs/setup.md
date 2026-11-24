@@ -104,7 +104,7 @@ message, the text waits, and the next dictation key offers it again instead of s
 
 ### Aider
 
-Start Aider with `aider-voice` instead of `aider`. All arguments pass through (`aider-voice --model ollama_chat/qwen3:8b`).
+Start Aider with `aider-voice` instead of `aider`. All arguments pass through (`aider-voice --model <model>`).
 Press **Ctrl+Alt+V** in the input field. Tested with aider 0.86.2.
 
 The relay presses **Ctrl+X Ctrl+E**, Aider's own key for its external editor. The same key, pressed by you, opens the
@@ -117,6 +117,15 @@ it (Konsole). `whisptastic --key-test` tells you, Ctrl+Alt+V always works.
 
 OpenCode and Aider write their draft into `$TMPDIR`. `opencode-voice` and `aider-voice` point it at a private folder in
 memory (`$XDG_RUNTIME_DIR`, 0700) that is removed when the session ends. Programs the agent runs use it as well.
+
+### Local models
+
+Whisptastic writes only the draft. Which model answers is set in the agent. OpenCode and Aider can also work with a
+model on your own machine, for example through [Ollama](https://ollama.com), so the text stays local too. How to set
+that up is in the agent's own docs ([OpenCode](https://opencode.ai/docs/models/),
+[Aider](https://aider.chat/docs/llms/ollama.html)). Whisptastic does not test local models regularly: they need strong
+hardware, and their speed and quality depend on it. Check in the agent which model is active before you send, a cloud
+model sends your text out. The agents themselves may still go online, for example to check for updates.
 
 ### Pi and OMP
 
@@ -162,7 +171,7 @@ that notice cannot see the terminal around them, the key test can.
 
 | Meta+Space | Terminals and multiplexers |
 | --- | --- |
-| tested | Konsole 26.08, WezTerm 20261114 with `config.enable_kitty_keyboard = true`, Herdr 0.9.5 in both |
+| tested | Konsole 26.08, WezTerm with `config.enable_kitty_keyboard = true`, Herdr 0.9.5 in both |
 | works according to the makers (untested) | kitty 0.20+, foot 1.10.3+, Ghostty, Alacritty 0.13+, Rio, Contour, VS Code 1.109+ with `terminal.integrated.enableKittyKeyboardProtocol`, zellij 0.41+ when the terminal around it reports the key |
 | does not work | VTE terminals (GNOME Terminal, Ptyxis, GNOME Console, Tilix, Terminator, Xfce Terminal, MATE Terminal, LXTerminal), xterm, urxvt, st, Tabby, Konsole before 26.08, tmux (Meta becomes Alt), GNU screen |
 
@@ -184,11 +193,19 @@ Settings › Dictionary › Edit, or the file `~/.config/whisptastic/dictionary.
 Codex
 Codecs -> Codex
 open ai -> OpenAI
+at sign -> @
 ```
 
 - A word alone is a spelling hint for Whisper models. Parakeet has no hints, it only uses replacements.
 - `heard -> Word` replaces what was heard after recognition, with every model. Whole words only, upper and lower case
   do not matter, longer phrases first, and a result is never replaced again.
+- Spoken symbols are built in, as in macOS and Dragon dictation: "slash", "forward slash" or "Schrägstrich" write `/`,
+  "backslash" or "umgekehrter Schrägstrich" write `\`, "percent sign" or "Prozentzeichen" write `%`. "Percent" alone
+  stays a word. Settings › Spoken symbols switches them off; an own entry for the same words wins.
+- The written side may differ only in capitals (`opencode -> OpenCode`) or be symbols only (`at sign -> @`). A slash
+  joins the words next to it like a path: "src slash main" becomes `src/main`. Other symbols keep their spaces, and
+  so does a slash next to a comma or other punctuation. Text that starts with `/`, `!` or `#` still gets
+  `Dictation: ` in front, see [usage](usage.md). A word alone needs a letter or digit.
 - At most 500 entries, 100 characters per side, 64 KiB. Lines that do not fit are ignored and shown in the settings.
 - The hint is cut to 500 characters, Whisper ignores more. A take with almost no sound gets no hint, so Whisper cannot
   write the word list out instead of what you said.

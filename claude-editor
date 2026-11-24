@@ -14,7 +14,7 @@ import subprocess
 import sys
 
 from backend import VoiceError, runtime_dir
-from bridge import fill_draft, give_back, take_pending, user_editor
+from bridge import fill_draft, give_back, take_pending, taken, user_editor
 from i18n import t
 
 PROMPT_NAME = re.compile(r'claude-prompt-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.md')
@@ -97,11 +97,15 @@ def main():
         return normal_editor(sys.argv[1:])
     try:
         with open_draft(sys.argv[1]) as draft:
-            fill_draft(draft, lambda _parent: text)
+            written = fill_draft(draft, lambda _parent: text)
     except (OSError, KeyError, ValueError, TypeError, AttributeError, VoiceError):
         give_back(text)
         print(t('editor.failed'), file=sys.stderr)
         return 1
+    if not written:  # the agent ended meanwhile: the text stays for the next dictation key
+        give_back(text)
+        return 1
+    taken()
     return 0
 
 

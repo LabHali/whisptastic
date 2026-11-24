@@ -45,8 +45,8 @@ with a copy button. More agents are planned, see [Roadmap](#roadmap).
 
 ## How well it recognises
 
-Measured by me on my own laptop (AMD processor with integrated Radeon graphics), one speaker, 25 s of German speech with English tech
-terms, on 21 Nov 2026:
+Measured on a laptop with an AMD APU (integrated Radeon graphics), one speaker, 25 s of German speech with English tech
+terms:
 
 | Model | Word error rate | Time for the 25 s |
 | --- | --- | --- |
@@ -149,7 +149,7 @@ Ideas and requests are welcome as issues.
 
 - [docs/setup.md](docs/setup.md): install, per-agent setup, keys, update, uninstall
 - [docs/usage.md](docs/usage.md): views, keys, Space modes, settings, microphones and Bluetooth
-- [docs/models.md](docs/models.md): model catalog, how to add a model, how I measure
+- [docs/models.md](docs/models.md): model catalog, how to add a model, how the numbers are measured
 - [docs/security.md](docs/security.md): sandboxes, what stays where, accepted risks
 - [docs/troubleshooting.md](docs/troubleshooting.md): common problems and fixes
 - [docs/development.md](docs/development.md): tests, architecture, connecting another agent

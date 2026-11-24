@@ -411,7 +411,6 @@ class BackendTests(unittest.TestCase):
         self.assertNotIn(b'Lampe', stderr)
 
 
-@unittest.skipUnless(os.environ.get('VOICE_INTEGRATION') == '1', 'optional: uses installed models and synthetic speech')
 class ModelCatalogTests(unittest.TestCase):
     """models.json is the single source for selectable models, the info card and install.sh."""
 
@@ -604,6 +603,7 @@ class HardwareTests(unittest.TestCase):
         self.assertGreaterEqual(hw.threads, hw.cores)
 
 
+@unittest.skipUnless(os.environ.get('VOICE_INTEGRATION') == '1', 'optional: uses installed models and synthetic speech')
 class EngineIntegrationTests(unittest.TestCase):
     """The default path (Parakeet, GPU if available) through the real sandbox, prlimit and model."""
 
@@ -2211,6 +2211,23 @@ class ClaudeEditorTests(unittest.TestCase):
         give_back.assert_called_once_with(b'Hallo')
         taken.assert_not_called()
 
+    def test_sessions_started_before_1_7_keep_working(self):
+        old_root = self.runtime / 'herdr-voice-claude.old'
+        old_root.mkdir(mode=0o700)
+        folder = old_root / f'claude-{os.getuid()}'
+        folder.mkdir(mode=0o700)
+        draft = folder / self.draft.name
+        draft.write_bytes(b'alt')
+        draft.chmod(0o600)
+        with patch.dict(os.environ, {'HERDR_VOICE_CLAUDE_TMP': str(old_root)}):
+            os.environ.pop('WHISPTASTIC_CLAUDE_TMP', None)
+            code, user = self.main([str(draft)], pending=b'Hallo Claude')
+        self.assertEqual(code, 0)
+        self.assertEqual(draft.read_bytes(), b'alt\n\nHallo Claude')
+        user.assert_not_called()
+        with patch.dict(os.environ, {'HERDR_VOICE_CLAUDE_TMP': str(old_root)}):
+            self.assertEqual(self.editor.draft_root_env(), str(self.root))  # the new name wins
+
     def test_other_documents_open_in_the_normal_editor(self):
         code, user = self.main(['/tmp/notes.md'], pending=b'Hallo')
         self.assertEqual(code, 'user editor')
@@ -3361,9 +3378,17 @@ class DictationTests(unittest.TestCase):
     def start(self):
         d = self.bridge.Dictation()
         d.start('OpenCode')
-        self.addCleanup(lambda: d.child.poll() is None and d.child.kill())
-        self.addCleanup(lambda: d.child.poll() is None or d.child.wait())
+        self.addCleanup(self.end, d)
         return d
+
+    @staticmethod
+    def end(d):
+        """Kill a window the test left running, reap it and close both pipes."""
+        if d.child.poll() is None:
+            d.child.kill()
+        d.child.wait()
+        for pipe in (d.child.stdin, d.child.stdout):
+            pipe.close()
 
     def wait_gone(self, d, seconds=3):
         end = time.monotonic() + seconds
@@ -3439,7 +3464,7 @@ class DictationTests(unittest.TestCase):
         d = self.bridge.Dictation()
         d.close()  # Ctrl+Z while the dictation thread was still starting the window
         d.start('OpenCode')
-        self.addCleanup(lambda: d.child.poll() is None and d.child.kill())
+        self.addCleanup(self.end, d)
         self.assertTrue(self.wait_gone(d))
 
     def test_close_kills_a_window_that_ignores_sigterm(self):

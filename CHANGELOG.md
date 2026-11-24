@@ -9,6 +9,17 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [Unreleased]
 
+## [1.13.2] - 2026-11-24
+
+### Fixed
+
+- The model catalog tests run again in every test run. Since 1.1.0 they were skipped by mistake together with the
+  optional speech engine tests, which still need `VOICE_INTEGRATION=1`.
+- A test covers Claude sessions started before 1.7.0 (old `HERDR_VOICE_CLAUDE_TMP` folder name), so the hand-over to
+  them stays checked.
+- The dictation window tests end, reap and close every window they start; the test run no longer shows
+  `ResourceWarning`s.
+
 ## [1.13.1] - 2026-11-24
 
 ### Fixed
@@ -446,7 +457,8 @@ First release.
 - Settings: microphone with live test, model, GPU (AMD/Vulkan), threads, Space mode, language (English/German).
 - `install.sh` with `--check` and `--herdr`.
 
-[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.13.1...HEAD
+[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.13.2...HEAD
+[1.13.2]: https://github.com/LabHali/whisptastic/compare/v1.13.1...v1.13.2
 [1.13.1]: https://github.com/LabHali/whisptastic/compare/v1.13.0...v1.13.1
 [1.13.0]: https://github.com/LabHali/whisptastic/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/LabHali/whisptastic/compare/v1.12.0...v1.12.1

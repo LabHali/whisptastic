@@ -2472,6 +2472,14 @@ class DictionaryTests(unittest.TestCase):
         self.assertEqual(backend.clean_text(b'slash help', d), i18n.t('prefix.dictation') + '/help')
         self.assertEqual(dictionary.Dictionary('').apply('src slash main'), 'src slash main')  # switched off
 
+    def test_spoken_symbols_show_the_names_and_also_hear_the_variants(self):
+        shown = {sign: names for sign, names, _variants in dictionary.SYMBOL_NAMES}
+        self.assertEqual(shown['\\'], ('backslash', 'umgekehrter Schrägstrich'))  # what the info card lists
+        heard = [h for h, _sign in dictionary.SPOKEN_SYMBOLS]
+        self.assertEqual(heard, [h for _sign, names, variants in dictionary.SYMBOL_NAMES for h in names + variants])
+        self.assertIn('back slash', heard)
+        self.assertEqual(len(heard), len({h.casefold() for h in heard}))  # no phrase twice
+
     def test_own_entry_beats_a_spoken_symbol(self):
         d = dictionary.Dictionary('slash -> Slash\nCodex\n', symbols=True)
         self.assertEqual(d.apply('slash und a backslash b'), 'Slash und a\\b')
@@ -2486,9 +2494,12 @@ class DictionaryTests(unittest.TestCase):
     def test_dictation_uses_the_spoken_symbols_setting(self):
         with patch.object(dictionary, 'PATH', self.path):
             for stored, expected in (({}, 'a/b'), ({'spoken_symbols': True}, 'a/b'), ({'spoken_symbols': False}, 'a slash b'),
-                                     ({'spoken_symbols': 'nein'}, 'a/b')):  # a hand-edited value keeps the default
+                                     ({'spoken_symbols': 'nein'}, 'a/b'), ({'spoken_symbols': 'false'}, 'a/b'),
+                                     ({'spoken_symbols': 0}, 'a/b'), ({'spoken_symbols': None}, 'a/b')):
+                # only true/false count, as for gpu: a hand-edited value of another type keeps the default
                 with patch.object(voice, 'load_settings', return_value=stored):
                     self.assertEqual(voice.dictation_words().apply('a slash b'), expected, stored)
+                    self.assertEqual(voice.spoken_symbols(stored), expected == 'a/b', stored)
 
     def test_read_error_after_open_still_gives_an_empty_dictionary(self):
         self.path.write_text('Codex\n')

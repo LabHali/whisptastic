@@ -125,9 +125,15 @@ def load_settings():
     return {key: value for key, value in data.items() if key not in TEXT_SETTINGS or isinstance(value, str)}
 
 
+def spoken_symbols(settings):
+    """Spoken symbols on or off. Only true/false count, as for gpu: another type, written by hand, keeps the default."""
+    value = settings.get('spoken_symbols')
+    return value if isinstance(value, bool) else True
+
+
 def dictation_words():
     """The dictionary for a take: the user's file plus the built-in spoken symbols unless switched off."""
-    return dictionary.load(symbols=load_settings().get('spoken_symbols', True) is not False)
+    return dictionary.load(symbols=spoken_symbols(load_settings()))
 
 
 def save_settings(**changes):

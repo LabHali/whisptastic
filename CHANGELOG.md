@@ -9,6 +9,14 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-11-24
+
+### Changed
+
+- The info card for spoken symbols lists one line per sign with only the words to say, for example "backslash,
+  umgekehrter Schrägstrich" for `\`. Spellings and German case forms ("back slash", "umgekehrten Schrägstrich") are
+  still recognised.
+
 ## [1.12.0] - 2026-11-24
 
 ### Added
@@ -405,7 +413,8 @@ First release.
 - Settings: microphone with live test, model, GPU (AMD/Vulkan), threads, Space mode, language (English/German).
 - `install.sh` with `--check` and `--herdr`.
 
-[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.12.1...HEAD
+[1.12.1]: https://github.com/LabHali/whisptastic/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/LabHali/whisptastic/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/LabHali/whisptastic/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/LabHali/whisptastic/compare/v1.10.0...v1.10.1

@@ -27,11 +27,12 @@ JOINERS = frozenset('/\\')  # a replacement of only these glues to its neighbour
 PATH_CHARS = frozenset('/\\._-~')
 # Spoken symbols built in, as in macOS and Dragon dictation, in English and German (technical German often uses the
 # English word). Only the names of the sign: a bare "percent"/"Prozent" stays a word, so "zehn Prozent" keeps reading.
-SPOKEN_SYMBOLS = (('slash', '/'), ('forward slash', '/'), ('Schrägstrich', '/'),
-                  ('backslash', '\\'), ('back slash', '\\'), ('back-slash', '\\'),
-                  ('umgekehrter Schrägstrich', '\\'), ('umgekehrten Schrägstrich', '\\'),
-                  ('umgekehrtem Schrägstrich', '\\'),
-                  ('percent sign', '%'), ('Prozentzeichen', '%'))
+# Per sign: the names to say (listed in the settings) and variants the models also write (spelling, German cases).
+SYMBOL_NAMES = (('/', ('slash', 'forward slash', 'Schrägstrich'), ()),
+                ('\\', ('backslash', 'umgekehrter Schrägstrich'),
+                 ('back slash', 'back-slash', 'umgekehrten Schrägstrich', 'umgekehrtem Schrägstrich')),
+                ('%', ('percent sign', 'Prozentzeichen'), ()))
+SPOKEN_SYMBOLS = tuple((heard, sign) for sign, names, variants in SYMBOL_NAMES for heard in names + variants)
 HEADER = ('# Whisptastic dictionary. One entry per line:\n'
           '#   Word             spelling hint for Whisper\n'
           '#   heard -> Word    replacement after recognition (Whisper and Parakeet)\n')

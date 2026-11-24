@@ -520,15 +520,13 @@ class SettingsWindow:
                   t('info.dict.file', path='~/.config/whisptastic/dictionary.txt'))
         _line, self.dict_sub = row(rows, t('row.dictionary'), '', self.dict_button, self.dict_info)
         self.show_dictionary_summary()
-        self.symbols = Gtk.Switch(active=self.settings.get('spoken_symbols', True) is not False)
+        self.symbols = Gtk.Switch(active=voice.spoken_symbols(self.settings))
         self.symbols.update_property([Gtk.AccessibleProperty.LABEL], [t('row.symbols')])
         self.symbols.connect('notify::active', lambda switch, _param: self.save(spoken_symbols=switch.get_active()))
         self.symbols_info, card = info_button(t('info.symbols.tip'))
-        spoken = {}
-        for heard, sign in dictionary.SPOKEN_SYMBOLS:  # one line per sign, its words in list order
-            spoken.setdefault(sign, []).append(heard)
-        fill_info(card, t('row.symbols'), t('info.symbols.note'),
-                  [(sign, ', '.join(words)) for sign, words in spoken.items()], t('info.symbols.foot'))
+        fill_info(card, t('row.symbols'), t('info.symbols.note'),  # one line per sign, only the names to say
+                  [(sign, ', '.join(names)) for sign, names, _variants in dictionary.SYMBOL_NAMES],
+                  t('info.symbols.foot'))
         row(rows, t('row.symbols'), t('sub.symbols'), self.symbols, self.symbols_info)
 
         # General

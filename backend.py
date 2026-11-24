@@ -724,6 +724,8 @@ def clean_text(raw, words=None, speech=True):
         raise VoiceError(t('error.no_speech'))
     if words is not None:
         text = ' '.join(words.apply(text).split())
+    # The first characters the agents read as a command (/ command, ! shell, # memory). A leading \ is none in the
+    # sources of Aider (io.py get_input) and OpenCode (prompt.tsx); Claude Code uses \ only before Enter (new line).
     if text.startswith(('/', '!', '#')):
         text = t('prefix.dictation') + text
     if len(text.encode('utf-8')) > MAX_TEXT:  # the finished text, prefix included: the hand-over checks it again

@@ -1452,6 +1452,36 @@ class SettingsWindowTests(unittest.TestCase):
         self.s.close(show_main=False)
         self.w.window.destroy()
 
+    def widgets(self, widget):
+        yield widget
+        child = widget.get_first_child()
+        while child is not None:
+            yield from self.widgets(child)
+            child = child.get_next_sibling()
+
+    def test_right_column_never_grows_past_its_width(self):
+        columns = [w for w in self.widgets(self.s.window)
+                   if isinstance(w, voice.Gtk.Box) and w.get_size_request()[0] == self.sw.DROPDOWN_WIDTH]
+        self.assertGreaterEqual(len(columns), 10)
+        for column in columns:
+            minimum, natural, _b, _bn = column.measure(voice.Gtk.Orientation.HORIZONTAL, -1)
+            self.assertEqual((minimum, natural), (self.sw.DROPDOWN_WIDTH, self.sw.DROPDOWN_WIDTH))
+
+    def test_hardware_row_opens_and_closes_and_names_what_runs(self):
+        s = self.s
+        head = next(w for w in self.widgets(s.window) if w.has_css_class('voice-expander'))
+        revealer = s.gpu.get_ancestor(voice.Gtk.Revealer)
+        self.assertIs(s.threads.get_ancestor(voice.Gtk.Revealer), revealer)
+        self.assertFalse(revealer.get_reveal_child())  # closed on every open
+        head.emit('clicked')
+        self.assertTrue(revealer.get_reveal_child())
+        head.emit('clicked')
+        self.assertFalse(revealer.get_reveal_child())
+        with patch('voice.save_settings'):
+            s.gpu.set_active(False)
+            s.threads.set_value(3)
+        self.assertEqual(s.hardware_sub.get_text(), i18n.t('sub.hardware_cpu', threads=3))
+
     def test_start_view_choice_is_saved(self):
         with patch('voice.save_settings') as save:
             self.s.view.set_selected(voice.VIEWS.index('pill'))

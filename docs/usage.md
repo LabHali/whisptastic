@@ -96,6 +96,10 @@ red means no signal or clipping (from −0.5 dBFS). It stops after 30 s or when 
 The **i** next to the model list explains each model. **Error sound** has a play button and an **i** that says when it
 plays: a failed recording or dictation, or a text the agent did not take.
 
+**Hardware** is closed when the window opens; its line shows the chosen hardware, the graphics card or the
+processor. Open it to switch the graphics card on or off or to set the processor threads. The list
+scrolls, so the window stays compact.
+
 ## Microphones and Bluetooth
 
 - The device list comes fresh from PipeWire on every start, in the settings every 2 s. Only metadata is read

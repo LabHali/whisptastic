@@ -9,6 +9,31 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-11-24
+
+### Added
+
+- A **Hardware** row in the settings holds the graphics card switch and the processor threads. It is closed when the
+  window opens and shows the chosen hardware: the graphics card with its name, or the processor with its threads.
+  Mouse, Enter or Space open it, an arrow button in the column of the i buttons shows that it opens, and screen
+  readers hear the summary and whether it is open.
+- The settings list scrolls, so the window is about 690 pixels high instead of about 1,020.
+
+### Changed
+
+- The main button text has higher contrast in the dark theme. In the light theme the accent, recording, success and
+  warning colours are darker and stay readable on a white background, and the main button and its key hint get
+  darker, not lighter, under the pointer. In the dark theme the hover colour is clearly lighter.
+- The keyboard focus ring is clearly visible in both themes.
+- The Space mode buttons in the dictation window that are not selected light up under the pointer, like other
+  buttons.
+- In the settings, every control in the right column has the same width and lines up at both edges; switches and
+  number fields sit at the right edge. A drop-down text that just fits keeps a gap to the arrow.
+- More even spacing in the settings and the dictation window, no text smaller than 12 pixels, and labels and headings
+  at most semibold.
+- README banner and social preview without glow; the banner has a neutral border.
+- New screenshots in the README and the usage guide, English and German, light and dark.
+
 ## [1.12.1] - 2026-11-24
 
 ### Changed
@@ -413,7 +438,8 @@ First release.
 - Settings: microphone with live test, model, GPU (AMD/Vulkan), threads, Space mode, language (English/German).
 - `install.sh` with `--check` and `--herdr`.
 
-[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.12.1...HEAD
+[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.13.0...HEAD
+[1.13.0]: https://github.com/LabHali/whisptastic/compare/v1.12.1...v1.13.0
 [1.12.1]: https://github.com/LabHali/whisptastic/compare/v1.12.0...v1.12.1
 [1.12.0]: https://github.com/LabHali/whisptastic/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/LabHali/whisptastic/compare/v1.10.1...v1.11.0

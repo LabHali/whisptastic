@@ -26,11 +26,13 @@ DEVICE_POLL_MS = 2000  # re-read the PipeWire device list (metadata only) while 
 INFO_WIDTH = 320  # model info card: fixed width, so lines wrap the same for every model
 
 
-DROPDOWN_WIDTH = 250  # every field in the right column has the same width
+DROPDOWN_WIDTH = 250  # the right column has the same width in every row
+CONTROL_GAP = 12  # between a field and its buttons in the right column
+ICON_BUTTON = 32  # play and i buttons: 30 px content + 1 px border each side (voice.css .voice-icon)
 SPACE_SUB = {'pause': 'sub.pause', 'tap': 'sub.tap', 'hold': 'sub.hold'}  # i18n keys
 METER_SEGMENTS = 36  # narrow segments: 3 px bar, 2 px gap, so the level moves in fine steps
 TEST_BUTTON_WIDTH = 64
-METER_WIDTH = DROPDOWN_WIDTH - TEST_BUTTON_WIDTH - 14  # meter + button line up with the fields (row spacing 14)
+SCROLL_HEIGHT = 640  # settings content above this scrolls, so the window stays compact
 METER_SMOOTH = 0.5  # per display frame: glides between the 25 ms level frames instead of stepping
 
 
@@ -74,24 +76,76 @@ def model_label(file):
 def group(box, title):
     box.append(voice.label(title, 'voice-group-title'))
     rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=['voice-group'])
+    rows.set_overflow(Gtk.Overflow.HIDDEN)  # a hovered expander row keeps the card's round corners
     box.append(rows)
     return rows
 
 
 def row(rows, title, subtitle, *widgets):
-    """System-settings row: title and short subtitle left, controls right-aligned."""
-    line = Gtk.Box(spacing=14, css_classes=['voice-row'])
+    """System-settings row: title and short subtitle left, controls in the right column. The column has one width
+    in every row: the first control fills what its buttons (play, i) leave. A switch or number field keeps its own
+    size at the right end, and without an i button an empty slot takes its place, so all switches line up."""
+    line = Gtk.Box(spacing=16, css_classes=['voice-row'])
     text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
     text.append(voice.label(title, 'voice-row-title'))
     sub = voice.label(subtitle, 'voice-row-sub', wrap=True)
     sub.set_max_width_chars(34)
     text.append(sub)
     line.append(text)
-    for widget in widgets:
-        widget.set_valign(Gtk.Align.CENTER)
-        line.append(widget)
+    if widgets:
+        column = Gtk.Box(spacing=CONTROL_GAP, valign=Gtk.Align.CENTER, hexpand=False)  # set: no expand from main
+        column.set_size_request(DROPDOWN_WIDTH, -1)
+        main, *buttons = widgets
+        compact = isinstance(main, (Gtk.Switch, Gtk.SpinButton))
+        main.set_hexpand(True)
+        main.set_halign(Gtk.Align.END if compact else Gtk.Align.FILL)
+        for widget in widgets:
+            widget.set_valign(Gtk.Align.CENTER)
+            column.append(widget)
+        if compact and not buttons:
+            slot = Gtk.Box()
+            slot.set_size_request(ICON_BUTTON, -1)
+            column.append(slot)
+        line.append(column)
     rows.append(line)
     return line, sub
+
+
+def expander(rows, title):
+    """A row that opens and closes the rows below it, as libadwaita's ExpanderRow: title and a summary left, a
+    chevron where the i buttons stand. Closed on every open; returns (body, summary) to fill and keep current."""
+    head = Gtk.Button(css_classes=['voice-row', 'voice-expander'])
+    line = Gtk.Box(spacing=16)
+    text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
+    text.append(voice.label(title, 'voice-row-title'))
+    summary = voice.label('', 'voice-row-sub', wrap=True)
+    summary.set_max_width_chars(34)
+    text.append(summary)
+    line.append(text)
+    chevron = Gtk.Image(icon_name='go-next-symbolic', css_classes=['voice-chevron'])
+    chevron.set_valign(Gtk.Align.CENTER)
+    head.set_cursor_from_name('pointer')
+    line.append(chevron)
+    head.set_child(line)
+    body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=['voice-expander-body'])
+    revealer = Gtk.Revealer(child=body, transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN,
+                            transition_duration=200)
+    head.update_property([Gtk.AccessibleProperty.LABEL], [title])
+    # Screen readers hear the summary too, kept current whenever it changes.
+    summary.connect('notify::label', lambda label, _p: head.update_property(
+        [Gtk.AccessibleProperty.DESCRIPTION], [label.get_label()]))
+    head.update_state([Gtk.AccessibleState.EXPANDED], [False])
+
+    def toggle(_button):
+        opened = not revealer.get_reveal_child()
+        revealer.set_reveal_child(opened)
+        chevron.set_from_icon_name('go-down-symbolic' if opened else 'go-next-symbolic')
+        head.update_state([Gtk.AccessibleState.EXPANDED], [opened])
+
+    head.connect('clicked', toggle)
+    rows.append(head)
+    rows.append(revealer)
+    return body, summary
 
 
 def info_button(tooltip):
@@ -419,7 +473,10 @@ class SettingsWindow:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         for edge, size in (('top', 14), ('bottom', 20), ('start', 20), ('end', 20)):
             getattr(box, f'set_margin_{edge}')(size)
-        surface.append(box)
+        scroll = Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                    propagate_natural_height=True, propagate_natural_width=True,
+                                    max_content_height=SCROLL_HEIGHT)
+        surface.append(scroll)
 
         # Input
         rows = group(box, t('group.input'))
@@ -427,17 +484,16 @@ class SettingsWindow:
         self.mic_choices = []
         self.mic_model = Gtk.StringList()
         self.mic = Gtk.DropDown(model=self.mic_model)
-        self.mic.set_factory(ellipsized_factory(26))
+        self.mic.set_factory(ellipsized_factory(25))
         plain = Gtk.SignalListItemFactory()  # the open list shows full names
         plain.connect('setup', lambda _f, item: item.set_child(Gtk.Label(xalign=0)))
         plain.connect('bind', lambda _f, item: item.get_child().set_text(item.get_item().get_string()))
         self.mic.set_list_factory(plain)
-        self.mic.set_size_request(DROPDOWN_WIDTH, -1)
         self.updating_mics = False
         self.fill_microphones()
         self.mic.connect('notify::selected', self.mic_changed)
         _line, self.mic_now = row(rows, t('row.microphone'), '', self.mic)
-        self.bars = Gtk.DrawingArea(content_width=METER_WIDTH, content_height=14, valign=Gtk.Align.CENTER)
+        self.bars = Gtk.DrawingArea(content_height=14, valign=Gtk.Align.CENTER)
         self.shown_level = 0.0  # what the meter draws; follows self.level every display frame
         self.animating = None  # tick callback id while the drawn level glides; none at rest (no idle frames)
         self.bars.set_draw_func(self.draw_bars)
@@ -459,7 +515,6 @@ class SettingsWindow:
         self.model.set_sensitive(bool(self.models))
         if options['model'] in self.models:
             self.model.set_selected(self.models.index(options['model']))
-        self.model.set_size_request(DROPDOWN_WIDTH - 44, -1)  # + i button + spacing = same right column
         self.model.connect('notify::selected', self.model_changed)
         self.info, self.info_card = info_button(t('model.info_tip'))
         _line, self.model_sub = row(rows, t('row.model'), '', self.model, self.info)
@@ -469,40 +524,39 @@ class SettingsWindow:
         self.gpu = Gtk.Switch(active=options['gpu'] and gpu_ok, sensitive=gpu_ok)
         self.gpu.update_property([Gtk.AccessibleProperty.LABEL], [t('row.gpu')])
         self.gpu.connect('notify::active', self.gpu_changed)
-        row(rows, t('row.gpu'), gpu_subtitle(hw), self.gpu)
+        self.hw = hw
+        hardware_rows, self.hardware_sub = expander(rows, t('row.hardware'))
+        row(hardware_rows, t('row.gpu'), gpu_subtitle(hw), self.gpu)
         self.threads = Gtk.SpinButton.new_with_range(1, hw.usable_threads, 1)
         self.threads.set_value(min(options['threads'], hw.usable_threads))
         self.threads.set_tooltip_text(t('sub.cores', threads=hw.usable_threads))
         self.threads.update_property([Gtk.AccessibleProperty.LABEL], [t('sub.cores', threads=hw.usable_threads)])
-        self.threads.connect('value-changed', lambda b: self.save(threads=int(b.get_value())))
+        self.threads.connect('value-changed', self.threads_changed)
         cpu = hw.cpu.split(' w/ ')[0]  # 'AMD Ryzen 7 7840U w/ Radeon 780M': the GPU has its own row
-        row(rows, t('row.cpu'), f"{cpu}\n{t('sub.cpu', cores=hw.cores, threads=hw.threads)}", self.threads)
+        row(hardware_rows, t('row.cpu'), f"{cpu}\n{t('sub.cpu', cores=hw.cores, threads=hw.threads)}", self.threads)
         self.threads.set_visible(not self.gpu.get_active())  # thread count only matters without the GPU
+        self.show_hardware()
 
         # Controls
         rows = group(box, t('group.controls'))
         self.mode_keys = list(voice.MODES)
         self.mode = Gtk.DropDown.new_from_strings([t(key) for key in voice.MODES.values()])
-        self.mode.set_size_request(DROPDOWN_WIDTH, -1)
         self.mode.set_selected(self.mode_keys.index(main.space_mode))
         self.mode.connect('notify::selected', self.mode_changed)
         _line, self.mode_sub = row(rows, t('row.space'), t(SPACE_SUB[main.space_mode]), self.mode)
         self.view = Gtk.DropDown.new_from_strings([t(f'view.{view}') for view in voice.VIEWS])
-        self.view.set_size_request(DROPDOWN_WIDTH, -1)
         start = self.settings.get('start_view')
         self.view.set_selected(voice.VIEWS.index(start if start in voice.VIEWS else voice.VIEWS[0]))
         self.view.connect('notify::selected', self.view_changed)
         row(rows, t('row.view'), t('sub.view'), self.view)
         if layered:  # a normal window (no gtk4-layer-shell) is placed by the desktop, not by Whisptastic
             self.placement = Gtk.DropDown.new_from_strings([t(f'pos.{key}') for key in voice.PLACEMENTS])
-            self.placement.set_size_request(DROPDOWN_WIDTH, -1)
             self.placement.set_selected(voice.PLACEMENTS.index(main.placement))
             self.placement.connect('notify::selected', self.placement_changed)
             _line, self.placement_sub = row(rows, t('row.position'), t(f'sub.pos.{main.placement}'),
                                             self.placement)
 
         self.key_button = field_button(key_label(hotkey.configured(self.settings)))
-        self.key_button.set_size_request(DROPDOWN_WIDTH - 44, -1)  # + i button + spacing = same right column
         self.key_button.connect('clicked', lambda *_: self.record_key())
         self.key_button.set_tooltip_text(t('key.restart_pi'))
         self.recording_key = False
@@ -512,7 +566,6 @@ class SettingsWindow:
         _line, self.key_sub = row(rows, t('row.key'), '', self.key_button, self.key_info)
         self.show_key_notes()
         self.dict_button = field_button(t('dict.edit'))
-        self.dict_button.set_size_request(DROPDOWN_WIDTH - 44, -1)
         self.dict_button.connect('clicked', lambda *_: DictionaryWindow(self).present())
         self.dict_info, card = info_button(t('info.dict.tip'))
         fill_info(card, t('row.dictionary'), t('info.dict.note'),
@@ -532,13 +585,11 @@ class SettingsWindow:
         # General
         rows = group(box, t('group.general'))
         self.language = Gtk.DropDown.new_from_strings([t(f'lang.{code}') for code in i18n.CHOICES])
-        self.language.set_size_request(DROPDOWN_WIDTH, -1)
         self.language.set_selected(i18n.CHOICES.index(i18n.configured()))
         self.language.connect('notify::selected', self.language_changed)
         row(rows, t('row.language'), t('sub.language'), self.language)
         self.player = sound.Player()
         self.sound = Gtk.DropDown.new_from_strings([t(f'sound.{key}') for key in sound.CHOICES])
-        self.sound.set_size_request(DROPDOWN_WIDTH - 88, -1)  # + play and i button + spacing = same right column
         self.sound.set_selected(sound.CHOICES.index(sound.choice(self.settings)))
         self.sound.connect('notify::selected', self.sound_changed)
         self.sound_preview = voice.icon_button('media-playback-start-symbolic', t('tip.sound_preview'),
@@ -678,6 +729,19 @@ class SettingsWindow:
     def gpu_changed(self, switch, _param):
         self.save(gpu=switch.get_active())
         self.threads.set_visible(not switch.get_active())
+        self.show_hardware()
+
+    def threads_changed(self, button):
+        self.save(threads=int(button.get_value()))
+        self.show_hardware()
+
+    def show_hardware(self):
+        """The closed hardware row still shows the chosen hardware."""
+        if self.gpu.get_active():
+            text = t('sub.hardware_gpu', gpu=self.hw.gpu_ready)
+        else:
+            text = t('sub.hardware_cpu', threads=int(self.threads.get_value()))
+        self.hardware_sub.set_text(text)
 
     def test_toggled(self, button):
         if button.get_active():

@@ -6,7 +6,8 @@
 
 window.voice-window {
   --bg: #141821; --bg2: #10131a; --line: #252b37; --text: #eef2f8; --sub: #98a2b5; --soft: #1a1f2a;
-  --raised: #1f2532; --accent: #00b4ff; --accent-text: #ffffff; --accent-soft: rgba(0, 180, 255, 0.16);
+  --raised: #1f2532; --accent: #00b4ff; --accent-text: #0b111a; --accent-soft: rgba(0, 180, 255, 0.16);
+  --accent-hover: #5ccfff; --accent-key: rgba(11, 17, 26, 0.14);
   --rec: #ff4d6d; --ok: #39d98a; --warn: #ffb547; --key: #1d2330; --keyline: #2e3646;
   --shadow: rgba(0, 0, 0, 0.55); --edge: rgba(255, 255, 255, 0.04);
   background: transparent;
@@ -16,8 +17,9 @@ window.voice-window {
 @media (prefers-color-scheme: light) {
   window.voice-window {
     --bg: #ffffff; --bg2: #f6f7f9; --line: #e3e6ec; --text: #141821; --sub: #5d6677; --soft: #f1f3f7;
-    --raised: #e9ecf2; --accent: #0a84ff; --accent-text: #ffffff; --accent-soft: rgba(10, 132, 255, 0.12);
-    --rec: #e5384f; --ok: #1fae63; --warn: #c77800; --key: #f2f4f8; --keyline: #d8dce4;
+    --raised: #e9ecf2; --accent: #0a6cd6; --accent-text: #ffffff; --accent-soft: rgba(10, 108, 214, 0.12);
+    --accent-hover: #1262b7; --accent-key: rgba(0, 0, 0, 0.16);
+    --rec: #d02f47; --ok: #147a46; --warn: #a15e00; --key: #f2f4f8; --keyline: #d8dce4;
     --shadow: rgba(20, 30, 50, 0.20); --edge: rgba(0, 0, 0, 0.06);
   }
 }
@@ -35,9 +37,9 @@ window.voice-window .voice-no-titlebar { min-height: 0; background: none; box-sh
 
 
 /* Header */
-.voice-window .voice-header { padding: 14px 16px 0 20px; }
+.voice-window .voice-header { padding: 16px 16px 0 20px; }
 .voice-window .voice-wordmark { font-size: 17px; font-weight: 600; color: var(--text); letter-spacing: 0.2px; }
-.voice-window .voice-dialog-title { font-size: 15px; font-weight: 700; color: var(--text); }
+.voice-window .voice-dialog-title { font-size: 15px; font-weight: 600; color: var(--text); }
 
 /* Shared controls */
 .voice-window button {
@@ -55,12 +57,12 @@ window.voice-window .voice-no-titlebar { min-height: 0; background: none; box-sh
 .voice-window button:hover { background: var(--raised); color: var(--text); }
 .voice-window button:disabled { background: var(--soft); color: var(--sub); border-color: var(--line); }
 .voice-window button:disabled image, .voice-window button:disabled label { opacity: 0.55; }
-.voice-window .voice-icon { min-width: 30px; padding: 0; }
+.voice-window .voice-icon, .voice-window menubutton.voice-icon > button { min-width: 30px; padding: 0; }
 .voice-window .voice-icon image { -gtk-icon-size: 15px; }
 .voice-window .voice-close image { -gtk-icon-size: 13px; }
 .voice-window .voice-close:hover { background: rgba(255, 77, 109, 0.14); color: var(--rec); border-color: transparent; }
 .voice-window .voice-chip, .voice-window menubutton.voice-chip > button {
-  min-height: 26px; padding: 0 10px; border-radius: 999px; background: transparent;
+  min-height: 28px; padding: 0 10px; border-radius: 999px; background: transparent;
   font-size: 12px; font-weight: 400;
 }
 .voice-window menubutton.voice-chip > button:hover, .voice-window menubutton.voice-chip > button:checked {
@@ -69,20 +71,21 @@ window.voice-window .voice-no-titlebar { min-height: 0; background: none; box-sh
 .voice-window .voice-chip image { -gtk-icon-size: 13px; }
 
 .voice-window .voice-modes {
-  border: 1px solid var(--line); border-radius: 9px; background: var(--soft); padding: 0;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--soft); padding: 0;
 }
 .voice-window .voice-modes button {
-  min-height: 26px; padding: 0 11px; border: none; border-radius: 8px; background: transparent;
+  min-height: 28px; padding: 0 12px; border: none; border-radius: 8px; background: transparent;
   font-size: 12px; font-weight: 400; color: var(--sub);
 }
 .voice-window .voice-modes button:checked {
   background: var(--bg); color: var(--text); box-shadow: 0 1px 2px var(--shadow);
 }
+.voice-window .voice-modes button:hover:not(:checked) { background: var(--raised); color: var(--text); }
 .voice-window .voice-modes:disabled button:checked, .voice-window .voice-modes button:disabled { opacity: 0.55; }
 
 /* Live indicator and timer */
 .voice-window .voice-kicker {
-  font-family: "JetBrains Mono", monospace; font-size: 12px; font-weight: 700; letter-spacing: 1.6px;
+  font-family: "JetBrains Mono", monospace; font-size: 12px; font-weight: 600; letter-spacing: 1.6px;
   color: var(--sub);
 }
 .voice-window .recording .voice-kicker { color: var(--rec); }
@@ -121,29 +124,29 @@ window.voice-window .voice-no-titlebar { min-height: 0; background: none; box-sh
 }
 .voice-window .voice-hint { color: var(--sub); font-size: 12.5px; }
 .voice-window .voice-key {
-  font-family: "JetBrains Mono", monospace; font-size: 11px; font-weight: 600;
+  font-family: "JetBrains Mono", monospace; font-size: 12px; font-weight: 600;
   color: var(--text); background: var(--key);
-  border: 1px solid var(--keyline); border-bottom-width: 2px; border-radius: 6px; padding: 1px 7px;
+  border: 1px solid var(--keyline); border-bottom-width: 2px; border-radius: 6px; padding: 0 6px;
 }
 .voice-window button.voice-primary {
-  min-height: 34px; padding: 0 8px 0 14px; border-radius: 9px; border-color: transparent;
-  background: var(--accent); color: var(--accent-text); font-weight: 700; font-size: 13px;
+  min-height: 36px; padding: 0 8px 0 16px; border-radius: 10px; border-color: transparent;
+  background: var(--accent); color: var(--accent-text); font-weight: 600; font-size: 13px;
 }
 .voice-window button.voice-primary:disabled { background: var(--soft); color: var(--sub); border-color: var(--line); }
 .voice-window button.voice-primary:disabled .voice-key { background: var(--key); border-color: var(--keyline); color: var(--sub); }
-.voice-window button.voice-primary:hover { background: shade(var(--accent), 1.08); color: var(--accent-text); }
+.voice-window button.voice-primary:hover { background: var(--accent-hover); color: var(--accent-text); }
 .voice-window button.voice-primary .voice-key {
-  background: rgba(255, 255, 255, 0.18); border-color: rgba(255, 255, 255, 0.28); color: var(--accent-text);
+  background: var(--accent-key); border-color: alpha(var(--accent-text), 0.24); color: var(--accent-text);
 }
 
 /* Pill */
-.voice-window .voice-pill { min-height: 64px; padding: 0 10px 0 22px; }
+.voice-window .voice-pill { min-height: 64px; padding: 0 12px 0 24px; }
 .voice-window button.voice-round {
   min-width: 44px; min-height: 44px; padding: 0; border-radius: 999px;
 }
 .voice-window button.voice-round image { -gtk-icon-size: 18px; }
 .voice-window button.voice-round.voice-go { background: var(--accent); color: var(--accent-text); border-color: transparent; }
-.voice-window button.voice-round.voice-go:hover { background: shade(var(--accent), 1.08); }
+.voice-window button.voice-round.voice-go:hover { background: var(--accent-hover); }
 .voice-window button.voice-round.voice-rec image { -gtk-icon-size: 20px; color: var(--rec); }
 .voice-window button.voice-round.voice-rec:hover { background: alpha(var(--rec), 0.14); }
 .voice-window button.voice-flat { background: transparent; border-color: transparent; }
@@ -155,13 +158,27 @@ window.voice-window .voice-no-titlebar { min-height: 0; background: none; box-sh
 .voice-window textview text selection { background: var(--accent); color: var(--accent-text); }
 
 /* Settings, system-settings style */
-.voice-window .voice-group-title { font-size: 12px; font-weight: 700; color: var(--sub); margin: 4px 4px 0; }
+.voice-window .voice-group-title { font-size: 12px; font-weight: 600; color: var(--sub); margin: 4px 4px 0; }
 .voice-window .voice-group { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
-.voice-window .voice-row { padding: 11px 16px; min-height: 36px; border-top: 1px solid var(--line); }
+.voice-window .voice-row { padding: 12px 16px; min-height: 36px; border-top: 1px solid var(--line); }
 .voice-window .voice-row:first-child { border-top: none; }
 .voice-window .voice-row-title { font-size: 13.5px; font-weight: 600; color: var(--text); }
 .voice-window .voice-row-sub { font-size: 12px; color: var(--sub); }
+/* Expander row (Hardware): a whole row as a button that opens the rows below it. */
+.voice-window button.voice-expander {
+  min-height: 36px; padding: 12px 16px; border: none; border-top: 1px solid var(--line); border-radius: 0;
+  background: transparent; color: var(--text); font-weight: 400;
+}
+.voice-window button.voice-expander:hover { background: var(--soft); }
+.voice-window button.voice-expander:focus-visible { outline-offset: -4px; border-radius: 10px; }
+.voice-window .voice-chevron {
+  min-width: 30px; min-height: 30px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--soft); color: var(--text); -gtk-icon-size: 16px;
+}  /* looks like the i buttons in the same column, so the row reads as something to open */
+.voice-window button.voice-expander:hover .voice-chevron { background: var(--raised); }
+.voice-window .voice-expander-body > .voice-row:first-child { border-top: 1px solid var(--line); }
 .voice-window dropdown > button { color: var(--text); font-size: 13px; font-weight: 400; padding: 0 10px; }
+.voice-window dropdown > button arrow { margin-left: 8px; }  /* a label that just fits never touches the arrow */
 .voice-window spinbutton {
   min-height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--soft);
   color: var(--text); box-shadow: none;
@@ -195,7 +212,7 @@ window.voice-window.csd:backdrop { border-color: var(--line); }
 .voice-window popover listview, .voice-window popover list, .voice-window popover scrolledwindow,
 .voice-window popover viewport { background: transparent; border: none; box-shadow: none; outline: none; }
 .voice-window popover row {
-  padding: 6px 10px; min-height: 26px; border-radius: 7px; border: none; outline: none;
+  padding: 6px 12px; min-height: 28px; border-radius: 6px; border: none; outline: none;
   background: transparent; color: var(--text); box-shadow: none;
 }
 .voice-window popover row:hover { background: var(--soft); }
@@ -223,28 +240,28 @@ window.voice-window.csd:backdrop { border-color: var(--line); }
 /* Model info card (i button): name, advice, aligned facts, footer. Spacing lives on the card itself, so
    it does not depend on the theme's popover padding. */
 .voice-window popover.voice-info > contents { padding: 0; border-radius: 12px; }
-.voice-window .voice-info-card { padding: 14px 16px; }
-.voice-window .voice-info-title { font-size: 13.5px; font-weight: 700; color: var(--text); }
+.voice-window .voice-info-card { padding: 16px; }
+.voice-window .voice-info-title { font-size: 13.5px; font-weight: 600; color: var(--text); }
 .voice-window .voice-info-note { font-size: 12.5px; color: var(--text); }
 .voice-window .voice-info-facts { padding-top: 10px; border-top: 1px solid var(--line); }
 .voice-window .voice-info-key { font-size: 12px; color: var(--sub); }
 .voice-window .voice-info-value { font-size: 12px; color: var(--text); }
-.voice-window .voice-info-foot { font-size: 11.5px; color: var(--sub); padding-top: 8px; border-top: 1px solid var(--line); }
+.voice-window .voice-info-foot { font-size: 12px; color: var(--sub); padding-top: 8px; border-top: 1px solid var(--line); }
 /* Microphone menu (click on the microphone chip in the main window) */
 .voice-window .voice-chip-arrow { -gtk-icon-size: 10px; opacity: 0.7; }
 .voice-window popover.voice-mic-popover > contents { padding: 6px; border-radius: 12px; }
 .voice-window .voice-mic-menu { min-width: 260px; }
-.voice-window .voice-menu-title { font-size: 11.5px; font-weight: 700; color: var(--sub); margin: 4px 8px 2px; }
+.voice-window .voice-menu-title { font-size: 12px; font-weight: 600; color: var(--sub); margin: 4px 8px 2px; }
 .voice-window list.voice-mic-list { background: transparent; }
 .voice-window list.voice-mic-list > row {
-  padding: 7px 10px; border-radius: 7px; background: transparent; color: var(--text); font-size: 13px;
+  padding: 8px 12px; border-radius: 6px; background: transparent; color: var(--text); font-size: 13px;
   box-shadow: none; outline: none;
 }
 .voice-window list.voice-mic-list > row:hover, .voice-window list.voice-mic-list > row:active,
 .voice-window list.voice-mic-list > row:selected { background: var(--soft); color: var(--text); }
 .voice-window .voice-check { -gtk-icon-size: 13px; color: var(--accent); }
 .voice-window button.voice-menu-more {
-  margin-top: 2px; border: none; border-top: 1px solid var(--line); border-radius: 0 0 7px 7px;
+  margin-top: 2px; border: none; border-top: 1px solid var(--line); border-radius: 0 0 6px 6px;
   background: transparent; color: var(--sub); font-size: 12.5px; font-weight: 400; min-height: 32px;
 }
 .voice-window button.voice-menu-more:hover { background: var(--soft); color: var(--text); border-color: var(--line); }
@@ -253,7 +270,7 @@ window.voice-window.csd:backdrop { border-color: var(--line); }
 .voice-window button:focus-visible, .voice-window dropdown > button:focus-visible, .voice-window switch:focus-visible,
 .voice-window spinbutton:focus-within:focus-visible, .voice-window popover row:focus-visible,
 .voice-window list.voice-mic-list > row:focus-visible {
-  outline: 2px solid alpha(var(--sub), 0.55); outline-offset: 1px;
+  outline: 2px solid alpha(var(--sub), 0.8); outline-offset: 1px;
 }
 /* Text fields (dictionary): same height, frame and surface as the drop-downs. */
 .voice-window entry {

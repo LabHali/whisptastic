@@ -98,6 +98,10 @@ leise, Rot heißt kein Signal oder Übersteuerung (ab −0,5 dBFS). Er endet nac
 gespeichert. Das **i** neben der Modellliste erklärt jedes Modell. **Fehlerton** hat einen Abspielknopf und ein **i**, das sagt, wann er
 kommt: bei einer gescheiterten Aufnahme oder einem gescheiterten Diktat und wenn der Agent den Text nicht übernommen hat.
 
+**Hardware** ist beim Öffnen zugeklappt; die Zeile zeigt die gewählte Hardware, Grafikkarte oder Prozessor.
+Aufgeklappt schaltest du dort die Grafikkarte an oder aus und stellst die Prozessor-Threads ein. Die Liste
+scrollt, so bleibt das Fenster kompakt.
+
 ## Mikrofone und Bluetooth
 
 - Die Geräteliste kommt bei jedem Start frisch von PipeWire, in den Einstellungen alle 2 s. Gelesen werden nur

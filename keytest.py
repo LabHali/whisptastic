@@ -102,6 +102,16 @@ def dictation_keys():
     return t('window.keys', key=label(extra), fixed=fixed) if extra else fixed
 
 
+def relay_notice(env=None):
+    """Lines to show when this shell runs without a dictation relay, else none. Only this shell is known: the relay
+    of a launcher (claude-voice, ...) sets WHISPTASTIC_RELAY for everything it starts; a pane of a multiplexer that
+    was started some other way, or a different terminal tab, cannot be seen from here."""
+    env = os.environ if env is None else env
+    if env.get('WHISPTASTIC_RELAY'):
+        return []
+    return [t('keytest.no_relay'), t('keytest.no_relay_limit')]
+
+
 def needs_protocol(name):
     """True when a key can only arrive with the kitty keyboard protocol in common terminals.
 
@@ -342,6 +352,8 @@ def main():
         return 130
     print()
     for line in advice(outcome, terminal, multiplexers, name, owner):
+        print(line)
+    for line in relay_notice():
         print(line)
     return {'ok': 0, 'aborted': 130}.get(outcome, 1)
 

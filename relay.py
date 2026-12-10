@@ -423,6 +423,7 @@ class Relay:
         self.reported = None  # the last delay reported for this delivery: None, 'late' or 'not_taken'
         self.window = None  # the dictation window (bridge.Dictation) that shows the handover, owned by the main loop
         self.dictation = None  # the window the dictation thread works with until its result arrives
+        self.last_text = None  # the last dictation, kept for "again" in memory only: never written, logged or sent
         self.closing = []  # closed windows, reaped without waiting
         self.waiting = None  # pending path held back while the user's own editor is open or the agent is busy
         self.waiting_until = 0.0
@@ -693,6 +694,8 @@ class Relay:
             agent = os.pidfd_open(self.pid)
             try:
                 window.start(self.host)
+                if self.last_text is not None:
+                    window.send('again')  # the window offers the last dictation once more (key R)
                 text = window.read_text(agent)
             finally:
                 os.close(agent)
@@ -720,9 +723,15 @@ class Relay:
             if error:
                 self.report('failed')
                 continue
+            if text is Dictation.AGAIN:
+                text = self.last_text
+                if text is None:
+                    self.report('failed')  # offered by a window that ran before: nothing is left to hand over
+                    continue
             if not text or self.status is not None:
                 self.close_window()
                 continue
+            self.last_text = text
             try:
                 path = pending_path(self.relay_id, create=True)
                 write_pending(path, text)
@@ -874,6 +883,7 @@ class Relay:
             self.report('late')
 
     def drop_pending(self):
+        self.last_text = None  # the relay ends or the session is over: the last dictation goes with it
         for path in (lambda: pending_path(self.relay_id), lambda: taking_path(pending_path(self.relay_id)),
                      lambda: editor_lock(self.relay_id)):
             try:

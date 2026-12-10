@@ -34,7 +34,8 @@ Leisten.
 | **M** | nächster Space-Modus |
 | **P** | Standard ↔ Mini (auch der Bild-im-Bild-Knopf, in Mini der Pfeile-Knopf) |
 | **S** | Einstellungen (nur bei ausgeschaltetem Mikro) |
-| **Esc** | schließen und verwerfen |
+| **R** | letztes Diktat erneut einfügen (nur Terminal-Agenten, siehe unten) |
+| **Esc** | schließen und verwerfen. Ab 30 s Audio, auch während der Erkennung: zweimal innerhalb von 2,5 s drücken. Der ×-Knopf fragt genauso |
 
 Der Mikrofon-Chip oben öffnet ein Menü mit allen Mikrofonen. Umschalten geht zwischen zwei Aufnahmen.
 
@@ -66,6 +67,11 @@ Oben im Fenster, werden gespeichert.
   OpenCode) und das Fenster; eingefügt wird nichts, die im Fehler genannte Diktiertaste fügt den Text ein. Ein Fehler
   schließt nach 30 s. Pi und OMP schließen das Fenster wie bisher sofort. Strg+Z im Agenten schließt
   das Fenster; eine noch laufende Aufnahme wird verworfen, ein fertiger Text kommt mit der nächsten Diktiertaste erneut.
+- **Letztes Diktat erneut.** Das Relay der Terminal-Agenten hält den zuletzt diktierten Text nur in seinem Arbeitsspeicher
+  (siehe [sicherheit.md](sicherheit.md)). Ging ein Diktat im Agenten schief (Entwurf verworfen, falsche Eingabe), das
+  Fenster mit der Diktiertaste öffnen und vor jeder Aufnahme **R** drücken (oder den Pfeil-Knopf oben): Derselbe Text
+  kommt wieder in den Entwurf des Agenten, mit allen üblichen Warteregeln. Mit dem Ende der Sitzung ist er weg. Ohne die
+  schwebende Ebene bietet das Fenster es nicht an.
 
 ## Einstellungen
 

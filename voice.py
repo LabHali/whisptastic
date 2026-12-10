@@ -492,6 +492,9 @@ class LevelMeter:
 
 
 class VoiceWindow:
+    close_armed_at = 0.0  # when Esc or × asked "discard?" last, see request_close
+    again_offered = False  # the relay holds a last dictation that this window may ask for (key R)
+
     def __init__(self, args):
         self.args = args
         self.loop = GLib.MainLoop()
@@ -657,6 +660,11 @@ class VoiceWindow:
         self.mic_chip = Gtk.MenuButton(child=chip, popover=self.mic_popover, focusable=False,
                                        valign=Gtk.Align.CENTER, css_classes=['voice-chip'])
         header.append(self.mic_chip)
+        # The relay's last dictation, once more (key R): only while --relay on the floating layer offers it and nothing
+        # is recorded yet, see refresh_again(). Lives in the header: the footer has no room without a wider window.
+        self.again_button = icon_button('document-revert-symbolic', t('tip.again'), self.use_again)
+        self.again_button.set_visible(False)
+        header.append(self.again_button)
         # Picture-in-picture, the usual mini-player symbol (Spotube, Cider). A bare chevron next to the
         # microphone menu read as a second drop-down.
         self.compact_button = icon_button('whisptastic-mini-symbolic', t('tip.compact'), self.toggle_view)
@@ -997,6 +1005,7 @@ class VoiceWindow:
             self.toggle_view('studio')  # details only fit the studio
         # Visible in the taskbar of the fallback window too, so background recording is never unnoticed.
         self.window.set_title(t('app.recording_title') if style == 'recording' else APP_NAME)
+        self.refresh_again()
 
     def retranslate(self):
         """Apply the interface language to every fixed text (state texts follow with the next state)."""
@@ -1006,6 +1015,8 @@ class VoiceWindow:
         self.space_hint.set_text(t(SPACE_HINT[self.space_mode]))
         self.new_hint.set_text(t('key.new'))
         self.discard_hint.set_text(t('key.discard'))
+        self.again_button.set_tooltip_text(t('tip.again'))
+        self.again_button.update_property([Gtk.AccessibleProperty.LABEL], [t('tip.again').split(' (')[0]])
         self.mode_selector.update_property([Gtk.AccessibleProperty.LABEL], [t('a11y.modes')])
         self.progress.update_property([Gtk.AccessibleProperty.LABEL], [t('a11y.progress')])
         for wave in (self.wave, self.pill_wave):
@@ -1093,7 +1104,28 @@ class VoiceWindow:
         self.state = 'closed'
         self.loop.quit()
 
+    def request_close(self):
+        """Esc and the close button: like Backspace, a long recording or a running transcription is not thrown away
+        by one stray press. From RESET_CONFIRM_SECONDS of audio on, the second press within RESET_CONFIRM_WINDOW closes."""
+        now = time.monotonic()
+        if (self.audio is not None and self.state in ('record', 'pause', 'transcribe')
+                and self.total_seconds() >= RESET_CONFIRM_SECONDS and now - self.close_armed_at > RESET_CONFIRM_WINDOW):
+            self.close_armed_at = now
+            self.warn(t('warn.close', length=clock(self.total_seconds())), 'close')
+            return
+        self.close_armed_at = 0.0
+        self.finish()
+
+    def close_pending(self):
+        """The "discard?" question is still on screen: progress texts must not paint over it."""
+        return bool(self.close_armed_at) and time.monotonic() - self.close_armed_at <= RESET_CONFIRM_WINDOW
+
     def close_request(self, *_):
+        self.request_close()
+        return True
+
+    def terminate(self, *_):
+        """SIGHUP, SIGINT, SIGTERM: the session ends, nobody is there to answer a question."""
         self.finish()
         return True
 
@@ -1197,7 +1229,7 @@ class VoiceWindow:
                 return True
             return False
         if key == Gdk.KEY_Escape:
-            self.finish()
+            self.request_close()
             return True
         if self.state == 'preview':
             return code in self.held or key in ENTER  # selection and Ctrl+C stay available
@@ -1213,6 +1245,9 @@ class VoiceWindow:
             return True
         if key == Gdk.KEY_p and self.state != 'closed':
             self.toggle_view()
+            return True
+        if key == Gdk.KEY_r and self.again_ready():
+            self.use_again()
             return True
         if self.state in ('transcribe', 'error', 'closed') or self.audio is None:
             return True
@@ -1372,7 +1407,8 @@ class VoiceWindow:
         elif value != self.last_progress:
             self.last_progress = value
             self.progress.set_fraction(value / 100)
-            self.detail.set_text(t('detail.percent', value=value))
+            if not self.close_pending():
+                self.detail.set_text(t('detail.percent', value=value))
 
     def parent_alive(self):
         if not self.args.host:
@@ -1397,15 +1433,38 @@ class VoiceWindow:
             if not data:
                 return False
             for state, reason in self.relay_input.feed(data):
-                if self.handed and self.state == 'handed':
+                if state == 'again':
+                    self.again_offered = True  # the relay holds the last dictation: key R may ask for it
+                    self.refresh_again()
+                elif self.handed and self.state == 'handed':
                     self.show_relay(state, reason)
         return True
 
-    def hand_over(self):
+    def again_ready(self):
+        """The last dictation of the relay can be asked for: offered by the relay, floating layer (the handover needs
+        it), nothing recorded in this window yet."""
+        return bool(self.again_offered and getattr(self.args, 'relay', False) and self.layered
+                    and self.state == 'pause' and self.pending_action is None and not self.handed
+                    and self.audio is not None and self.audio.segments == 0)
+
+    def refresh_again(self):
+        self.again_button.set_visible(self.again_ready())
+
+    def use_again(self):
+        """Key R or the button: the relay hands its last dictation to the agent again, exactly like a new one."""
+        if not self.again_ready():
+            return
+        try:
+            self.hand_over(again=True)
+        except Exception as exc:  # noqa: BLE001 - a lost pipe or a failing hand-over ends in the error view
+            self.fail(exc)
+
+    def hand_over(self, again=False):
         """--relay with the floating layer: the text goes to the relay now and the window stays until the relay reports
         the end of the handover. The keyboard goes back to the terminal (closing a dialog, Ctrl+Alt+V), the microphone
-        is closed and the lock is free for the next dictation."""
-        line = memoryview(json.dumps({'version': 1, 'text': self.payload}, ensure_ascii=False).encode('utf-8') + b'\n')
+        is closed and the lock is free for the next dictation. again: no text, only the request for the relay's last one."""
+        reply = {'version': 1, 'again': True} if again else {'version': 1, 'text': self.payload}
+        line = memoryview(json.dumps(reply, ensure_ascii=False).encode('utf-8') + b'\n')
         while line:
             line = line[os.write(self.out_fd, line):]
         self.handed = True
@@ -1575,7 +1634,7 @@ class VoiceWindow:
     def run(self):
         GLib.timeout_add(50, self.tick)
         for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
-            GLibUnix.signal_add(GLib.PRIORITY_HIGH, sig, self.close_request)
+            GLibUnix.signal_add(GLib.PRIORITY_HIGH, sig, self.terminate)
         try:
             try:
                 path = runtime_dir()
@@ -1609,7 +1668,7 @@ class VoiceWindow:
         return self.exit_code
 
 
-RELAY_STATES = ('delivering', 'waiting', 'late', 'not_taken', 'failed', 'done')
+RELAY_STATES = ('delivering', 'waiting', 'late', 'not_taken', 'failed', 'done', 'again')  # again: a last text is on offer
 RELAY_REASONS = ('busy', 'editor')  # why a text waits: the agent is busy, or the user's own editor is open
 RelayView = namedtuple('RelayView', 'kicker title detail style sound')
 

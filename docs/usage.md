@@ -33,7 +33,8 @@ view by itself. Light and dark follow the system, also while the window is open 
 | **M** | next Space mode |
 | **P** | standard ↔ mini (also the picture-in-picture button, in mini the arrows button) |
 | **S** | settings (only while the mic is off) |
-| **Esc** | close and discard |
+| **R** | insert the last dictation again (terminal agents only, see below) |
+| **Esc** | close and discard. From 30 s of audio, during transcription too: press twice within 2.5 s. The × button asks the same way |
 
 The mic chip at the top opens a menu with all microphones. Switching works between recordings.
 
@@ -64,6 +65,11 @@ Shown at the top of the window, saved for next time.
   error, one Esc closes the agent's open dialog (OpenCode's command list, for example) and the window; nothing is
   inserted, and the dictation key named in the error inserts the text. An error closes after 30 s. Pi and OMP close the window at once, as before. Ctrl+Z in the agent closes the window; a
   recording still running is discarded, a finished text is offered again by the next dictation key.
+- **Last dictation again.** The relay of the terminal agents keeps the last dictated text in its memory (only there,
+  see [security.md](security.md)). When a dictation went wrong in the agent (draft discarded, wrong prompt), open the
+  window with the dictation key and press **R** (or the arrow button at the top) before you record anything: the same
+  text goes into the agent's draft again, with all the usual waiting rules. It is gone when the session ends.
+  Without the floating layer the window does not offer it.
 
 ## Settings
 

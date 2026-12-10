@@ -4471,6 +4471,406 @@ class SoundTests(unittest.TestCase):
         self.assertIn('error_sound', voice.TEXT_SETTINGS)
 
 
+class CloseConfirmTests(unittest.TestCase):
+    """Esc and the close button ask once before they throw away a long recording, like Backspace does."""
+
+    def setUp(self):
+        KeyStateTests.setUp(self)
+        self.w.runtime = Path('/run/test')
+        self.clock = patch('voice.time.monotonic', return_value=1000.0)
+        self.now = self.clock.start()
+        self.addCleanup(self.clock.stop)
+
+    def down(self, key):
+        self.w.press(None, key, key, 0)
+
+    def at(self, seconds):
+        self.now.return_value = 1000.0 + seconds
+
+    def long_take(self, seconds=45):
+        self.w.audio.size = 32000 * seconds
+
+    def test_escape_asks_before_closing_a_long_recording(self):
+        self.long_take()
+        self.down(voice.Gdk.KEY_Escape)
+        self.assertEqual(self.w.state, 'pause')
+        self.w.loop.quit.assert_not_called()
+        self.assertIn('Esc', self.w.detail.set_text.call_args[0][0])
+        self.assertIn('noch einmal', self.w.detail.set_text.call_args[0][0])
+        self.assertIn('00:45', self.w.detail.set_text.call_args[0][0])
+        self.at(1)
+        self.down(voice.Gdk.KEY_Escape)
+        self.assertEqual((self.w.state, self.w.exit_code), ('closed', 1))
+        self.w.loop.quit.assert_called_once()
+
+    def test_the_close_button_asks_the_same_way_and_always_swallows_the_event(self):
+        self.long_take()
+        self.assertTrue(self.w.close_request())
+        self.assertEqual(self.w.state, 'pause')
+        self.at(1)
+        self.assertTrue(self.w.close_request())
+        self.assertEqual(self.w.state, 'closed')
+
+    def test_escape_and_the_close_button_confirm_each_other(self):
+        self.long_take()
+        self.down(voice.Gdk.KEY_Escape)
+        self.at(1)
+        self.w.close_request()
+        self.assertEqual(self.w.state, 'closed')
+
+    def test_short_recordings_close_at_once(self):
+        self.long_take(29)
+        self.down(voice.Gdk.KEY_Escape)
+        self.assertEqual(self.w.state, 'closed')
+
+    def test_the_limit_is_the_one_backspace_uses(self):
+        self.assertEqual(voice.RESET_CONFIRM_SECONDS, 30)
+        self.long_take(30)
+        self.down(voice.Gdk.KEY_Escape)
+        self.assertEqual(self.w.state, 'pause')
+
+    def test_the_question_runs_out(self):
+        self.long_take()
+        self.down(voice.Gdk.KEY_Escape)
+        self.at(voice.RESET_CONFIRM_WINDOW + 0.1)
+        self.down(voice.Gdk.KEY_Escape)
+        self.assertEqual(self.w.state, 'pause')  # too late: asked again instead of closing
+        self.at(voice.RESET_CONFIRM_WINDOW + 0.5)
+        self.down(voice.Gdk.KEY_Escape)
+        self.assertEqual(self.w.state, 'closed')
+
+    def test_a_question_for_backspace_is_not_an_answer_for_escape(self):
+        self.long_take()
+        with patch('voice.Audio'):
+            self.down(voice.Gdk.KEY_BackSpace)
+        self.at(0.5)
+        self.down(voice.Gdk.KEY_Escape)
+        self.assertEqual(self.w.state, 'pause')
+
+    def test_a_recording_in_progress_and_a_running_transcription_are_protected_too(self):
+        self.long_take()
+        for state in ('record', 'transcribe'):
+            with self.subTest(state=state):
+                self.w.state = state
+                self.w.close_armed_at = 0.0
+                self.w.close_request()
+                self.assertEqual(self.w.state, state)
+
+    def test_the_question_stays_visible_while_the_transcription_reports_progress(self):
+        self.long_take()
+        self.w.state = 'transcribe'
+        self.w.last_progress = None
+        self.w.audio.progress.return_value = 40
+        self.w.close_request()
+        self.w.detail.set_text.reset_mock()
+        voice.VoiceWindow.update_progress(self.w)
+        self.w.detail.set_text.assert_not_called()
+        self.at(voice.RESET_CONFIRM_WINDOW + 0.1)
+        self.w.audio.progress.return_value = 41
+        voice.VoiceWindow.update_progress(self.w)
+        self.assertIn('41', self.w.detail.set_text.call_args[0][0])
+
+    def test_nothing_to_lose_nothing_to_ask(self):
+        self.long_take()
+        for state in ('error', 'handed', 'preview', 'closed'):
+            with self.subTest(state=state):
+                self.w.state = state
+                self.w.close_request()
+                self.assertEqual(self.w.state, 'closed')
+        self.w.state = 'pause'
+        self.w.audio = None  # a failed start: no recording at all
+        self.w.close_request()
+        self.assertEqual(self.w.state, 'closed')
+
+    def test_signals_end_the_window_without_asking(self):
+        self.long_take()
+        self.assertTrue(self.w.terminate())  # SIGHUP / SIGINT / SIGTERM: nobody is there to answer
+        self.assertEqual(self.w.state, 'closed')
+        self.assertEqual(i18n.t('warn.close', length='00:45').count('Esc'), 1)
+
+    def test_both_languages_have_the_question(self):
+        for code in ('de', 'en'):
+            i18n.set_language(code)
+            try:
+                text = i18n.t('warn.close', length='00:45')
+            finally:
+                i18n.set_language('de')
+            self.assertIn('00:45', text)
+            self.assertIn('Esc', text)
+
+
+class RelayNoticeTests(unittest.TestCase):
+    """--key-test knows only its own shell: it says so when that shell runs without a dictation relay."""
+
+    def setUp(self):
+        import keytest
+        self.keytest = keytest
+
+    def test_silent_inside_a_relay_session(self):
+        self.assertEqual(self.keytest.relay_notice({'WHISPTASTIC_RELAY': 'relay-0123456789abcdef'}), [])
+
+    def test_names_the_launchers_when_the_variable_is_missing_or_empty(self):
+        for env in ({}, {'WHISPTASTIC_RELAY': ''}):
+            with self.subTest(env=env):
+                text = ' '.join(self.keytest.relay_notice(env))
+                for launcher in ('claude-voice', 'codex-voice', 'opencode-voice', 'aider-voice'):
+                    self.assertIn(launcher, text)
+
+    def test_says_what_it_cannot_know(self):
+        text = ' '.join(self.keytest.relay_notice({}))
+        self.assertIn('Shell', text)  # this shell only, not "your agent has no relay"
+        self.assertIn('Pi und OMP brauchen keinen Starter', text)  # they take the key through their own extension
+        self.assertIn('kann er nicht erkennen', text)  # and other panes stay unknown
+
+    def test_english_text(self):
+        i18n.set_language('en')
+        try:
+            text = ' '.join(self.keytest.relay_notice({}))
+        finally:
+            i18n.set_language('de')
+        self.assertIn('This shell', text)
+        self.assertIn('claude-voice', text)
+
+    def test_main_prints_it_after_the_advice_for_every_outcome(self):
+        import io
+        for outcome in ('ok', 'nothing', 'plain'):
+            with self.subTest(outcome=outcome):
+                out = io.StringIO()
+                with patch.dict(os.environ, {}, clear=False), \
+                        patch.object(self.keytest.os, 'isatty', return_value=True), \
+                        patch.object(self.keytest, 'detect', return_value=('kitty', [])), \
+                        patch.object(self.keytest, 'run_test', return_value=(outcome, b'')), \
+                        patch.object(self.keytest.hotkey, 'desktop_owner', return_value=None), \
+                        patch('sys.stdout', out):
+                    os.environ.pop('WHISPTASTIC_RELAY', None)
+                    self.keytest.main()
+                self.assertIn('claude-voice', out.getvalue())
+                out = io.StringIO()
+                with patch.dict(os.environ, {'WHISPTASTIC_RELAY': 'relay-0123456789abcdef'}), \
+                        patch.object(self.keytest.os, 'isatty', return_value=True), \
+                        patch.object(self.keytest, 'detect', return_value=('kitty', [])), \
+                        patch.object(self.keytest, 'run_test', return_value=(outcome, b'')), \
+                        patch.object(self.keytest.hotkey, 'desktop_owner', return_value=None), \
+                        patch('sys.stdout', out):
+                    self.keytest.main()
+                self.assertNotIn('claude-voice', out.getvalue())
+
+
+class LastDictationTests(unittest.TestCase):
+    """The relay keeps the last text in memory only; the window can ask for it again."""
+
+    def setUp(self):
+        import bridge
+        self.bridge = bridge
+        self.relay = load_relay()
+        self.runtime = Path(tempfile.mkdtemp())
+        self.runtime.chmod(0o700)
+        self.addCleanup(shutil.rmtree, self.runtime)
+        p = patch.object(bridge, 'runtime_dir', return_value=self.runtime)
+        p.start()
+        self.addCleanup(p.stop)
+        self.r = self.relay.Relay('OpenCode', ['/bin/true'], bridge.AGENTS['opencode'].key)
+        self.r.deliver = Mock()
+        self.notify = patch.object(self.relay, 'notify').start()
+        self.addCleanup(patch.stopall)
+
+    @staticmethod
+    def window():
+        return Mock(send=Mock(return_value=True), poll=Mock(return_value=True), child=Mock())
+
+    def result(self, text, window=None):
+        self.r.results.put((text, None, window or self.window()))
+        self.r.handle_results()
+
+    def test_the_reply_line_for_again_has_its_own_shape(self):
+        parse = self.bridge.Dictation.parse
+        self.assertIs(parse(b'{"version": 1, "again": true}'), self.bridge.Dictation.AGAIN)
+        for bad in (b'{"version": 1, "again": false}', b'{"version": 1, "again": "true"}', b'{"version": 1, "again": 1}',
+                    b'{"version": 1, "again": true, "text": "x"}', b'{"version": 2, "again": true}', b'{"again": true}'):
+            with self.subTest(bad=bad), self.assertRaises(backend.VoiceError):
+                parse(bad)
+
+    def test_a_dictation_is_remembered_in_memory(self):
+        self.assertIsNone(self.r.last_text)
+        self.result(b'Hallo Welt')
+        self.assertEqual(self.r.last_text, b'Hallo Welt')
+        self.result(b'Zweiter Text')
+        self.assertEqual(self.r.last_text, b'Zweiter Text')
+
+    def test_nothing_is_remembered_for_a_cancelled_or_failed_dictation(self):
+        self.result(b'Hallo')
+        self.result(None)
+        self.r.results.put((None, True, self.window()))
+        self.r.handle_results()
+        self.assertEqual(self.r.last_text, b'Hallo')  # the earlier one stays offered
+
+    def test_again_hands_the_remembered_text_over_like_a_new_one(self):
+        self.result(b'Hallo Welt')
+        self.r.deliver.reset_mock()
+        self.result(self.bridge.Dictation.AGAIN)
+        self.r.deliver.assert_called_once()
+        path = self.r.deliver.call_args[0][0]
+        self.assertEqual(json.loads(path.read_text()), {'version': 1, 'text': 'Hallo Welt'})
+        self.assertEqual(self.r.last_text, b'Hallo Welt')  # and can be asked for once more
+
+    def test_again_without_a_remembered_text_says_failed(self):
+        window = self.window()
+        self.result(self.bridge.Dictation.AGAIN, window)
+        self.r.deliver.assert_not_called()
+        window.send.assert_called_with('failed', None)
+
+    def test_the_window_is_told_only_when_there_is_something_to_offer(self):
+        class Quiet(self.bridge.Dictation):
+            def start(self, host, relay=True):
+                self.started = True
+
+            def read_text(self, parent):
+                return None
+        with patch.object(os, 'pidfd_open', return_value=os.open('/dev/null', os.O_RDONLY)):
+            first = Quiet()
+            first.send = Mock()
+            self.r.pid = os.getpid()
+            self.r.wake_w = os.open('/dev/null', os.O_WRONLY)
+            self.addCleanup(os.close, self.r.wake_w)
+            self.r.dictate(first)
+            first.send.assert_not_called()
+            self.r.last_text = b'Hallo'
+            second = Quiet()
+            second.send = Mock()
+            self.r.dictate(second)
+            second.send.assert_called_once_with('again')
+
+    def test_the_text_is_forgotten_when_the_relay_ends(self):
+        self.r.last_text = b'Hallo'
+        self.r.drop_pending()
+        self.assertIsNone(self.r.last_text)
+
+    def test_the_remembered_text_never_reaches_a_file_notification_or_state_line(self):
+        window = self.window()
+        self.result(b'Geheimer Satz', window)
+        path = self.bridge.pending_path(self.r.relay_id)
+        path.unlink()  # the agent took it: the pending file is gone, only the memory copy is left
+        self.assertEqual(list(self.runtime.rglob('*')), [path.parent])
+        self.notify.assert_not_called()
+        for call in window.send.call_args_list:
+            self.assertNotIn('Geheimer', str(call))
+
+
+class AgainWindowTests(unittest.TestCase):
+    """The studio offers the last dictation again (R) when the relay says there is one."""
+
+    def setUp(self):
+        with patch('voice.load_settings', return_value={}):
+            self.w = voice.VoiceWindow(SimpleNamespace(host='OpenCode', language='de', relay=True))
+        self.addCleanup(self.w.window.destroy)
+        self.in_r, self.in_w = os.pipe()
+        self.out_r, self.out_w = os.pipe()
+        for fd in (self.in_r, self.out_r, self.out_w):
+            self.addCleanup(os.close, fd)
+        self.addCleanup(lambda: self.in_w is not None and os.close(self.in_w))
+        os.set_blocking(self.in_r, False)
+        os.set_blocking(self.out_r, False)  # a request that never came is a failing test, not a hanging one
+        self.w.in_fd, self.w.out_fd = self.in_r, self.out_w
+        self.w.audio = SimpleNamespace(segments=0, size=0, close=Mock())
+        self.w.player = Mock()
+        lock = Path(tempfile.mkdtemp()) / 'whisptastic.lock'
+        self.addCleanup(shutil.rmtree, lock.parent)
+        self.w.lock = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(self.w.lock, fcntl.LOCK_EX)
+        self.layer = patch.object(voice, 'LayerShell')
+        self.shell = self.layer.start()
+        self.addCleanup(self.layer.stop)
+        self.w.layered = True
+        self.w.state, self.w.payload, self.w.held = 'pause', None, set()
+        self.w.shown_at = 0.0
+        self.w.activated_at = 0.0
+        self.w.active_once = True
+        self.w.window = Mock(wraps=self.w.window, is_active=Mock(return_value=True))
+        self.w.input_ready = Mock(return_value=True)
+        self.w.present_state(voice.t('state.ready'), '', '')
+
+    def send(self, *lines):
+        os.write(self.in_w, b''.join(json.dumps(line).encode() + b'\n' for line in lines))
+
+    def press(self, key=voice.Gdk.KEY_r, mods=0):
+        return self.w.press(None, key, 27, mods)
+
+    def test_the_relay_line_is_understood(self):
+        self.assertEqual(voice.relay_state(b'{"state": "again"}'), ('again', None))
+        self.assertIsNone(voice.relay_state(b'{"state": "again2"}'))
+
+    def test_hidden_until_the_relay_offers_it(self):
+        self.assertFalse(self.w.again_button.get_visible())
+        self.assertTrue(self.w.tick())
+        self.assertFalse(self.w.again_button.get_visible())
+        self.send({'state': 'again'})
+        self.assertTrue(self.w.tick())
+        self.w.present_state(voice.t('state.ready'), '', '')
+        self.assertTrue(self.w.again_button.get_visible())
+
+    def test_r_hands_the_request_over_and_the_window_shows_the_handover(self):
+        self.send({'state': 'again'})
+        self.w.tick()
+        self.assertTrue(self.press())
+        self.assertEqual(os.read(self.out_r, 4096), b'{"version": 1, "again": true}\n')
+        self.assertEqual(self.w.state, 'handed')
+        self.assertIsNone(self.w.lock)
+        self.shell.set_keyboard_mode.assert_called_with(self.w.window, self.shell.KeyboardMode.NONE)
+        self.assertEqual(self.w.status.get_text(), 'Wird eingefügt …')
+        self.assertFalse(self.w.again_button.get_visible())
+        self.send({'state': 'done'})
+        self.assertFalse(self.w.tick())
+        self.assertEqual(self.w.exit_code, 0)
+        self.assertFalse(self.w.result_due())  # nothing is printed on exit: the relay has the text
+
+    def test_the_button_does_the_same(self):
+        self.send({'state': 'again'})
+        self.w.tick()
+        self.w.again_button.emit('clicked')
+        self.assertEqual(os.read(self.out_r, 4096), b'{"version": 1, "again": true}\n')
+
+    def test_r_does_nothing_without_an_offer(self):
+        self.press()
+        with self.assertRaises(BlockingIOError):
+            os.read(self.out_r, 10)
+        self.assertEqual(self.w.state, 'pause')
+
+    def test_not_while_there_is_a_recording_and_not_with_a_modifier(self):
+        self.send({'state': 'again'})
+        self.w.tick()
+        self.press(mods=voice.Gdk.ModifierType.CONTROL_MASK)
+        self.w.audio.segments = 1
+        self.w.present_state(voice.t('state.paused'), '', '')
+        self.assertFalse(self.w.again_button.get_visible())
+        self.press()
+        self.w.audio.segments = 0
+        self.w.state = 'record'
+        self.press()
+        with self.assertRaises(BlockingIOError):
+            os.read(self.out_r, 10)
+
+    def test_without_the_floating_layer_there_is_no_offer(self):
+        self.w.layered = False  # a normal window cannot give the keyboard back, the text could not be handed over
+        self.send({'state': 'again'})
+        self.w.tick()
+        self.w.present_state(voice.t('state.ready'), '', '')
+        self.assertFalse(self.w.again_button.get_visible())
+
+    def test_the_offer_is_ignored_outside_relay_mode(self):
+        self.w.args = SimpleNamespace(host='Pi', language='de')
+        self.w.again_offered = True
+        self.w.present_state(voice.t('state.ready'), '', '')
+        self.assertFalse(self.w.again_button.get_visible())
+
+    def test_texts_in_both_languages(self):
+        for code in ('de', 'en'):
+            i18n.set_language(code)
+            try:
+                self.assertIn('(R)', i18n.t('tip.again'))
+            finally:
+                i18n.set_language('de')
+
+
 def tearDownModule():
     shutil.rmtree(voice.SETTINGS.parent, ignore_errors=True)  # the private settings folder of this test run
 

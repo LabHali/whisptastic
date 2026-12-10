@@ -80,6 +80,7 @@ class Dictation:
     The window runs in its own session, so Ctrl+Z in the terminal (killpg) never stops it.
     """
     KILL_AFTER = 1.2  # s after close() before a window that ignores SIGTERM is killed (by poll)
+    AGAIN = object()  # the window's reply when the user asked for the last dictation again (no text in it)
 
     def __init__(self):
         self.child = None
@@ -101,7 +102,8 @@ class Dictation:
             self.close()
 
     def read_text(self, parent):
-        """The cleaned text, or None if the dictation was cancelled or the harness (pidfd parent) ended."""
+        """The cleaned text, AGAIN if the window asked for the last text once more, or None if the dictation was
+        cancelled or the harness (pidfd parent) ended."""
         out = self.child.stdout
         try:
             chunks = bytearray()
@@ -132,6 +134,10 @@ class Dictation:
     @staticmethod
     def parse(raw):
         reply = json.loads(bytes(raw).decode('utf-8'))
+        if isinstance(reply, dict) and 'again' in reply:  # exactly {"version": 1, "again": true}, nothing else
+            if reply.get('version') == 1 and set(reply) == {'version', 'again'} and reply['again'] is True:
+                return Dictation.AGAIN
+            raise VoiceError('Invalid reply from the dictation window.')
         if not isinstance(reply, dict) or reply.get('version') != 1 or not isinstance(reply.get('text'), str):
             raise VoiceError('Invalid reply from the dictation window.')
         return clean_text(reply['text'].encode('utf-8'), speech=False).encode('utf-8')

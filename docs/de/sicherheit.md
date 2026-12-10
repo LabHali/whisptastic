@@ -54,6 +54,11 @@ nur lesbar.
   des Relays (Strg+G, in OpenCode Strg+Alt+G, in Aider Strg+X Strg+E). Danach öffnet deine eigene Editor-Taste deinen
   normalen Editor, und nur die nächste Diktiertaste bietet den Text erneut an, bis zu 10 Minuten lang. Gelöscht
   wird er bei der Übergabe und wenn das Relay endet, ein älterer beim nächsten Diktatstart oder beim Start eines Relays.
+- **Letztes Diktat erneut.** Neben dieser Datei hält das Relay den zuletzt fertigen Text im eigenen Prozessspeicher, damit
+  das Fenster ihn noch einmal anbieten kann (Taste R). Whisptastic schreibt ihn nie (keine Datei, kein Log, keine
+  Benachrichtigung, auch nicht in einer Zustandszeile ans Fenster), reicht ihn nur wie ein neues Diktat an den Agenten
+  weiter und verwirft ihn, wenn das Relay endet. Wie jeder Prozessspeicher kann er im Swap landen, wenn dein System
+  auslagert. Das Fenster erfährt nur, dass ein Text da ist, nicht was darin steht.
 - **Relay.** Die `*-voice`-Starter starten den Agenten auf einem privaten Pseudo-Terminal. Das Relay sieht
   jede Taste, die du dort tippst, wie jedes Terminal und jeder Multiplexer. Es speichert nichts Getipptes, schreibt nichts davon
   auf die Platte und reagiert nur auf die Diktiertasten (Strg+Alt+V und die Zusatztaste aus den Einstellungen). Die einzige Taste, die es selbst erzeugt, ist die Editor-Taste des Agenten, und

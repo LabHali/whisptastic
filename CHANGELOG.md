@@ -9,6 +9,27 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-10
+
+### Added
+
+- **Last dictation again.** The relay of the terminal agents keeps the last dictated text in its memory only (never
+  in a file, a log or a notification, gone when the session ends). The studio view offers it with key **R** or an
+  arrow button in the header, as long as nothing is recorded yet: the same text goes into the agent's draft again,
+  with the usual waiting rules. Only with the floating layer, because the hand-over needs it.
+- `whisptastic --key-test` says when the shell it runs in has no dictation relay (`claude --resume` and other
+  agents started without `claude-voice`, `codex-voice`, `opencode-voice` or `aider-voice` ignore the key), and
+  names the launchers. It only sees its own shell and says so. The troubleshooting pages name the cause and the fix.
+
+### Changed
+
+- **Esc and the close button (×) no longer discard a long take at once.** From 30 s of audio, also while the text is
+  being recognized, the first press asks "Discard 00:45 of audio? Press Esc or × again." and the second press within
+  2.5 s closes, like Backspace already did. Shorter takes close at once, and so do errors, the hand-over and signals
+  (SIGHUP, SIGINT, SIGTERM). Progress texts no longer paint over the question.
+- The window and the relay talk two more lines: the relay tells the window `{"state": "again"}` when it holds a last
+  text, the window asks with `{"version": 1, "again": true}`. Old windows and old relays ignore them.
+
 ## [1.13.2] - 2026-11-24
 
 ### Fixed
@@ -457,7 +478,8 @@ First release.
 - Settings: microphone with live test, model, GPU (AMD/Vulkan), threads, Space mode, language (English/German).
 - `install.sh` with `--check` and `--herdr`.
 
-[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.13.2...HEAD
+[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.14.0...HEAD
+[1.14.0]: https://github.com/LabHali/whisptastic/compare/v1.13.2...v1.14.0
 [1.13.2]: https://github.com/LabHali/whisptastic/compare/v1.13.1...v1.13.2
 [1.13.1]: https://github.com/LabHali/whisptastic/compare/v1.13.0...v1.13.1
 [1.13.0]: https://github.com/LabHali/whisptastic/compare/v1.12.1...v1.13.0

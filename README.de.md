@@ -109,7 +109,7 @@ Im Whisptastic-Fenster:
 | **Rücktaste** | Aufnahme verwerfen |
 | **P** | zwischen Standard- und Mini-Ansicht wechseln |
 | **S** | Einstellungen |
-| **Esc** | schließen, nichts wird eingefügt |
+| **Esc** | schließen, nichts wird eingefügt (ab 30 s Audio fragt es vorher) |
 
 Alle Tasten, Ansichten und Einstellungen: [docs/de/bedienung.md](docs/de/bedienung.md).
 

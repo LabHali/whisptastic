@@ -106,7 +106,7 @@ In the Whisptastic window:
 | **Backspace** | throw the recording away |
 | **P** | switch between standard and mini view |
 | **S** | settings |
-| **Esc** | close, nothing is inserted |
+| **Esc** | close, nothing is inserted (from 30 s of audio it asks first) |
 
 All keys, views and settings: [docs/usage.md](docs/usage.md).
 

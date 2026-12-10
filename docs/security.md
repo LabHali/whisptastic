@@ -50,6 +50,11 @@ The system library folder is the one of the distribution's loader: `/usr/lib64` 
   written atomically). The editor takes it only while the relay delivers it, at most 8 s after the relay's own editor
   key (Ctrl+G, in OpenCode Ctrl+Alt+G, in Aider Ctrl+X Ctrl+E). After that your own editor key opens your normal editor, and only the next dictation key offers the text again, for up to 10 minutes. It is deleted when it is
   delivered and when the relay ends, an older one when the next dictation starts or a relay starts.
+- **Last dictation again.** Besides that file, the relay keeps the last finished text in its own process memory so the
+  window can offer it once more (key R). It is never written by Whisptastic (no file, no log, no notification, not in
+  any state line to the window), only handed to the agent like a new dictation, and dropped when the relay ends. Like
+  any process memory it can end up in swap if your system swaps to disk. The window only learns that a text exists, not
+  what it says.
 - **Relay.** The `*-voice` launchers run the agent on a private pseudo terminal. The relay sees every key you
   type there, like any terminal or multiplexer does. It keeps nothing you type, writes none of it to disk and only acts on
   the dictation keys (Ctrl+Alt+V and the extra key from the settings). The only key it creates itself is the agent's editor key, and only after a finished dictation.

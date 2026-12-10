@@ -1045,10 +1045,12 @@ class VoiceWindow:
             pass
 
     def warn(self, text, kind):
-        """Unusual situations need words: show them, and leave the pill once per kind and recording."""
+        """Unusual situations need words: show them, and leave the pill once per kind and recording
+        (confirmations always leave the pill so the question is visible)."""
         self.detail.set_text(text)
-        if text and self.view == 'pill' and kind not in self.warned:
-            self.warned.add(kind)
+        if text and self.view == 'pill' and (kind in ('close', 'reset') or kind not in self.warned):
+            if kind not in ('close', 'reset'):
+                self.warned.add(kind)
             self.toggle_view('studio')
 
     def on_space_mode(self, button, mode):
@@ -1089,7 +1091,7 @@ class VoiceWindow:
     def check_muted(self, db):
         """Warn (once per recording) when the microphone delivers near-digital silence."""
         self.quiet_ticks = self.quiet_ticks + 1 if db < MUTED_DB else 0
-        if self.quiet_ticks == MUTED_TICKS:
+        if self.quiet_ticks == MUTED_TICKS and not self.close_pending():
             self.warn(t('warn.muted'), 'muted')
         elif self.quiet_ticks == 0 and self.detail.get_text() == t('warn.muted'):
             self.detail.set_text(self.recording_hint)
@@ -1203,6 +1205,7 @@ class VoiceWindow:
             return
         self.pending_action = None
         self.record_key = None
+        self.close_armed_at = 0.0
         self.payload = None
         self.last_progress = None
         self.meter.reset()
@@ -1225,10 +1228,14 @@ class VoiceWindow:
             # The window controller runs in the capture phase, before the menu. Keys belong to the open
             # menu: Esc only closes it, Space/Enter must never start or finish a recording behind it.
             if key == Gdk.KEY_Escape:
+                self.held.add(code)
                 self.mic_popover.popdown()
                 return True
             return False
         if key == Gdk.KEY_Escape:
+            if code in self.held:
+                return True  # held Esc never confirms its own discard question
+            self.held.add(code)
             self.request_close()
             return True
         if self.state == 'preview':
@@ -1368,6 +1375,7 @@ class VoiceWindow:
     def start_recording(self, keycode, start_key=None):
         self.audio.start(self.microphone())
         self.record_key = keycode
+        self.close_armed_at = 0.0
         self.state = 'record'
         self.quiet_ticks = 0
         self.pacer = FramePacer()
@@ -1381,6 +1389,7 @@ class VoiceWindow:
     def pause(self):
         recorded = self.audio.stop()
         self.record_key = None
+        self.close_armed_at = 0.0
         self.state = 'pause'
         self.deadline = None  # recorded audio is never discarded by a timeout; Esc or Backspace does that
         count = self.audio.segments
@@ -1391,6 +1400,7 @@ class VoiceWindow:
 
     def transcribe(self):
         self.audio.transcribe(self.args.language, engine_options(load_settings()), dictation_words())
+        self.close_armed_at = 0.0
         self.state = 'transcribe'
         self.present_state(t('state.processing'), t('status.transcribing'), t('detail.local'), 'processing',
                            seconds=self.total_seconds())
@@ -1534,12 +1544,13 @@ class VoiceWindow:
                 if elapsed >= 1.5 and not self.audio.size_since_start:
                     raise VoiceError(t('error.no_signal'))
                 self.elapsed.set_text(clock(total))
-                if total >= HOLD_SECONDS - LIMIT_WARNING and self.capture_live:
+                if total >= HOLD_SECONDS - LIMIT_WARNING and self.capture_live and not self.close_pending():
                     self.warn(t('warn.limit', left=clock(HOLD_SECONDS - total)), 'limit')
                 if not self.capture_live and self.audio.size_since_start:
                     self.capture_live = True  # first PCM arrived: speech is captured from now on
                     self.status.set_text('')
-                    self.detail.set_text(self.recording_hint)
+                    if not self.close_pending():
+                        self.detail.set_text(self.recording_hint)
                     self.set_dot('live')
                 frames = self.audio.frames()
                 if frames is not None:
@@ -1561,7 +1572,8 @@ class VoiceWindow:
                     elif self.window.is_active() and self.held:
                         # Do not return keyboard focus while Enter could repeat into the harness.
                         self.progress.set_fraction(1)
-                        self.detail.set_text(t('detail.release'))
+                        if not self.close_pending():
+                            self.detail.set_text(t('detail.release'))
                         if time.monotonic() - self.ready_at > 10:
                             raise VoiceError(t('error.no_release'))
                     elif self.args.host and getattr(self.args, 'relay', False) and self.layered:

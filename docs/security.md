@@ -83,11 +83,14 @@ The system library folder is the one of the distribution's loader: `/usr/lib64` 
   process list (`/proc/<pid>/cmdline`), as with any program argument. Do not put secrets in the dictionary.
 - **Desktop check** in the settings: to warn about a taken key, Whisptastic asks KDE (`gdbus`, kglobalaccel) or GNOME
   (`gsettings`) which shortcut uses it. Read only, with a 2 s limit, nothing is changed.
-- The dictation window marks itself not dumpable, so other programs cannot read its memory or files through `/proc`.
+- The dictation window and the relay mark themselves not dumpable and disable core dumps, so other programs cannot read
+  their memory or files through `/proc` and a crash does not write process memory to disk. The relay does this after
+  starting the agent, so the agent itself is not affected.
 - Live level and mic test read the same recording. There is no second mic access.
-- **Window state** (claude-voice, codex-voice, opencode-voice, aider-voice): after the text line the relay tells the
-  window how the handover goes, as JSON lines on the window's stdin (`{"state":"late"}`). The window takes only six
-  known states and two reasons, at most 256 bytes per line and 4 KiB per read; anything else is dropped. The agent's
+- **Window state** (claude-voice, codex-voice, opencode-voice, aider-voice): the relay tells the window when a last
+  dictation is available (`{"state":"again"}`) and, after the text line, how the handover goes, as JSON lines on the
+  window's stdin (`{"state":"late"}`). The window takes only seven known states and two reasons, at most 256 bytes per
+  line and 4 KiB per read; anything else is dropped. The agent's
   name it shows comes from its own `--host`, never from these lines. The relay writes without blocking: a window that
   does not read counts as closed, then a desktop notification takes over. The window runs in its own session, so
   Ctrl+Z in the agent cannot stop it with the microphone lock held; it gives up the lock and the microphone as soon
@@ -95,7 +98,8 @@ The system library folder is the one of the distribution's loader: `/usr/lib64` 
 - **Error sound:** `/usr/bin/pw-play` plays one of three bundled `.oga` files, outside bubblewrap. It gets a fixed path
   built only from the three known choices (never from text in `settings.json`), no shell, `/` as working folder,
   only `XDG_RUNTIME_DIR` and `PIPEWIRE_RUNTIME_DIR` from the environment, no network and no user data.
-- **Hand-over** to the agent goes through a private pipe as JSON `{"version":1,"text":"…"}`. Pi and OMP insert it with
+- **Hand-over** to the agent goes through a private pipe as JSON `{"version":1,"text":"…"}` (or `{"version":1,"again":true}`
+  to repeat the relay's last dictation). Pi and OMP insert it with
   `ctx.ui.setEditorText()`. The terminal agents read it from their external editor file. Sending is always your key.
 - While Whisptastic is open and until the text is handed over, the relay removes Enter from what you type into the
   terminal (outside of pastes), so the agent cannot send its draft by accident. Other keys reach the agent as usual.

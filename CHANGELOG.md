@@ -9,6 +9,26 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [Unreleased]
 
+## [1.14.1] - 2026-12-10
+
+### Fixed
+
+- Holding **Esc** (key repeat) on a long recording no longer confirms its own discard question. You must release and
+  press Esc again to discard.
+- The 1-minute recording-limit warning (and muted-mic / release-key notices) no longer overwrite the close confirmation
+  question while it is active.
+- A second close or discard confirmation in the mini view always switches back to the standard view so the question is
+  never hidden.
+- The terminal relay now disables core dumps (`RLIMIT_CORE=0`, `PR_SET_DUMPABLE=0`) after spawning the agent, matching
+  the dictation window without affecting the agent process.
+- Security docs updated to list all seven relay states (`again` included) and the relay's core-dump hardening; usage
+  docs clarify that the repeat arrow button is in the standard view.
+
+### Changed
+
+- README (English and German) now introduces Whisptastic as a local Linux voice dictation tool that works standalone or
+  with local-model and cloud terminal agents, rather than leading with Claude Code.
+
 ## [1.14.0] - 2026-12-10
 
 ### Added

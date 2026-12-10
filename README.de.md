@@ -1,5 +1,5 @@
 <p align="center">
-  <img alt="whisptastic: lokales Diktat für Coding-Agenten" src="docs/assets/banner.png" width="100%">
+  <img alt="whisptastic: lokales Diktat für Linux" src="docs/assets/banner.png" width="100%">
 </p>
 
 <p align="center">
@@ -12,18 +12,25 @@
 
 ## Was es ist
 
-Sprechen geht schneller als Tippen. Die meisten Diktat-Tools schicken deine Stimme dafür erst in eine Cloud.
+Whisptastic ist ein **lokales Diktat-Werkzeug für Linux**. Es nimmt deine Stimme auf und macht daraus **auf deinem
+eigenen Rechner** Text — ohne Cloud, ohne Netzwerk beim Diktieren.
 
-Whisptastic nimmt deine Stimme auf, macht daraus **auf deinem eigenen Rechner** Text und legt ihn als bearbeitbaren
-Entwurf in deinen Coding-Agenten. Du liest, korrigierst und drückst selbst Enter. Vorher wird nichts gesendet.
+Du nutzt es eigenständig als Diktatfenster mit Kopieren-Knopf oder verbunden mit einem Terminal-Agenten, in dem der
+Text als bearbeitbarer Entwurf landet. Du liest, korrigierst und drückst selbst Enter. Vorher wird nichts gesendet.
 
-Läuft mit **Claude Code**, **Codex**, **OpenCode**, **Aider**, **Pi** und **OMP** in einer Terminal-Sitzung, und ohne Agent als Diktatfenster mit
-Kopieren-Knopf. Weitere Agenten sind geplant, siehe [Roadmap](#roadmap).
+Weil Whisptastic nur den Entwurf schreibt, kann auf Wunsch die ganze Kette lokal bleiben: Agenten wie **OpenCode** und
+**Aider** lassen sich mit einem lokalen Modell betreiben (zum Beispiel über Ollama, siehe
+[Lokale Modelle](docs/de/einrichtung.md#lokale-modelle)), und das eigenständige Fenster arbeitet mit jeder lokalen
+Anwendung zusammen. Unterstützte Terminal-Agenten sind heute **OpenCode**, **Aider**, **Pi**, **OMP**, **Claude Code**
+und **Codex**. Weitere sind geplant, siehe [Roadmap](#roadmap).
 
 ## Features
 
 - **Nur lokal.** Aufnahme und Spracherkennung laufen in Sandboxen ohne Netzwerk. Audio wird nie auf der Festplatte
   gespeichert, es liegt als namenlose Datei im Arbeitsspeicher.
+- **Eigenständig oder mit lokalen und Cloud-Agenten.** Nutze das eigene Fenster mit Kopieren-Knopf für beliebige
+  Programme, oder übergib Entwürfe direkt an **OpenCode**, **Aider** (beide mit lokalen Modellen nutzbar), **Pi**,
+  **OMP**, **Claude Code** und **Codex**.
 - **Entwurf, nie senden.** Whisptastic schreibt nur ins Eingabefeld. Abschicken ist immer dein eigenes Enter.
 - **Mikro nur auf Ansage.** Das Mikrofon startet nur, wenn du Space, Enter oder den Aufnahmeknopf drückst oder den
   Pegeltest in den Einstellungen startest. Nie von selbst.
@@ -67,7 +74,8 @@ Fachwörtern kommen andere Zahlen raus. Messen und Modelle ergänzen: [docs/de/m
 - Getestet: **Fedora 44 mit KDE Plasma 6**: alles, mit echtem Mikro und AMD-Grafikkarte. **Debian 13, Ubuntu 24.04,
   Arch Linux**: Installer, Unit-Tests und Spracherkennung (Prozessor) im Container, noch nicht auf echtem Desktop.
 - Grafikkarte optional. Genutzt werden nur **AMD**-Karten (Mesa RADV, Vulkan). Alles andere rechnet auf dem Prozessor.
-- Mindestens eins davon: Claude Code, Codex, OpenCode, Aider, Pi, OMP. Oder keins, dann nutzt du das eigenständige Fenster.
+- Läuft eigenständig als Diktatfenster oder mit einem unterstützten Terminal-Agenten: OpenCode, Aider, Pi, OMP,
+  Claude Code oder Codex.
 
 ### Installieren
 
@@ -85,15 +93,15 @@ Erweiterungsdatei für Pi und OMP an.
 
 ### Benutzen
 
-| Agent | Starten | Diktieren |
+| Ziel | Starten | Diktieren |
 | --- | --- | --- |
-| Claude Code | `claude-voice` (statt `claude`, alle Argumente gehen durch) | **Meta+Leertaste** oder **Strg+Alt+V** |
-| Codex | `codex-voice` (statt `codex`) | **Meta+Leertaste** oder **Strg+Alt+V** |
-| OpenCode | `opencode-voice` (statt `opencode`) | **Meta+Leertaste** oder **Strg+Alt+V** |
+| Eigenständig (jedes Programm) | Anwendungsmenü › **Whisptastic** (oder `whisptastic`) | Text kommt über den Kopieren-Knopf in die Zwischenablage |
+| OpenCode | `opencode-voice` (statt `opencode`, alle Argumente gehen durch) | **Meta+Leertaste** oder **Strg+Alt+V** |
 | Aider | `aider-voice` (statt `aider`) | **Meta+Leertaste** oder **Strg+Alt+V** |
 | Pi | wie immer, nach `/reload` | `/voice`, **Meta+Leertaste** oder **Strg+Alt+V** |
 | OMP | wie immer, nach einem Neustart | `/voice-local`, **Meta+Leertaste** oder **Strg+Alt+V** |
-| keiner | Anwendungsmenü › **Whisptastic** | Text kommt über den Kopieren-Knopf in die Zwischenablage |
+| Claude Code | `claude-voice` (statt `claude`) | **Meta+Leertaste** oder **Strg+Alt+V** |
+| Codex | `codex-voice` (statt `codex`) | **Meta+Leertaste** oder **Strg+Alt+V** |
 
 Strg+Alt+V geht in jedem Terminal (xterm braucht `metaSendsEscape: true`). Meta+Leertaste (die Windows-Taste) braucht nur eine Hand, geht, wo das Terminal die
 Meta-Taste meldet (getestet in Konsole und WezTerm, `whisptastic --key-test` prüft deins), und lässt sich in den Einstellungen ändern. Wörter, die du auf deine Art
@@ -141,8 +149,8 @@ und drückt nie Enter.
 Geplant, noch nicht unterstützt. Jeder Punkt bekommt einen Adapter und gilt erst nach einem echten Test als unterstützt:
 
 - Weitere Agenten: Gemini CLI, Cursor Agent CLI
-- Agenten mit lokalen Modellen (Ollama, llama.cpp und ähnliche), damit die ganze Kette von der Stimme bis zur Antwort
-  auf deinem Rechner bleibt
+- Eigene Adapter für Agenten mit lokalen Modellen (Ollama, llama.cpp und ähnliche) — heute geht das über OpenCode oder
+  Aider mit lokalem Modell oder über das eigenständige Fenster
 - Grafikkarten außer AMD (Vulkan auf Intel und NVIDIA)
 - Weitere Distributionen mit echtem Desktop getestet, nicht nur im Container
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img alt="whisptastic: local voice dictation for coding agents" src="docs/assets/banner.png" width="100%">
+  <img alt="whisptastic: local voice dictation for Linux" src="docs/assets/banner.png" width="100%">
 </p>
 
 <p align="center">
@@ -12,18 +12,24 @@
 
 ## What it is
 
-You talk faster than you type. Most dictation tools send your voice to a cloud service first.
+Whisptastic is a **local voice dictation tool for Linux**. It records your voice and turns it into text **on your own
+machine** — no cloud, no network during dictation.
 
-Whisptastic records your voice, turns it into text **on your own machine** and drops the text into your coding agent
-as an editable draft. You read it, fix it, press Enter yourself. Nothing is sent before that.
+Use it on its own as a dictation window with a copy button, or connect it to a terminal agent where the text lands as
+an editable draft. You read it, fix it, and press Enter yourself. Nothing is sent before that.
 
-It works with **Claude Code**, **Codex**, **OpenCode**, **Aider**, **Pi** and **OMP** in a terminal session, and on its own as a dictation window
-with a copy button. More agents are planned, see [Roadmap](#roadmap).
+Because Whisptastic only writes the draft, the whole chain can stay local if you want: agents such as **OpenCode** and
+**Aider** can be configured with a local model (for example via Ollama, see [Local models](docs/setup.md#local-models)),
+and the standalone window works with any local app. Supported terminal agents today are **OpenCode**, **Aider**, **Pi**,
+**OMP**, **Claude Code** and **Codex**. More are planned, see [Roadmap](#roadmap).
 
 ## Features
 
 - **Local only.** Recording and speech recognition run in sandboxes without network access. Audio is never saved to
   disk, it lives in a nameless file in memory.
+- **Standalone or with local and cloud agents.** Use the standalone window with a copy button for any app, or hand
+  drafts directly to **OpenCode**, **Aider** (both configurable with local models), **Pi**, **OMP**, **Claude Code** and
+  **Codex**.
 - **Draft, never send.** Whisptastic only writes into the input field. Sending is always your own Enter.
 - **Mic only when you ask.** The microphone starts only when you press Space, Enter or the record button, or run the
   level test in the settings. Never on its own.
@@ -66,7 +72,8 @@ different numbers. How to measure and add models: [docs/models.md](docs/models.m
 - Tested: **Fedora 44 with KDE Plasma 6**: everything, with a real mic and an AMD GPU. **Debian 13, Ubuntu 24.04,
   Arch Linux**: installer, unit tests and speech recognition (CPU) in containers, not yet on a real desktop.
 - GPU optional. Only **AMD** cards (Mesa RADV, Vulkan) are used. Everything else runs on the CPU.
-- At least one of: Claude Code, Codex, OpenCode, Aider, Pi, OMP. Or none, then you use the standalone window.
+- Works on its own as a standalone dictation window, or with a supported terminal agent: OpenCode, Aider, Pi, OMP,
+  Claude Code or Codex.
 
 ### Install
 
@@ -83,15 +90,15 @@ versions before 1.10.0 (with a backup). It only adds its own extension file for 
 
 ### Use it
 
-| Agent | Start | Dictate |
+| Target | Start | Dictate |
 | --- | --- | --- |
-| Claude Code | `claude-voice` (instead of `claude`, all arguments pass through) | **Meta+Space** or **Ctrl+Alt+V** |
-| Codex | `codex-voice` (instead of `codex`) | **Meta+Space** or **Ctrl+Alt+V** |
-| OpenCode | `opencode-voice` (instead of `opencode`) | **Meta+Space** or **Ctrl+Alt+V** |
+| Standalone (any app) | app menu › **Whisptastic** (or `whisptastic`) | text goes to the clipboard via the copy button |
+| OpenCode | `opencode-voice` (instead of `opencode`, all arguments pass through) | **Meta+Space** or **Ctrl+Alt+V** |
 | Aider | `aider-voice` (instead of `aider`) | **Meta+Space** or **Ctrl+Alt+V** |
 | Pi | as usual, after `/reload` | `/voice`, **Meta+Space** or **Ctrl+Alt+V** |
 | OMP | as usual, after a restart | `/voice-local`, **Meta+Space** or **Ctrl+Alt+V** |
-| none | app menu › **Whisptastic** | text goes to the clipboard via the copy button |
+| Claude Code | `claude-voice` (instead of `claude`) | **Meta+Space** or **Ctrl+Alt+V** |
+| Codex | `codex-voice` (instead of `codex`) | **Meta+Space** or **Ctrl+Alt+V** |
 
 Ctrl+Alt+V works in every terminal (xterm needs `metaSendsEscape: true`). Meta+Space (the Windows key) needs one hand, works where the terminal reports the
 Meta key (tested in Konsole and WezTerm), `whisptastic --key-test` checks yours, and it can be changed in the settings. Words you want spelled your way go
@@ -138,8 +145,8 @@ never presses Enter.
 Planned, not supported yet. Each one gets an adapter and is only listed as supported after a real test:
 
 - More agents: Gemini CLI, Cursor Agent CLI
-- Agents on local models (Ollama, llama.cpp and similar), so the whole chain from voice to answer stays on your
-  machine
+- Dedicated adapters for local-model agents (Ollama, llama.cpp and similar) — today this works via OpenCode or Aider
+  with a local model, or via the standalone window
 - GPUs other than AMD (Vulkan on Intel and NVIDIA)
 - More distributions tested with a real desktop, not only in containers
 

@@ -67,7 +67,7 @@ Shown at the top of the window, saved for next time.
   recording still running is discarded, a finished text is offered again by the next dictation key.
 - **Last dictation again.** The relay of the terminal agents keeps the last dictated text in its memory (only there,
   see [security.md](security.md)). When a dictation went wrong in the agent (draft discarded, wrong prompt), open the
-  window with the dictation key and press **R** (or the arrow button at the top) before you record anything: the same
+  window with the dictation key and press **R** (or the arrow button at the top in standard view) before you record anything: the same
   text goes into the agent's draft again, with all the usual waiting rules. It is gone when the session ends.
   Without the floating layer the window does not offer it.
 

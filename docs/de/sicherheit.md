@@ -88,12 +88,14 @@ nur lesbar.
   der Prozessliste sehen (`/proc/<pid>/cmdline`), wie bei jedem Programmargument. Keine Geheimnisse ins Wörterbuch.
 - **Desktop-Prüfung** in den Einstellungen: Um vor einer belegten Taste zu warnen, fragt Whisptastic KDE (`gdbus`,
   kglobalaccel) oder GNOME (`gsettings`), welches Kürzel sie nutzt. Nur lesend, höchstens 2 s, nichts wird geändert.
-- Das Diktierfenster markiert sich als „not dumpable“. Andere Programme können seinen Speicher und seine Dateien nicht über
-  `/proc` lesen.
+- Das Diktierfenster und das Relay markieren sich als „not dumpable“ und schalten Core-Dumps ab. Andere Programme
+  können ihren Speicher und ihre Dateien nicht über `/proc` lesen, und ein Absturz schreibt keinen Prozessspeicher auf
+  die Platte. Das Relay tut dies erst nach dem Start des Agenten, sodass der Agent selbst unberührt bleibt.
 - Live-Pegel und Mikrotest lesen dieselbe Aufnahme. Es gibt keinen zweiten Mikrofonzugriff.
-- **Fensterzustand** (claude-voice, codex-voice, opencode-voice, aider-voice): Nach der Textzeile meldet das Relay dem
-  Fenster, wie die Übergabe läuft, als JSON-Zeilen auf dessen stdin (`{"state":"late"}`). Das Fenster nimmt nur sechs
-  bekannte Zustände und zwei Gründe an, höchstens 256 Byte pro Zeile und 4 KiB pro Lesen; alles andere wird verworfen.
+- **Fensterzustand** (claude-voice, codex-voice, opencode-voice, aider-voice): Das Relay meldet dem Fenster, wenn ein
+  letztes Diktat bereitliegt (`{"state":"again"}`), und nach der Textzeile, wie die Übergabe läuft, als JSON-Zeilen auf
+  dessen stdin (`{"state":"late"}`). Das Fenster nimmt nur sieben bekannte Zustände und zwei Gründe an, höchstens
+  256 Byte pro Zeile und 4 KiB pro Lesen; alles andere wird verworfen.
   Den Agentennamen, den es zeigt, kennt es aus seinem eigenen `--host`, nie aus diesen Zeilen. Das Relay schreibt, ohne
   zu blockieren: Ein Fenster, das nicht liest, gilt als geschlossen, dann übernimmt eine Desktop-Meldung. Das Fenster
   läuft in eigener Sitzung, Strg+Z im Agenten kann es also nicht mit gehaltener Mikrofon-Sperre anhalten; Sperre und
@@ -102,7 +104,8 @@ nur lesbar.
   bekommt einen festen Pfad, gebildet nur aus den drei bekannten Auswahlen (nie aus Text in `settings.json`), keine
   Shell, `/` als Arbeitsordner, aus der Umgebung nur `XDG_RUNTIME_DIR` und `PIPEWIRE_RUNTIME_DIR`, kein Netz, keine
   Nutzerdaten.
-- **Übergabe** an den Agenten über eine private Pipe als JSON `{"version":1,"text":"…"}`. Pi und OMP fügen sie mit
+- **Übergabe** an den Agenten über eine private Pipe als JSON `{"version":1,"text":"…"}` (oder
+  `{"version":1,"again":true}`, um das letzte Diktat des Relays erneut anzufordern). Pi und OMP fügen sie mit
   `ctx.ui.setEditorText()` ein. Die Terminal-Agenten lesen sie aus ihrer Datei für den externen Editor. Abschicken ist
   immer deine Taste.
 - Solange Whisptastic offen ist und bis der Text übergeben ist, entfernt das Relay Enter aus dem, was du ins Terminal

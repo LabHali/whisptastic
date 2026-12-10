@@ -997,12 +997,16 @@ class Audio:
                 self.out.close()
 
 
-def harden_process():
-    os.umask(0o077)
+def disable_core_dumps():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     # Not dumpable: with ptrace_scope=0, other programs of the same user could otherwise read
     # Whisptastic's memory and its nameless audio files via /proc/PID/fd.
     import ctypes
     if ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0) != 0:  # PR_SET_DUMPABLE = 4
         raise OSError(ctypes.get_errno(), 'prctl(PR_SET_DUMPABLE) failed')
+
+
+def harden_process():
+    os.umask(0o077)
+    disable_core_dumps()
     os.chdir('/')

@@ -28,7 +28,7 @@ import threading
 import time
 import tty
 
-from backend import VoiceError
+from backend import VoiceError, disable_core_dumps
 import hotkey
 import keytest
 from bridge import (AGENTS, FAIL_SECONDS, KEEP_SECONDS, LATE_SECONDS, RELAY_ID, TAKE_SECONDS, TAKING, Dictation,
@@ -459,6 +459,7 @@ class Relay:
             signal.signal(sig, lambda s, _f: self.signals.append(s))
         signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C is a byte for the agent; kill -INT is ignored
         self.pid, self.master = spawn(self.argv, self.attrs, window_size(0), (wake_r, wake_w))
+        disable_core_dumps()  # after spawn so the agent keeps its own dumpable/core settings
         os.set_blocking(self.master, False)
         try:
             self.raw()

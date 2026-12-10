@@ -4484,6 +4484,9 @@ class CloseConfirmTests(unittest.TestCase):
     def down(self, key):
         self.w.press(None, key, key, 0)
 
+    def up(self, key):
+        self.w.release(None, key, key, 0)
+
     def at(self, seconds):
         self.now.return_value = 1000.0 + seconds
 
@@ -4498,6 +4501,11 @@ class CloseConfirmTests(unittest.TestCase):
         self.assertIn('Esc', self.w.detail.set_text.call_args[0][0])
         self.assertIn('noch einmal', self.w.detail.set_text.call_args[0][0])
         self.assertIn('00:45', self.w.detail.set_text.call_args[0][0])
+        self.at(0.5)
+        self.down(voice.Gdk.KEY_Escape)  # held Esc (key repeat) never discards
+        self.assertEqual(self.w.state, 'pause')
+        self.w.loop.quit.assert_not_called()
+        self.up(voice.Gdk.KEY_Escape)
         self.at(1)
         self.down(voice.Gdk.KEY_Escape)
         self.assertEqual((self.w.state, self.w.exit_code), ('closed', 1))
@@ -4532,8 +4540,10 @@ class CloseConfirmTests(unittest.TestCase):
     def test_the_question_runs_out(self):
         self.long_take()
         self.down(voice.Gdk.KEY_Escape)
+        self.up(voice.Gdk.KEY_Escape)
         self.at(voice.RESET_CONFIRM_WINDOW + 0.1)
         self.down(voice.Gdk.KEY_Escape)
+        self.up(voice.Gdk.KEY_Escape)
         self.assertEqual(self.w.state, 'pause')  # too late: asked again instead of closing
         self.at(voice.RESET_CONFIRM_WINDOW + 0.5)
         self.down(voice.Gdk.KEY_Escape)
@@ -4869,6 +4879,156 @@ class AgainWindowTests(unittest.TestCase):
                 self.assertIn('(R)', i18n.t('tip.again'))
             finally:
                 i18n.set_language('de')
+
+
+class CloseConfirmHardeningTests(unittest.TestCase):
+    """Regression tests for held Esc, last-minute limit warning, mini view, signal wiring and relay core dumps."""
+
+    def setUp(self):
+        KeyStateTests.setUp(self)
+        self.w.runtime = Path('/run/test')
+        self.w.view = 'studio'
+        self.w.warned = set()
+        self.w.toggle_view = MagicMock(side_effect=lambda view=None: setattr(
+            self.w, 'view', view or ('pill' if self.w.view == 'studio' else 'studio')))
+        self.clock = patch('voice.time.monotonic', return_value=1000.0)
+        self.now = self.clock.start()
+        self.addCleanup(self.clock.stop)
+
+    def down(self, key):
+        self.w.press(None, key, key, 0)
+
+    def up(self, key):
+        self.w.release(None, key, key, 0)
+
+    def at(self, seconds):
+        self.now.return_value = 1000.0 + seconds
+
+    def long_take(self, seconds=45):
+        self.w.audio.size = 32000 * seconds
+
+    def test_held_escape_never_discards_a_long_recording(self):
+        self.long_take()
+        self.down(voice.Gdk.KEY_Escape)
+        self.assertEqual(self.w.state, 'pause')
+        self.assertIn(voice.Gdk.KEY_Escape, self.w.held)
+        for offset in (0.4, 0.8, 1.2):
+            self.at(offset)
+            self.down(voice.Gdk.KEY_Escape)  # key repeat without release
+            self.assertEqual(self.w.state, 'pause')
+            self.w.loop.quit.assert_not_called()
+        self.up(voice.Gdk.KEY_Escape)
+        self.at(1.5)
+        self.down(voice.Gdk.KEY_Escape)  # deliberate second press
+        self.assertEqual((self.w.state, self.w.exit_code), ('closed', 1))
+        self.w.loop.quit.assert_called_once()
+
+    def test_limit_warning_does_not_overwrite_close_question(self):
+        self.long_take(voice.HOLD_SECONDS - 45)
+        self.w.state = 'record'
+        self.w.capture_live = True
+        self.w.audio.started = 1000.0
+        self.w.audio.size_since_start = 1024
+        self.w.audio.frames.return_value = None
+        self.w.parent_alive = MagicMock(return_value=True)
+        self.w.keep_placed = MagicMock()
+        self.w.elapsed = MagicMock()
+        self.down(voice.Gdk.KEY_Escape)
+        self.assertIn('14:15', self.w.detail.set_text.call_args[0][0])
+        self.w.detail.set_text.reset_mock()
+        self.at(0.05)
+        voice.VoiceWindow.tick(self.w)
+        self.w.detail.set_text.assert_not_called()
+        self.at(voice.RESET_CONFIRM_WINDOW + 0.1)
+        voice.VoiceWindow.tick(self.w)
+        self.assertIn('00:45', self.w.detail.set_text.call_args[0][0])
+
+    def test_second_close_question_in_mini_view_still_switches_to_studio(self):
+        self.long_take()
+        self.w.view = 'pill'
+        self.down(voice.Gdk.KEY_Escape)
+        self.assertEqual(self.w.view, 'studio')
+        self.up(voice.Gdk.KEY_Escape)
+        self.at(voice.RESET_CONFIRM_WINDOW + 0.1)
+        self.w.view = 'pill'
+        self.down(voice.Gdk.KEY_Escape)
+        self.assertEqual(self.w.view, 'studio')
+
+    def test_run_wires_unix_signals_to_terminate(self):
+        self.w.layered = True
+        self.w.clip = None
+        self.w.lock = None
+        self.w.exit_code = 1
+        self.w.present_state = MagicMock()
+        self.w.microphone = MagicMock()
+        self.w.result_due = MagicMock(return_value=False)
+        self.w.window.destroy = MagicMock()
+        self.w.window.present = MagicMock()
+        registered = {}
+
+        def capture_signal(_prio, sig, handler):
+            registered[sig] = handler
+            return 1
+
+        audio = self.w.audio
+        with (patch('voice.GLib.timeout_add'),
+              patch('voice.GLibUnix.signal_add', side_effect=capture_signal),
+              patch('voice.runtime_dir', return_value=Path('/run/test')),
+              patch('voice.lock_runtime', return_value=99),
+              patch('voice.Audio', return_value=audio),
+              patch('voice.os.close')):
+            voice.VoiceWindow.run(self.w)
+
+        for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+            self.assertIn(sig, registered)
+            self.assertEqual(registered[sig], self.w.terminate)
+            self.w.audio = audio
+            self.w.state = 'pause'
+            self.long_take()
+            self.assertTrue(registered[sig]())
+            self.assertEqual(self.w.state, 'closed')
+
+    def test_relay_disables_core_dumps_after_spawn(self):
+        import bridge
+        import relay
+        r = relay.Relay('OpenCode', ['/bin/true'], bridge.AGENTS['opencode'].key)
+        order = []
+
+        def fake_spawn(*_args):
+            order.append('spawn')
+            return 12345, 7
+
+        def fake_disable():
+            order.append('disable_core_dumps')
+
+        with (patch('relay.termios.tcgetattr', return_value=[]),
+              patch('relay.remove_stale'),
+              patch('relay.os.pipe2', return_value=(10, 11)),
+              patch('relay.signal.set_wakeup_fd'),
+              patch('relay.signal.signal'),
+              patch('relay.window_size', return_value=None),
+              patch('relay.spawn', side_effect=fake_spawn),
+              patch('relay.disable_core_dumps', side_effect=fake_disable),
+              patch('relay.os.set_blocking'),
+              patch.object(r, 'raw'),
+              patch.object(r, 'loop'),
+              patch.object(r, 'restore'),
+              patch.object(r, 'drop_pending'),
+              patch.object(r, 'close_window')):
+            r.run()
+        self.assertEqual(order, ['spawn', 'disable_core_dumps'])
+
+    def test_disable_core_dumps_sets_rlimit_and_prctl(self):
+        import sys
+        code = (
+            'import ctypes, resource, backend; '
+            'backend.disable_core_dumps(); '
+            'dumpable = ctypes.CDLL(None, use_errno=True).prctl(3, 0, 0, 0, 0); '
+            'print(resource.getrlimit(resource.RLIMIT_CORE), dumpable)'
+        )
+        out = subprocess.run([sys.executable, '-B', '-c', code], cwd=Path(__file__).parent,
+                             capture_output=True, text=True, check=True)
+        self.assertEqual(out.stdout.strip(), '(0, 0) 0')
 
 
 def tearDownModule():

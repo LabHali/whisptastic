@@ -184,3 +184,5 @@ zusammenarbeitet. Siehe [LICENSE](LICENSE). whisper.cpp und die Modellgewichte s
 lädt sie aus der Originalquelle. Ihre Lizenzen und die Namensnennung für NVIDIA Parakeet (CC BY 4.0) stehen in
 [THIRD_PARTY.md](THIRD_PARTY.md). Die drei Fehlertöne in `sounds/` stammen unverändert aus KDEs Ocean-Klangthema und stehen
 weiter unter CC BY-SA 4.0 (© 2023 Guilherme Marçal Silva), siehe [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Entwickelt mit Hilfe von Claude Code (Anthropic) und Gemini (Google).

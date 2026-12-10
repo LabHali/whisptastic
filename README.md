@@ -178,3 +178,5 @@ the makers of Pi, OMP or Herdr. Their names are only used to say what Whisptasti
 them from the original source. Their licenses and the attribution for NVIDIA Parakeet (CC BY 4.0) are in
 [THIRD_PARTY.md](THIRD_PARTY.md). The three error sounds in `sounds/` come unchanged from KDE's Ocean sound theme and stay
 under CC BY-SA 4.0 (© 2023 Guilherme Marçal Silva), see [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Developed with the help of Claude Code (Anthropic) and Gemini (Google).

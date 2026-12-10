@@ -9,6 +9,23 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [Unreleased]
 
+## [1.14.2] - 2026-12-10
+
+### Fixed
+
+- `RelayGuardTests::test_user_editor_runs_as_a_child_that_holds_the_lock` now starts its child editor wrapper via
+  `subprocess.Popen` instead of `os.fork()` in the multi-threaded test process, removing the Python `DeprecationWarning`
+  while keeping the same lock, exit-code and daemon checks.
+
+### Changed
+
+- Updated the subtitle in the README banner and GitHub social preview (`docs/assets/banner.{svg,png}`,
+  `docs/assets/social-preview.{svg,png}`) from "Local voice dictation for coding agents" to "Local voice dictation for
+  Linux" to match the local-first README.
+- Documented the remaining `PyGIDeprecationWarning: GLib.unix_signal_add_full is deprecated` as a known upstream
+  PyGObject 3.56.3 import bug in the troubleshooting docs (English and German) with the one-line reproduction
+  `python3 -W error::DeprecationWarning -c "from gi.repository import GLib"` instead of suppressing warnings.
+
 ## [1.14.1] - 2026-12-10
 
 ### Fixed

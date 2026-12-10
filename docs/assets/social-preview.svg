@@ -7,5 +7,5 @@
   <path d="M202.326 86.685A25.75 25.75 0 1 1 217.882 102.241" fill="none" stroke="url(#m-ring)" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.72"/>
   <path d="M197.849 91.541A31.75 31.75 0 1 1 213.061 106.734" fill="none" stroke="url(#m-ring)" stroke-width="2" stroke-linecap="round" stroke-opacity="0.42"/>
   <path d="M30 130 l10 -12 l10 24 l11 -40 l11 52 l10 -24 C94 112 96 86 106 86 C116 86 118 176 131 176 C143 176 141 112 151 112 C161 112 159 176 173 176 C187 176 181.680 122.887 205.000 99.567" fill="none" stroke="url(#m-band)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="226.567" cy="78.000" r="8.5" fill="#ff3b4e"/></g><text x="561.492" y="222" font-family="Cantarell" font-weight="700" font-size="112" letter-spacing="1" fill="#e6e9ef">whisp<tspan fill="url(#tastic)">tastic</tspan></text><text x="565.5" y="282" font-family="Cantarell" font-weight="400" font-size="34" fill="#9aa3b2">Local voice dictation for coding agents</text></g>
+  <circle cx="226.567" cy="78.000" r="8.5" fill="#ff3b4e"/></g><text x="561.492" y="222" font-family="Cantarell" font-weight="700" font-size="112" letter-spacing="1" fill="#e6e9ef">whisp<tspan fill="url(#tastic)">tastic</tspan></text><text x="565.5" y="282" font-family="Cantarell" font-weight="400" font-size="34" fill="#9aa3b2">Local voice dictation for Linux</text></g>
 </svg>

@@ -3092,27 +3092,24 @@ class RelayGuardTests(unittest.TestCase):
     def test_user_editor_runs_as_a_child_that_holds_the_lock(self):
         """The real thing: the editor (a shell script here) runs, the lock is held exactly while it runs, and a
         daemon the editor leaves behind does not inherit it."""
-        import bridge
+        import sys
         flag = self.runtime / 'editor-running'
         script = self.runtime / 'ed.sh'
         daemon = self.runtime / 'daemon.pid'
         script.write_text(f'#!/bin/sh\nsleep 30 </dev/null >/dev/null 2>&1 &\necho $! > {daemon}\ntouch {flag}\n'
                           'sleep 0.6\nexit 3\n')
         script.chmod(0o700)
-        pid = os.fork()
-        if pid == 0:
-            os.environ['WHISPTASTIC_USER_EDITOR'] = str(script)
-            try:
-                bridge.user_editor(['x'], ())
-            except SystemExit as exc:
-                os._exit(exc.code if isinstance(exc.code, int) else 9)
-            os._exit(8)
+        env = dict(os.environ, WHISPTASTIC_USER_EDITOR=str(script))
+        code = ('from pathlib import Path; import sys, bridge; '
+                'bridge.runtime_dir = lambda: Path(sys.argv[1]); '
+                'bridge.user_editor(["x"], ())')
+        proc = subprocess.Popen([sys.executable, '-B', '-c', code, str(self.runtime)],
+                                cwd=Path(__file__).resolve().parent, env=env)
         end = time.monotonic() + 3
         while not flag.exists() and time.monotonic() < end:
             time.sleep(0.02)
         self.assertTrue(self.r.editor_open())
-        _, status = os.waitpid(pid, 0)
-        self.assertEqual(os.waitstatus_to_exitcode(status), 3)  # the editor's exit status passes through
+        self.assertEqual(proc.wait(), 3)  # the editor's exit status passes through
         self.assertFalse(self.r.editor_open())  # the left-behind sleep has no copy of the lock
         os.kill(int(daemon.read_text()), signal.SIGTERM)  # only the daemon this test started
 

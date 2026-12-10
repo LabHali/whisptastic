@@ -23,3 +23,4 @@ First step for almost everything: `./install.sh --check`. It lists what is missi
 | Pi asks to save the existing draft first | old extension still loaded, type `/reload` in Pi |
 | Pi or OMP says "Shortcut already taken" | another extension uses Ctrl+Alt+V or your extra key. Use `/voice` or `/voice-local`. After updating from before 1.7.0, run `./install.sh` once, it removes the old `herdr-voice.ts` |
 | "A dictation window is already open." | only one Whisptastic runs at a time |
+| `PyGIDeprecationWarning: GLib.unix_signal_add_full is deprecated` | known upstream bug in PyGObject 3.56.3 (triggered inside `gi/overrides/GLib.py` on any `GLib` import, not in Whisptastic — Whisptastic already calls `GLibUnix.signal_add`). Reproduce without Whisptastic: `python3 -W error::DeprecationWarning -c "from gi.repository import GLib"`. Harmless; no warning filter is added so real warnings stay visible |

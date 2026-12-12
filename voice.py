@@ -93,23 +93,34 @@ MUTED_DB = -72.0  # a muted mic delivers about -84 dBFS; a real room is near -50
 MUTED_TICKS = 80  # 2 s of 25 ms frames
 WAVE_MIN_SPAN = 14.0  # dB from flat to full height at least, so noise never fills the meter
 WAVE_CURVE = 0.7  # < 1 lifts quiet syllables so soft speech moves the wave visibly
-# (spatial frequency, phase speed, rgb, alpha, height share): purple, blue, cyan. Same brand gradient
-# as the mark; the light palette is a little deeper so the wave keeps its contrast on white.
-WAVE_LAYERS = {
-    'dark': ((0.045, 2.3, (0.74, 0.58, 0.98), 0.32, 1.00),
-             (0.070, -3.1, (0.36, 0.60, 1.00), 0.50, 0.92),
-             (0.105, 4.2, (0.00, 0.71, 1.00), 0.92, 0.80)),
-    'light': ((0.045, 2.3, (0.43, 0.36, 1.00), 0.30, 1.00),
-              (0.070, -3.1, (0.04, 0.52, 1.00), 0.50, 0.92),
-              (0.105, 4.2, (0.00, 0.59, 1.00), 0.90, 0.80)),
+# 5-token palette (rgb 0..1) mirroring voice.css (--bg, --surface, --ink, --accent, --signal).
+# Zero gradients: waveform, live dot, and settings level bars draw solely from these 5 tokens.
+PALETTE = {
+    'dark': {
+        'bg': (0.067, 0.075, 0.090),
+        'surface': (0.106, 0.122, 0.149),
+        'ink': (0.933, 0.945, 0.965),
+        'accent': (0.176, 0.643, 0.973),
+        'signal': (0.898, 0.282, 0.365),
+    },
+    'light': {
+        'bg': (0.973, 0.976, 0.984),
+        'surface': (0.922, 0.937, 0.957),
+        'ink': (0.078, 0.094, 0.125),
+        'accent': (0.039, 0.400, 0.761),
+        'signal': (0.784, 0.157, 0.243),
+    },
 }
-WAVE_EDGE = {'dark': ((0.55, 0.91, 0.99), (0.75, 0.95, 1.0)), 'light': ((0.04, 0.52, 1.0), (0.0, 0.45, 0.9))}
-# Live dot colours (rgb 0..1) per theme, matching the CSS palette.
+# Live dot colours per theme, mapped strictly onto the 5-token palette.
 DOT = {
-    'dark': {'rec': (1.0, 0.30, 0.43), 'accent': (0.0, 0.71, 1.0), 'ok': (0.22, 0.85, 0.54),
-             'idle': (0.36, 0.40, 0.47), 'warn': (1.0, 0.71, 0.28)},
-    'light': {'rec': (0.90, 0.22, 0.31), 'accent': (0.04, 0.52, 1.0), 'ok': (0.12, 0.68, 0.39),
-              'idle': (0.64, 0.67, 0.72), 'warn': (0.78, 0.47, 0.0)},
+    mode: {
+        'rec': p['signal'],
+        'accent': p['accent'],
+        'ok': p['accent'],
+        'idle': p['ink'],
+        'warn': p['signal'],
+    }
+    for mode, p in PALETTE.items()
 }
 DOT_COLOUR = {'idle': 'idle', 'paused': 'idle', 'connecting': 'rec', 'live': 'rec', 'processing': 'accent',
               'done': 'ok', 'failed': 'warn', 'alert': 'rec'}
@@ -232,7 +243,7 @@ def close_button(on_close):
 
 def brand():
     """Mark + lower-case wordmark, as in the brand board."""
-    box = Gtk.Box(spacing=9, valign=Gtk.Align.CENTER)
+    box = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
     if MARK.is_file():
         cache = {}
 
@@ -263,7 +274,7 @@ def brand():
 
 
 def key_hint(key, action):
-    group = Gtk.Box(spacing=6, valign=Gtk.Align.CENTER)
+    group = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
     group.append(label(key, 'voice-key'))
     text = label(action, 'voice-hint')
     group.append(text)
@@ -407,66 +418,50 @@ class LevelMeter:
         return value
 
     def draw(self, _area, cr, width, height):
-        """Three softly oscillating, mirrored wave layers whose height follows the real loudness.
+        """Flat, gradient-free mirrored acoustic bar meter driven strictly by measured loudness.
 
-        The envelope is the measured level history (newest on the right, scrolling smoothly between
-        samples). The oscillation only gives it texture: silence stays a flat line, speech swings.
+        Newest levels sit on the right; silence stays a quiet centre hairline, speech lifts crisp
+        discrete bars drawn solely from the 5-token palette.
         """
         middle = height / 2
-        step = width / (WAVE_BARS - 3)
-        now = time.monotonic()
-        # Samples arrive in pairs every 50 ms: glide two steps over 50 ms for an even, jitter-free scroll.
-        shift = (min(1.0, (now - self.pushed_at) / 0.05) - 1.0) * 2 * step if self.pushed_at else 0.0
-        amplitude = height / 2 - 2
-        xs = [i * step - shift - 2 * step for i in range(len(self.levels))]
-        envelope = list(self.levels)
+        palette = PALETTE[theme()]
+        ink = palette['ink']
+        accent = palette['accent']
 
-        def curve(points):
-            # Catmull-Rom through all points, as cubic Bezier segments.
-            for i in range(1, len(points)):
-                p0, p1 = points[max(0, i - 2)], points[i - 1]
-                p2, p3 = points[i], points[min(len(points) - 1, i + 1)]
-                cr.curve_to(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6,
-                            p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1])
-
-        palette = theme()
-        # Hairline through the centre: visible baseline while silent.
-        base = cairo.LinearGradient(0, 0, width, 0)
-        hair = WAVE_LAYERS[palette][2][2]
-        base.add_color_stop_rgba(0.0, *hair, 0.0)
-        base.add_color_stop_rgba(1.0, *hair, 0.55)
-        cr.set_source(base)
+        # Subtle centre hairline: visible baseline while silent (flat solid rgba, no gradient).
+        cr.set_source_rgba(*ink, 0.14)
         cr.rectangle(0, middle - 0.5, width, 1)
         cr.fill()
-        for k, (freq, speed, (r, g, b), alpha, share) in enumerate(WAVE_LAYERS[palette]):
-            tops = []
-            for x, e in zip(xs, envelope):
-                swing = 0.72 + 0.28 * math.sin(x * freq + now * speed + k * 1.7)
-                tops.append((x, middle - e * amplitude * share * swing))
-            bottoms = [(x, 2 * middle - y) for x, y in reversed(tops)]
-            fill = cairo.LinearGradient(0, 0, width, 0)
-            fill.add_color_stop_rgba(0.0, r, g, b, 0.0)
-            fill.add_color_stop_rgba(0.12, r, g, b, alpha * 0.35)
-            fill.add_color_stop_rgba(0.4, r, g, b, alpha * 0.75)
-            fill.add_color_stop_rgba(1.0, r, g, b, alpha)
-            cr.move_to(*tops[0])
-            curve(tops)
-            cr.line_to(*bottoms[0])
-            curve(bottoms)
+
+        envelope = list(self.levels)
+        pitch = 6.0 if width >= 240 else 5.0
+        bar_w = 3.0 if width >= 240 else 2.5
+        count = max(12, int((width + (pitch - bar_w)) // pitch))
+        # Map the rolling 128-sample history cleanly across `count` bars (newest on right).
+        span = len(envelope)
+        max_half = max(2.0, height / 2 - 2.0)
+        offset_x = (width - (count * pitch - (pitch - bar_w))) / 2
+        radius = bar_w / 2
+
+        for i in range(count):
+            start = int(i * span / count)
+            end = max(start + 1, int((i + 1) * span / count))
+            level = max(envelope[start:end])
+            if level <= 0.01:
+                continue
+            half_h = max(radius, level * max_half)
+            x = offset_x + i * pitch
+            y = middle - half_h
+            h = half_h * 2
+            # Calm flat accent fill; slightly softer on the oldest trailing bars so new speech leads.
+            age = (i + 1) / count
+            alpha = 0.38 + 0.62 * min(1.0, age / 0.35)
+            cr.set_source_rgba(*accent, alpha)
+            cr.new_sub_path()
+            cr.arc(x + radius, y + radius, radius, math.pi, 2 * math.pi)
+            cr.arc(x + radius, y + h - radius, radius, 0, math.pi)
             cr.close_path()
-            cr.set_source(fill)
             cr.fill()
-        # Crisp bright edge on the front layer.
-        edge = cairo.LinearGradient(0, 0, width, 0)
-        start, end = WAVE_EDGE[palette]
-        edge.add_color_stop_rgba(0.0, *start, 0.0)
-        edge.add_color_stop_rgba(1.0, *end, 0.95)
-        cr.set_line_width(1.2)
-        for line in (tops, bottoms):
-            cr.move_to(*line[0])
-            curve(line)
-            cr.set_source(edge)
-            cr.stroke()
 
     def widget(self, height=64):
         area = Gtk.DrawingArea(content_height=height, hexpand=True, css_classes=['voice-wave'])
@@ -604,24 +599,27 @@ class VoiceWindow:
     # ---- layout ---------------------------------------------------------------------------------
 
     def live_dot(self):
-        """Pulsing live indicator; colour and pulse follow self.dot_mode."""
-        area = Gtk.DrawingArea(content_width=22, content_height=22, valign=Gtk.Align.CENTER)
+        """Live indicator; colour and ease-out pulse follow self.dot_mode."""
+        area = Gtk.DrawingArea(content_width=20, content_height=20, valign=Gtk.Align.CENTER)
         area.set_draw_func(self.draw_dot)
         area.set_accessible_role(Gtk.AccessibleRole.PRESENTATION)
         self.dots.append(area)
         return area
 
     def draw_dot(self, _area, cr, width, height):
-        r, g, b = DOT[theme()][DOT_COLOUR.get(self.dot_mode, 'idle')]
+        colour_key = DOT_COLOUR.get(self.dot_mode, 'idle')
+        r, g, b = DOT[theme()][colour_key]
         cx, cy = width / 2, height / 2
         if self.dot_mode == 'live':
             phase = (time.monotonic() % DOT_PULSE) / DOT_PULSE
-            cr.set_source_rgba(r, g, b, 0.8 * (1 - phase))
-            cr.set_line_width(2)
-            cr.arc(cx, cy, 2.5 + phase * 7.5, 0, 2 * math.pi)
+            eased = 1.0 - (1.0 - phase) ** 2
+            cr.set_source_rgba(r, g, b, 0.55 * (1.0 - eased))
+            cr.set_line_width(1.5)
+            cr.arc(cx, cy, 4.5 + eased * 4.5, 0, 2 * math.pi)
             cr.stroke()
-        cr.set_source_rgba(r, g, b, 0.55 if self.dot_mode == 'connecting' else 1.0)
-        cr.arc(cx, cy, 5, 0, 2 * math.pi)
+        alpha = 0.36 if colour_key == 'idle' else 0.55 if self.dot_mode == 'connecting' else 1.0
+        cr.set_source_rgba(r, g, b, alpha)
+        cr.arc(cx, cy, 4.5, 0, 2 * math.pi)
         cr.fill()
 
     def set_dot(self, mode):
@@ -644,7 +642,7 @@ class VoiceWindow:
         header = Gtk.Box(spacing=8, css_classes=['voice-header'])
         header.append(brand())
         header.append(Gtk.Box(hexpand=True))
-        chip = Gtk.Box(spacing=6)
+        chip = Gtk.Box(spacing=8)
         chip.append(Gtk.Image(icon_name='audio-input-microphone-symbolic'))
         self.mic_label = label('', '')
         self.mic_label.set_ellipsize(Pango.EllipsizeMode.END)
@@ -679,11 +677,11 @@ class VoiceWindow:
         header.append(self.close_button)
         studio.append(header)
 
-        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, css_classes=['voice-body'])
-        for edge, size in (('top', 16), ('bottom', 18), ('start', 20), ('end', 20)):
+        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=['voice-body'])
+        for edge, size in (('top', 16), ('bottom', 16), ('start', 20), ('end', 20)):
             getattr(self.box, f'set_margin_{edge}')(size)
         self.stateful = [studio]  # widgets that carry the recording/processing/... state class
-        top = Gtk.Box(spacing=9)
+        top = Gtk.Box(spacing=8)
         top.append(self.live_dot())
         self.kicker = label(style='voice-kicker')
         self.kicker.set_valign(Gtk.Align.CENTER)
@@ -726,10 +724,10 @@ class VoiceWindow:
 
         self.meter = LevelMeter()
         self.pacer = FramePacer()
-        self.wave = self.meter.widget(72)
+        self.wave = self.meter.widget(64)
         self.progress = Gtk.ProgressBar(hexpand=True, pulse_step=0.14, valign=Gtk.Align.CENTER)
         self.progress.update_property([Gtk.AccessibleProperty.LABEL], [t('a11y.progress')])
-        self.wave_stack = Gtk.Stack(margin_top=8)
+        self.wave_stack = Gtk.Stack(margin_top=4)
         self.wave_stack.add_named(self.wave, 'wave')
         self.wave_stack.add_named(self.progress, 'progress')
         self.box.append(self.wave_stack)
@@ -744,7 +742,7 @@ class VoiceWindow:
         self.controls.append(discard)
         self.controls.append(Gtk.Box(hexpand=True))
         # Same two round actions as the pill: record/pause and the accent check mark for "Fertig".
-        actions = Gtk.Box(spacing=10, valign=Gtk.Align.CENTER)
+        actions = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
         self.studio_record = icon_button('media-record-symbolic', t('tip.record'),
                                          self.click_record, 'voice-round')
         actions.append(self.studio_record)
@@ -756,15 +754,15 @@ class VoiceWindow:
         return studio
 
     def build_pill(self):
-        pill = Gtk.Box(spacing=14, css_classes=['voice-pill'])
+        pill = Gtk.Box(spacing=8, css_classes=['voice-pill'])
         self.stateful.append(pill)
         pill.append(self.live_dot())
         self.pill_timer = label('00:00', 'voice-pill-timer')
         self.pill_timer.set_valign(Gtk.Align.CENTER)
         self.elapsed.bind_property('label', self.pill_timer, 'label', 0)
         pill.append(self.pill_timer)
-        self.pill_wave = self.meter.widget(40)
-        self.pill_wave.set_size_request(150, -1)
+        self.pill_wave = self.meter.widget(32)
+        self.pill_wave.set_size_request(108, -1)
         self.pill_wave.set_valign(Gtk.Align.CENTER)
         pill.append(self.pill_wave)
         self.record_button = icon_button('media-playback-pause-symbolic', t('tip.record'),
@@ -1338,7 +1336,7 @@ class VoiceWindow:
         self.mic_list.remove_all()
         self.mic_choices = choices
         for choice, title in zip(choices, titles):
-            line = Gtk.Box(spacing=10)
+            line = Gtk.Box(spacing=8)
             mark = Gtk.Image(icon_name='object-select-symbolic', css_classes=['voice-check'])
             mark.set_opacity(1.0 if choice == current else 0.0)  # keeps every title on the same edge
             line.append(mark)
@@ -1611,12 +1609,14 @@ class VoiceWindow:
         for widget in (self.mic_chip, self.settings_button, self.compact_button):
             widget.set_visible(False)
         self.detail.set_text(t('detail.copy_hint'))
-        scroll = Gtk.ScrolledWindow(min_content_height=150, max_content_height=260,
-                                    propagate_natural_height=True, css_classes=['voice-preview'])
+        scroll = Gtk.ScrolledWindow(min_content_height=160, max_content_height=260,
+                                    propagate_natural_height=True, margin_top=4, css_classes=['voice-preview'])
+        scroll.set_size_request(440, -1)
         view = Gtk.TextView(editable=False, cursor_visible=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
-        view.set_left_margin(8)
-        view.set_right_margin(8)
-        view.set_top_margin(8)
+        view.set_left_margin(12)
+        view.set_right_margin(12)
+        view.set_top_margin(12)
+        view.set_bottom_margin(12)
         view.get_buffer().set_text(text)
         view.connect('copy-clipboard', self.copy_selection, text)
         scroll.set_child(view)

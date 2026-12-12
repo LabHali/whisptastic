@@ -28,9 +28,9 @@ DEVICE_POLL_MS = 2000  # re-read the PipeWire device list (metadata only) while 
 INFO_WIDTH = 320  # model info card: fixed width, so lines wrap the same for every model
 
 
-DROPDOWN_WIDTH = 250  # the right column has the same width in every row
-CONTROL_GAP = 12  # between a field and its buttons in the right column
-ICON_BUTTON = 32  # play and i buttons: 30 px content + 1 px border each side (voice.css .voice-icon)
+DROPDOWN_WIDTH = 256  # the right column has the same width in every row (4 px grid)
+CONTROL_GAP = 8  # between a field and its buttons in the right column
+ICON_BUTTON = 32  # play and i buttons: 32 px square (voice.css .voice-icon)
 SPACE_SUB = {'pause': 'sub.pause', 'tap': 'sub.tap', 'hold': 'sub.hold'}  # i18n keys
 METER_SEGMENTS = 36  # narrow segments: 3 px bar, 2 px gap, so the level moves in fine steps
 TEST_BUTTON_WIDTH = 64
@@ -90,7 +90,7 @@ def row(rows, title, subtitle, *widgets):
     in every row: the first control fills what its buttons (play, i) leave. A switch or number field keeps its own
     size at the right end, and without an i button an empty slot takes its place, so all switches line up."""
     line = Gtk.Box(spacing=16, css_classes=['voice-row'])
-    text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
+    text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True, valign=Gtk.Align.CENTER)
     text.append(voice.label(title, 'voice-row-title'))
     sub = voice.label(subtitle, 'voice-row-sub', wrap=True)
     sub.set_max_width_chars(34)
@@ -120,7 +120,7 @@ def expander(rows, title):
     chevron where the i buttons stand. Closed on every open; returns (body, summary) to fill and keep current."""
     head = Gtk.Button(css_classes=['voice-row', 'voice-expander'])
     line = Gtk.Box(spacing=16)
-    text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
+    text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True, valign=Gtk.Align.CENTER)
     text.append(voice.label(title, 'voice-row-title'))
     summary = voice.label('', 'voice-row-sub', wrap=True)
     summary.set_max_width_chars(34)
@@ -133,7 +133,7 @@ def expander(rows, title):
     head.set_child(line)
     body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=['voice-expander-body'])
     revealer = Gtk.Revealer(child=body, transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN,
-                            transition_duration=200)
+                            transition_duration=180)
     head.update_property([Gtk.AccessibleProperty.LABEL], [title])
     # Screen readers hear the summary too, kept current whenever it changes.
     summary.connect('notify::label', lambda label, _p: head.update_property(
@@ -154,8 +154,8 @@ def expander(rows, title):
 
 
 def info_button(tooltip):
-    """Round i button with the info card popover, as next to the model. Returns (button, card)."""
-    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, css_classes=['voice-info-card'])
+    """i button with the info card popover, as next to the model. Returns (button, card)."""
+    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, css_classes=['voice-info-card'])
     card.set_size_request(INFO_WIDTH, -1)
     popover = Gtk.Popover(child=card, css_classes=['voice-info'], has_arrow=False)
     glyph = Gtk.Label(label='i', css_classes=['voice-info-glyph'], halign=Gtk.Align.CENTER, hexpand=True, xalign=0.5)
@@ -180,7 +180,7 @@ def fill_info(card, title, note, facts=(), foot=None):
         widget.set_max_width_chars(40)  # a wrapping label asks for its full length otherwise
         card.append(widget)
     if facts:
-        grid = Gtk.Grid(column_spacing=14, row_spacing=6, css_classes=['voice-info-facts'])
+        grid = Gtk.Grid(column_spacing=16, row_spacing=8, css_classes=['voice-info-facts'])
         for index, (key, value) in enumerate(facts):
             name = voice.label(key, 'voice-info-key')
             name.set_valign(Gtk.Align.START)
@@ -321,12 +321,13 @@ class DictionaryWindow:
         header.append(title)
         header.append(voice.close_button(self.close))
         surface.append(header)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        for edge, size in (('top', 14), ('bottom', 20), ('start', 20), ('end', 20)):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        for edge, size in (('top', 16), ('bottom', 20), ('start', 20), ('end', 20)):
             getattr(box, f'set_margin_{edge}')(size)
         surface.append(box)
         explain = voice.label(t('dict.explain'), 'voice-row-sub', wrap=True)
-        explain.set_max_width_chars(70)
+        explain.set_max_width_chars(68)
+        explain.set_margin_bottom(16)
         box.append(explain)
 
         rows = group(box, t('dict.add_title'))
@@ -337,7 +338,7 @@ class DictionaryWindow:
         arrow = voice.label('→', 'voice-arrow')
         add = Gtk.Button(label=t('dict.add'), css_classes=['voice-primary'])
         add.connect('clicked', lambda *_: self.add())
-        line = Gtk.Box(spacing=10, css_classes=['voice-row'])
+        line = Gtk.Box(spacing=8, css_classes=['voice-row'])
         for widget in (self.heard, arrow, self.word, add):
             widget.set_valign(Gtk.Align.CENTER)
             line.append(widget)
@@ -348,7 +349,7 @@ class DictionaryWindow:
         self.scroll = Gtk.ScrolledWindow(child=self.list, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                          propagate_natural_height=True, max_content_height=280)
         box.append(self.scroll)
-        footer = Gtk.Box(spacing=8)
+        footer = Gtk.Box(spacing=12, margin_top=16)
         self.status = voice.label('', 'voice-row-sub', wrap=True)
         self.status.set_hexpand(True)
         footer.append(self.status)
@@ -384,7 +385,7 @@ class DictionaryWindow:
             empty.append(voice.label(t('dict.empty'), 'voice-row-sub'))
             self.list.append(empty)
         for index, heard, word in words.entries:
-            line = Gtk.Box(spacing=10, css_classes=['voice-row'])
+            line = Gtk.Box(spacing=12, css_classes=['voice-row'])
             text = voice.label(f'{heard}  →  {word}' if heard else word, 'voice-row-title')
             text.set_ellipsize(Pango.EllipsizeMode.END)
             text.set_hexpand(True)
@@ -475,11 +476,12 @@ class SettingsWindow:
         header.append(title)
         header.append(voice.close_button(self.close))
         surface.append(header)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        for edge, size in (('top', 14), ('bottom', 20), ('start', 20), ('end', 20)):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        for edge, size in (('top', 16), ('bottom', 20), ('start', 20), ('end', 20)):
             getattr(box, f'set_margin_{edge}')(size)
         scroll = Gtk.ScrolledWindow(child=box, hscrollbar_policy=Gtk.PolicyType.NEVER,
-                                    propagate_natural_height=True, propagate_natural_width=True,
+                                    propagate_natural_height=True, propagate_natural_width=False,
+                                    min_content_width=560, max_content_width=560,
                                     max_content_height=SCROLL_HEIGHT)
         surface.append(scroll)
 
@@ -796,10 +798,15 @@ class SettingsWindow:
         self.bars.queue_draw()
 
     def draw_bars(self, _area, cr, width, height):
-        """Segmented level meter: lit segments in the traffic-light colour of the current verdict."""
-        palette = voice.DOT[voice.theme()]
-        lit_colour = {'green': palette['ok'], 'amber': (1.0, 0.71, 0.28), 'red': palette['rec'],
-                      'idle': palette['accent']}[self.light]
+        """Segmented level meter drawn strictly from the 5-token palette (zero gradients)."""
+        palette = voice.PALETTE[voice.theme()]
+        lit_colour = {
+            'green': palette['accent'],
+            'amber': palette['ink'],
+            'red': palette['signal'],
+            'idle': palette['accent'],
+        }[self.light]
+        lit_scale = 0.72 if self.light == 'amber' else 1.0
         active = self.audio is not None
         filled = self.shown_level * METER_SEGMENTS if active else 0.0
         hold = math.ceil(self.meter.peak * METER_SEGMENTS - 0.15) - 1 if active else -1
@@ -807,11 +814,11 @@ class SettingsWindow:
         for i in range(METER_SEGMENTS):
             # The segment the level is inside lights in proportion, so the edge glides instead of jumping.
             share = 1.0 if i == hold else min(1.0, max(0.0, filled - i))
-            cr.set_source_rgba(*palette['idle'], 0.35)
+            cr.set_source_rgba(*palette['ink'], 0.14)
             x, w, r = i * step, step - 2, 1.0
             self.segment(cr, x, w, height, r)
             if share > 0:
-                cr.set_source_rgba(*lit_colour, share)
+                cr.set_source_rgba(*lit_colour, share * lit_scale)
                 self.segment(cr, x, w, height, r)
 
     @staticmethod

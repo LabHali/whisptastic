@@ -463,6 +463,16 @@ write_engine_stamp() {
   mv -f -- "$tmp" "$dir/.whisptastic-build.sha256"
 }
 
+verify_engine_artifact() {
+  local dir=$1 rel=$2 full real dir_real
+  full="$dir/$rel"
+  [[ -f $full ]] || return 1
+  dir_real=$(realpath -e -- "$dir") || return 1
+  real=$(realpath -e -- "$full") || return 1
+  [[ $real == "$dir_real/"* ]] || return 1
+  return 0
+}
+
 verify_engine_dir() {
   local dir=$1 commit status stamp f
   [[ -d $dir && ! -L $dir && -d "$dir/.git" ]] || return 1
@@ -471,10 +481,10 @@ verify_engine_dir() {
   grep -qxF "# whisptastic-engine commit=$WHISPER_COMMIT" "$stamp" || return 1
   commit=$(git -C "$dir" rev-parse 'HEAD^{commit}' 2>/dev/null || echo unknown)
   [[ $commit == "$WHISPER_COMMIT" ]] || return 1
-  status=$(git -C "$dir" status --porcelain 2>/dev/null || echo dirty)
+  status=$(git -C "$dir" status --porcelain -- ':!build' ':!build-vulkan' ':!.whisptastic-build.sha256' 2>/dev/null || echo dirty)
   [[ -z $status ]] || return 1
   for f in "${ENGINE_CPU_FILES[@]}"; do
-    [[ -f "$dir/$f" && ! -L "$dir/$f" ]] || return 1
+    verify_engine_artifact "$dir" "$f" || return 1
     grep -qE "^[0-9a-f]{64}  $f\$" "$stamp" || return 1
   done
   (cd "$dir" && grep -v '^#' "$stamp" | sha256sum -c --status -) || return 1
@@ -485,7 +495,7 @@ engine_has_verified_vulkan() {
   local dir=$1 stamp="$1/.whisptastic-build.sha256" f
   [[ -f $stamp ]] || return 1
   for f in "${ENGINE_VULKAN_FILES[@]}"; do
-    [[ -f "$dir/$f" && ! -L "$dir/$f" ]] || return 1
+    verify_engine_artifact "$dir" "$f" || return 1
     grep -qE "^[0-9a-f]{64}  $f\$" "$stamp" || return 1
   done
   return 0

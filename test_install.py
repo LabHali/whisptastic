@@ -227,10 +227,12 @@ for bin in parakeet-cli whisper-cli; do
   chmod 755 "$build_dir/bin/$bin"
 done
 for lib in libwhisper.so.1 libggml.so.0 libggml-cpu.so.0 libggml-base.so.0 libparakeet.so.1; do
-  printf 'fake-elf-%s\\n' "$lib" > "$build_dir/bin/$lib"
+  printf 'fake-elf-%s\\n' "$lib" > "$build_dir/bin/$lib.9.5"
+  ln -sf "$lib.9.5" "$build_dir/bin/$lib"
 done
 if [[ -f "$build_dir/.is-vulkan" ]]; then
-  printf 'fake-elf-vulkan\\n' > "$build_dir/bin/libggml-vulkan.so.0"
+  printf 'fake-elf-vulkan\\n' > "$build_dir/bin/libggml-vulkan.so.0.26.0"
+  ln -sf libggml-vulkan.so.0.26.0 "$build_dir/bin/libggml-vulkan.so.0"
 fi
 ''')
 

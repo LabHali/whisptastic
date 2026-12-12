@@ -465,10 +465,24 @@ class InstallerPutDataSafetyTests(unittest.TestCase):
         self.assertEqual(real_target.read_text(encoding='utf-8'), 'original-dotfile-content\n')
 
     def test_own_old_files_upgrade_cleanly_and_write_manifest(self):
-        # Historical launcher, icon, desktop entry, Pi/OMP extensions, old 1.4.0 symbolic icon.
+        # Historical launchers (including later entries in the case table: opencode-voice, aider-voice).
         launcher = self.sb.home / '.local/bin/claude-voice'
         launcher.parent.mkdir(parents=True, exist_ok=True)
         launcher.write_text(OLD_CLAUDE_VOICE, encoding='utf-8')
+        oc_launcher = self.sb.home / '.local/bin/opencode-voice'
+        oc_launcher.write_text(
+            '#!/usr/bin/bash\n'
+            '# Opt-in OpenCode launcher with dictation (Ctrl+Alt+V), see agent-voice.\n'
+            'exec "$HOME/.local/share/whisptastic/bin/agent-voice" opencode "$@"\n',
+            encoding='utf-8',
+        )
+        aider_launcher = self.sb.home / '.local/bin/aider-voice'
+        aider_launcher.write_text(
+            '#!/usr/bin/bash\n'
+            '# Opt-in Aider launcher with dictation (Ctrl+Alt+V), see agent-voice.\n'
+            'exec "$HOME/.local/share/whisptastic/bin/agent-voice" aider "$@"\n',
+            encoding='utf-8',
+        )
 
         icon = self.sb.home / '.local/share/icons/hicolor/scalable/apps/whisptastic.svg'
         icon.parent.mkdir(parents=True, exist_ok=True)

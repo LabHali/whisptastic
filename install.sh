@@ -183,7 +183,7 @@ save_manifest() {
 # Exact historical SHA256 hashes of files shipped by Whisptastic 1.0.0..1.14.2 (for safe pre-manifest upgrades).
 is_known_svg_hash() {
   case $1 in
-    e947f8676418e9c5a08bc3ef1657d75ae6063530eebf2516fc0c4948400aa2d4|\
+    e947f8676418e9c5a08bc3ef1657d75ae6063530eebf2516fc0c4948400aa2d4) return 0 ;;
     2cf3637e345d96d2811095ce45878d8d6b2c73a8ca00b4fed521d5f8056fd9a3) return 0 ;;
   esac
   return 1
@@ -192,26 +192,31 @@ is_known_svg_hash() {
 is_known_launcher_hash() {
   local name=$1 sha=$2
   case $name:$sha in
-    whisptastic:7f2b4b635426e0d9164d7d0f3b033679dbcc16e19328a265f6ab9253d8689275|\
-    whisptastic:c62f66a32f53e6b7fd5949e049fefbb0aa4870bab0ec81048a90d1b937e2e1ef|\
-    whisptastic:2a270a77bf15ebdaeddb5ea85dd1872e7d7fc638cce5376b4756bd8979aee06a|\
-    whisptastic:3b26d776b6d4dfb6983eb801ce81c0f830fe242c119827fa51cda14baa09d44c|\
-    herdr-voice:0fa68eaf10418a10308a193d343bacb1aed0ef85e459a855fcf46955d2db4860|\
-    claude-voice:f5c88e463dc01ca680d4d27d3e79fdc1e79cbd6269bc00e7479ce19d760b42ad|\
-    claude-voice:b4cf07c58cdde1d0f6554e40c842135ffa4ef01c4378f2fe4f6c8ece409c65c0|\
-    claude-voice:8a1c13d799ee4865974f7a544f839411e9e7378f1e568cf80cbba2ce398f2c60|\
-    claude-voice:122a9b3d140e830def3acfb19b344d9838f395088be200eb1fb70d22dbcf381e|\
-    claude-voice:e6e75c466a1a4f4d9c805d8c48ab8e751880361dca67794c3ccc271b95fa7da5|\
-    claude-voice:5ddc38311068a0b7611c2632ed24ddd1c6c9e5e84612de3adf039844cbe702b9|\
-    claude-voice:1b1618db0d7866f5b64d7e4ecef03888d9975aaf1e0290bd8c406fa967dd4e18|\
-    codex-voice:8b1e75a09cde3eebc24cd540cbd69af05c7ffd98c2100b80a949c607020d5948|\
-    codex-voice:506ca5f40c580471eb336874a33af05a4c2228e8ef1d4499b483db1f4314275b|\
-    codex-voice:d3c601d18f97008dadd3c1b80f89c4d8dc828ea771ec1ab35eb734175e4b6aba|\
-    codex-voice:dfa347fd2331780a92ea4a0a3ee1e9a490fcb496a07cd6992388e824d360c100|\
-    agent-voice:a34285d4406a17feabc62abd6f901b6ea0bd2343f50b8ad7d5596290c17efab0|\
-    opencode-voice:d8816fee760a33855102f398adb9d41660f2363e0911f66e7bc5aa71ee6ca95|\
-    aider-voice:7670c407ac6ad5895a05437de845a6549d97eed6f80d1468aad87f4b44f8082f)
-      return 0 ;;
+    whisptastic:7de07526b31749d8ff9212651c73bafa3aa7942567e217dd0fcb0abb91561ea5) return 0 ;;
+    whisptastic:7f2b4b635426e0d9164d7d0f3b033679dbcc16e19328a265f6ab9253d8689275) return 0 ;;
+    whisptastic:c62f66a32f53e6b7fd5949e049fefbb0aa4870bab0ec81048a90d1b937e2e1ef) return 0 ;;
+    whisptastic:2a270a77bf15ebdaeddb5ea85dd1872e7d7fc638cce5376b4756bd8979aee06a) return 0 ;;
+    whisptastic:3b26d776b6d4dfb6983eb801ce81c0f830fe242c119827fa51cda14baa09d44c) return 0 ;;
+    herdr-voice:0fa68eaf10418a10308a193d343bacb1aed0ef85e459a855fcf46955d2db4860) return 0 ;;
+    claude-voice:3486bae953662933087c9f1bc33fea069dfdf26fe95ada4c0cd2da1ffbca7e05) return 0 ;;
+    claude-voice:f5c88e463dc01ca680d4d27d3e79fdc1e79cbd6269bc00e7479ce19d760b42ad) return 0 ;;
+    claude-voice:b4cf07c58cdde1d0f6554e40c842135ffa4ef01c4378f2fe4f6c8ece409c65c0) return 0 ;;
+    claude-voice:8a1c13d799ee4865974f7a544f829411e9e7378f1e568cf80cbba2ce398f2c60) return 0 ;;
+    claude-voice:122a9b3d140e830def3acfb19b344d9838f395088be200eb1fb70d22dbcf381e) return 0 ;;
+    claude-voice:e6e75c466a1a4f4d9c805d8c48ab8e751880361dca67794c3ccc271b95fa7da5) return 0 ;;
+    claude-voice:5ddc38311068a0b7611c2632ed24ddd1c6c9e5e84612de3adf039844cbe702b9) return 0 ;;
+    claude-voice:1b1618db0d7866f5b64d7e4ecef03888d9975aaf1e0290bd8c406fa967dd4e18) return 0 ;;
+    codex-voice:5932f927679644b31eb6e49c674df0c39bbbad4ad69efa6a2dcdb3407dfa349b) return 0 ;;
+    codex-voice:8b1e75a09cde3eebc24cd540cbd69af05c7ffd98c2100b80a949c607020d5948) return 0 ;;
+    codex-voice:506ca5f40c580471eb336874a33af05a4c2228e8ef1d4499b483db1f4314275b) return 0 ;;
+    codex-voice:d3c601d18f97008dadd3c1b80f89c4d8dc828ea771ec1ab35eb734175e4b6aba) return 0 ;;
+    codex-voice:dfa347fd2331780a92ea4a0a3ee1e9a490fcb496a07cd6992388e824d360c100) return 0 ;;
+    agent-voice:8897d55df6819370e7f7cec6591b0d4174e8a3a1a1bfa423b9dad2e241877c75) return 0 ;;
+    agent-voice:a34285d4406a17feabc62abd6f901b6ea0bd2343f50b8ad7d5596290c17efab0) return 0 ;;
+    opencode-voice:ecb0cca18360f00e2d22ef2c4241856bc1bf9c7590c0ebd0458aa81493a4994d) return 0 ;;
+    opencode-voice:d8816fee760a33855102f0398adb9d41660f2363e0911f66e7bc5aa71ee6ca95) return 0 ;;
+    aider-voice:a3cf837a9705fb10b00b226b2b6879c5770b61e78513c7dd7320499528180256) return 0 ;;
+    aider-voice:7670c407ac6ad5895a05437de845a6549d97eed6f80d1468aad87f4b44f8082f) return 0 ;;
   esac
   return 1
 }
@@ -222,7 +227,7 @@ is_known_old_symbolic_icon() {
   manifest_matches "$path" && return 0
   sha=$(file_sha256 "$path")
   case ${path##*/}:$sha in
-    whisptastic-pill-symbolic.svg:f2f600597914abb4d5eef9c6124f33fac226bcddc3aa1e900b7945e50f086480|\
+    whisptastic-pill-symbolic.svg:f2f600597914abb4d5eef9c6124f33fac226bcddc3aa1e900b7945e50f086480) return 0 ;;
     whisptastic-studio-symbolic.svg:73682b17885f4c243e0f8417ff4bbd8c2c704393a1b3ba066d813a817eeb87f4) return 0 ;;
   esac
   return 1

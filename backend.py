@@ -33,7 +33,24 @@ def db(amplitude):
     """0..1 amplitude to dBFS, floored at -100."""
     return -100.0 if amplitude <= 0.00001 else max(-100.0, 20 * math.log10(amplitude))
 HOME = Path.home()
-WHISPER = HOME / '.local/src/whisper.cpp'
+
+
+def resolve_engine_paths(home=None):
+    """Prefer Whisptastic's own versioned engine and models directories; fall back to legacy ~/.local/src/whisper.cpp."""
+    base = Path.home() if home is None else Path(home)
+    share = base / '.local/share/whisptastic'
+    legacy = base / '.local/src/whisper.cpp'
+    own_engine = share / 'engine/current'
+    if (own_engine / 'build/bin/parakeet-cli').is_file() or (own_engine / 'build/bin/whisper-cli').is_file():
+        whisper = own_engine
+    else:
+        whisper = legacy
+    own_models = share / 'models'
+    models = own_models if own_models.is_dir() else legacy / 'models'
+    return whisper, models
+
+
+WHISPER, MODELS = resolve_engine_paths(HOME)
 BUILD = WHISPER / 'build/bin'
 GPU_BUILD = WHISPER / 'build-vulkan/bin'
 RADV_ICD = Path('/usr/share/vulkan/icd.d/radeon_icd.x86_64.json')
@@ -62,7 +79,6 @@ SYSTEM_LIBS = (
 # Mounted when present; bash only runs in the Whisper sandbox to copy the result out.
 SHELL_LIBS = ('libtinfo.so.6', 'libreadline.so.8', 'libncursesw.so.6')
 WHISPER_LIBS = ('libwhisper.so.1', 'libggml.so.0', 'libggml-cpu.so.0', 'libggml-base.so.0')
-MODELS = WHISPER / 'models'
 # Model catalog (models.json): the only files that can be selected. install.sh installs them only after the
 # SHA256 matches. Best measured model first; the GPU is used if present, otherwise the CPU.
 CATALOG_FILE = Path(__file__).with_name('models.json')

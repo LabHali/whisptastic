@@ -3,8 +3,8 @@
 [README](../../README.de.md) · [Einrichtung](einrichtung.md) · [Bedienung](bedienung.md) · [Modelle](modelle.md) · **Sicherheit** · [Fehlerhilfe](fehlerhilfe.md) · [Entwicklung](entwicklung.md)
 
 Warum überhaupt lokal: Die Stimme ist ein biometrisches Merkmal und verrät mehr über dich als die Worte. Whisptastic
-behält die Aufnahme auf deinem Rechner. Bei einem Chat-Dienst kommt nur der Text an, den du gelesen und bewusst
-abgeschickt hast. Mit einem Agenten, der ein lokales Modell nutzt, bleibt auch der Text lokal.
+nimmt lokal auf und sendet den Entwurf nicht ab. Das Zielprogramm kann ihn speichern oder verarbeiten. Mit einem Agenten,
+der ein lokales Modell nutzt, bleibt auch der Text lokal.
 
 Sicherheitslücke gefunden? Siehe [SECURITY.md](../../SECURITY.md).
 
@@ -138,7 +138,8 @@ nur lesbar.
   Text landet nie in einer anderen Datei. Aiders Ja/Nein-Fragen erkennt das Relay an ihrem Text `(Y)es/(N)o`: Eine Frage
   in anderer Form, etwa aus einer späteren Aider-Version, bekäme den Text als Antwort. Abgeschickt wird nichts, Enter
   bleibt deine Taste.
-- **Codex** bestimmt den Ort seiner Entwurfsdatei selbst: `~/.codex/editor/.tmpXXXXXX.md`, Ordner 0700, Datei 0600,
+- **Codex** bestimmt den Ort seiner Entwurfsdatei selbst: `~/.codex/editor/.tmpXXXXXX.md` (codex-cli 0.165.x) oder
+  `<Projekt>/.codex/editor/.tmpXXXXXX.md` (codex-cli 0.177+), Ordner von `codex-editor` auf 0700 verengt, Datei 0600,
   **auf der Festplatte**. Sie enthält deinen bisherigen Entwurf und den diktierten Text nur für den Moment der Übergabe,
   oder solange dein eigener Editor nach deinem eigenen Strg+G offen ist. Danach löscht Codex die Datei. Stürzt Codex ab, kann
   sie liegen bleiben. Auf Copy-on-Write- oder Journaling-Dateisystemen können gelöschte Daten auf der Platte
@@ -148,5 +149,5 @@ nur lesbar.
 - Ohne Agent: Text in der Vorschau markieren setzt die Wayland-Primärauswahl. Ob Klipper sie speichert, ist nicht
   geprüft. Der Kopieren-Knopf setzt Klippers Passwort-Hinweis und leert die Zwischenablage nach 45 s.
 - Die App prüft bei jedem Start die Größe eines Modells. Die SHA256 prüft nur `install.sh` (400 MB bei jedem Diktat zu
-  hashen wäre langsam). Wer in `~/.local/src/whisper.cpp/models/` schreiben kann, könnte eine gleich große Datei
-  unterschieben. Der Ordner gehört nur deinem Benutzer.
+  hashen wäre langsam). Wer in `~/.local/share/whisptastic/models/` (oder das frühere `~/.local/src/whisper.cpp/models/`)
+  schreiben kann, könnte eine gleich große Datei unterschieben. Der Ordner gehört nur deinem Benutzer.

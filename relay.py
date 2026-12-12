@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -EsB
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Terminal relay for claude-voice, codex-voice and agent-voice: the dictation key works in every terminal.
 
 The agent runs on a private pseudo terminal. Every byte passes through unchanged in both directions, except

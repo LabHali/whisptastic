@@ -1,3 +1,5 @@
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Personal dictionary: words Whisptastic should spell your way.
 
 ~/.config/whisptastic/dictionary.txt, one entry per line, UTF-8:

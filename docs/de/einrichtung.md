@@ -30,48 +30,77 @@ sudo pacman -S --needed vulkan-headers vulkan-icd-loader shaderc spirv-headers v
 
 Nur für die Integrationstests: `espeak-ng` und `ffmpeg`.
 
-Andere Distributionen: dieselben Bibliotheken unter ihren Namen. `install.sh` prüft Befehle und Dateien, keine
-Paketnamen.
+Andere Distributionen sind ungetestet. `install.sh` prüft Befehle und Dateien statt Paketnamen, daher können
+entsprechende Bibliotheken dort funktionieren.
 
-**Desktop:** Whisptastic braucht eine Wayland-Sitzung. Unter KDE Plasma schwebt es über dem Chat (getestet). Andere Desktops mit
-Layer-Shell-Unterstützung wie Sway oder Hyprland sollten genauso gehen, ungetestet. Sonst, zum Beispiel unter GNOME, öffnet es ein normales Fenster.
+**Plattform und Desktop:** Whisptastic braucht x86-64-Linux mit einer Wayland-Sitzung und PipeWire. Es gibt keine
+allgemeine GPU- oder X11-Zusage (optionale GPU-Beschleunigung wird nur für AMD Mesa RADV Vulkan gebaut). Unter KDE
+Plasma schwebt es über dem Chat (`gtk4-layer-shell`, getestet). Andere Desktops mit Layer-Shell-Unterstützung wie Sway
+oder Hyprland sind ungetestet. Sonst, zum Beispiel unter GNOME, öffnet es ein normales Fenster.
+
+**Datenschutz:** Whisptastic nimmt lokal auf und sendet den Entwurf nicht ab. Das Zielprogramm kann ihn speichern oder
+verarbeiten. Details dazu, was im Speicher bleibt, was auf Platte landet und was die Zielprogramme behalten, stehen in
+[Sicherheit und Datenschutz](sicherheit.md).
 
 ## install.sh
+
+Voraussetzungen für die Erstinstallation: `git`, System-Python (`/usr/bin/python3`), C++-Build-Werkzeuge,
+Internetzugang für den Erstbezug, der Kompilier-Schritt für `whisper.cpp` **v1.9.5** und ca. **416 MB** für das
+Standardmodell (`parakeet-compact`).
 
 ```sh
 git clone https://github.com/LabHali/whisptastic.git
 cd whisptastic
-./install.sh --check               # nur prüfen, ändert nichts, Exit-Code 1 bei offenen Punkten
-./install.sh                       # installieren oder reparieren, darf beliebig oft laufen
+./install.sh --check               # nur prüfen, ändert nichts (unterscheidet Erstinstallation von unvollständig/defekt; Exit-Code 1 bis fertig)
+./install.sh                       # installieren oder reparieren, darf beliebig oft laufen (Exit != 0 bei Konflikten oder rotem Selbsttest)
 ./install.sh --list-models         # Modellkatalog und was installiert ist
 ./install.sh --model whisper-turbo # weiteres Katalogmodell laden
 ```
 
 Was es macht:
 
-1. Prüft die Pakete.
-2. Kopiert das Programm nach `~/.local/share/whisptastic/`.
-3. Klont whisper.cpp **v1.9.5** nach `~/.local/src/whisper.cpp`, prüft, ob der Tag auf den erwarteten Commit zeigt, und baut es für den Prozessor (`build/`) und, wenn die
-   Vulkan-Pakete da sind, für die Grafikkarte (`build-vulkan/`).
-4. Lädt das Standardmodell in einen leeren Ordner, prüft Größe und SHA256 gegen `models.json` und verschiebt es erst
-   dann schreibgeschützt an seinen Platz. Eine falsche Prüfsumme bricht ab.
-5. Legt `whisptastic`, `claude-voice`, `codex-voice`, `opencode-voice` und `aider-voice` in `~/.local/bin/` ab, dazu Icon und Menüeintrag.
-6. Schreibt die Pi- und OMP-Erweiterung, wenn Pi oder OMP installiert sind.
-7. Lässt die Unit-Tests laufen.
+1. Prüft die Pflichtpakete und diagnostiziert Wayland, PipeWire, Bubblewrap-Benutzer-Namespaces sowie ob `~/.local/bin`
+   im `PATH` liegt (zeigt sonst den absoluten Starter-Pfad). Optionale Pakete erscheinen als `info`.
+2. Prüft vor dem Kopieren alle Zielpfade und Dateikonflikte. Symlinks und fremde Dateien, deren Herkunft nicht als
+   Whisptastic-eigen belegt ist (über `~/.local/share/whisptastic/.install-manifest.sha256` oder bekannte ausgelieferte
+   Versionen), werden nie gelöscht oder überschrieben.
+3. Klont whisper.cpp **v1.9.5** in Whisptastics eigenes versioniertes Engine-Verzeichnis
+   (`~/.local/share/whisptastic/engine/whisper.cpp-v1.9.5-d1be6fde11ac`), prüft Commit und sauberen Arbeitsbaum, baut
+   CPU (`build/`) und optional AMD-Vulkan (`build-vulkan/`), speichert Binär-Prüfsummen und schaltet
+   `~/.local/share/whisptastic/engine/current` erst nach erfolgreichem Build um. `~/.local/src/whisper.cpp` wird nie
+   verändert oder gelöscht.
+4. Lädt das Standardmodell in einen leeren Ordner unter `~/.local/share/whisptastic/models/`, prüft genaue Größe und
+   SHA256 gegen `models.json` und verschiebt es erst dann schreibgeschützt an seinen Platz (eine bereits vorhandene
+   SHA256-geprüfte Kopie unter `~/.local/src/whisper.cpp/models/` wird unverändert übernommen). Eine falsche Prüfsumme
+   bricht ab.
+5. Kopiert das Programm nach `~/.local/share/whisptastic/` (abweichende Dateien einer älteren Installation ohne Manifest
+   werden vorher nach `~/.local/share/whisptastic/.bak.<Zeitstempel>/` gesichert).
+6. Legt `whisptastic`, `claude-voice`, `codex-voice`, `opencode-voice` und `aider-voice` in `~/.local/bin/` ab, dazu
+   Icon und Menüeintrag, und entfernt alte VOX-/`herdr-voice`-Dateien nur, wenn sie nachweislich von Whisptastic stammen.
+7. Schreibt die Pi- und OMP-Erweiterung, wenn `~/.pi/agent` oder `~/.omp/agent` schon existiert. Wenn du Pi oder OMP
+   erst später installierst oder startest, `./install.sh` danach erneut ausführen, dann in Pi `/reload` bzw. OMP neu
+   starten.
+8. Lässt die Unit-Tests als Selbsttest laufen und beendet bei Fehlern mit Exit-Code ungleich 0, Diagnose und
+   Wiederholbefehl.
+
+Ohne Coding-Tool: `whisptastic` (oder `~/.local/bin/whisptastic`, falls `~/.local/bin` nicht im `PATH` steht) bzw.
+**Whisptastic** im Anwendungsmenü starten, diktieren und auf **Kopieren** klicken.
 
 Die Konfiguration deines Agenten oder Terminals ändert es nie. Einzige Ausnahme: Es entfernt die Herdr-Tastenbelegung, die
-Versionen vor 1.10.0 eingetragen haben, mit Sicherung neben der Konfiguration. Optionale Extras zeigt es als `info`.
+Versionen vor 1.10.0 eingetragen haben, mit Sicherung neben der Konfiguration. Optionale Extras zeigt es als `info`, sie
+lassen die Installation nie scheitern.
 
-Modelle nicht von einem anderen Rechner kopieren. `install.sh` lädt und prüft sie selbst.
+Modelle nicht von einem anderen Rechner kopieren. `install.sh` lädt und prüft sie selbst. Details zu Sandboxen und
+Speicherorten stehen in [Sicherheit](sicherheit.md).
 
 ## Je Agent
 
 ### Claude Code
 
 Claude mit `claude-voice` statt `claude` starten. Alle Argumente gehen durch (`claude-voice --resume`). Dann im
-Eingabefeld **Meta+Leertaste** oder **Strg+Alt+V** drücken (siehe [Diktiertaste](#diktiertaste)). Das Gespräch bleibt
-beim Diktieren sichtbar, im klassischen und im Vollbildmodus
-(`"tui"`), in jedem Terminal und in tmux, zellij, screen oder Herdr.
+Eingabefeld das Standardkürzel **Strg+Alt+V** drücken (oder **Meta+Leertaste**, wo unterstützt; mit
+`whisptastic --key-test` prüfen, siehe [Diktiertaste](#diktiertaste)). Das Gespräch bleibt beim Diktieren sichtbar, im
+klassischen und im Vollbildmodus (`"tui"`), auch in tmux, zellij, screen oder Herdr.
 
 So funktioniert es: `claude-voice` startet Claude hinter einem kleinen Terminal-Relay (`relay.py`). Jede Taste und jede
 Ausgabe geht unverändert durch, nur die Diktiertasten werden herausgenommen. Ist der Text fertig, drückt das Relay Strg+G, Claudes
@@ -115,7 +144,8 @@ eine Ja/Nein-Frage stellt, wartet der Text und kommt in den Entwurf, sobald Aide
 Nach 10 Minuten hört das Warten auf, die nächste Diktiertaste bietet den Text erneut an.
 
 Aider schaltet das Kitty-Tastaturprotokoll nicht ein. Meta+Leertaste kommt dort nur in Terminals an, die die Taste ohne
-das Protokoll melden (Konsole). `whisptastic --key-test` zeigt es, Strg+Alt+V geht immer.
+das Protokoll melden (Konsole). Mit `whisptastic --key-test` prüfen; `Strg+Alt+V` ist das Standardkürzel (`xterm`
+braucht `metaSendsEscape: true`).
 
 OpenCode und Aider schreiben ihren Entwurf nach `$TMPDIR`. `opencode-voice` und `aider-voice` setzen das auf einen
 privaten Ordner im Arbeitsspeicher (`$XDG_RUNTIME_DIR`, 0700), der am Ende der Sitzung gelöscht wird. Programme, die der
@@ -133,11 +163,15 @@ Beispiel für Update-Prüfungen.
 
 ### Pi und OMP
 
-`install.sh` schreibt `~/.pi/agent/extensions/whisptastic.ts` und `~/.omp/agent/extensions/whisptastic.ts`. Danach in Pi
-`/reload` tippen oder OMP neu starten.
+`install.sh` schreibt `~/.pi/agent/extensions/whisptastic.ts` und `~/.omp/agent/extensions/whisptastic.ts`, wenn
+`~/.pi/agent` oder `~/.omp/agent` schon existiert. Wenn du Pi oder OMP erst danach zum ersten Mal startest,
+`./install.sh` erneut ausführen. Danach in Pi `/reload` tippen oder OMP neu starten.
 
 - Pi: `/voice` in einem freien Chat, oder eine der Diktiertasten.
 - OMP: `/voice-local` in einem freien Chat, oder eine der Diktiertasten.
+
+Nach dem Diktat schließt das Whisptastic-Fenster sofort; die Erweiterung prüft dann, ob Sitzung und Eingabefeld
+unverändert sind (andernfalls bricht sie ab), fügt den Entwurf ohne Abschicken ein und zeigt eine Bestätigung im Chat.
 
 Pi und OMP lesen die Tasten beim Start: Nach einer Tastenänderung in den Einstellungen Pi mit `/reload` neu laden und OMP
 neu starten. Meta+Leertaste sehen sie nur in Terminals mit Kitty-Tastaturprotokoll (Konsole hat es, getestet mit Pi
@@ -156,8 +190,9 @@ Kopieren-Knopf legt ihn in die Zwischenablage.
 
 Zwei Tasten öffnen Whisptastic:
 
-- **Strg+Alt+V** immer. Sie hat keine Standardbedeutung in GNOME, KDE Plasma (Klipper nutzt Meta+V), Xfce, Cinnamon, den
-  üblichen Terminals oder in tmux, screen und zellij und geht auch über SSH.
+- **Strg+Alt+V** (Standardkürzel, mit `whisptastic --key-test` prüfen). Sie hat keine Standardbedeutung in GNOME, KDE
+  Plasma (Klipper nutzt Meta+V), Xfce, Cinnamon, den üblichen Terminals oder in tmux, screen und zellij und geht auch über
+  SSH (`xterm` braucht `metaSendsEscape: true`).
 - **Meta+Leertaste** (die Windows-Taste) als Zusatztaste, eine Hand reicht. Ändern unter Einstellungen › Diktiertaste:
   klicken und neue Taste drücken, Rücktaste für keine. Agenten, die mit einem `*-voice`-Starter laufen, nutzen eine neue Taste sofort.
 
@@ -180,8 +215,8 @@ mit im Profil abgeschaltetem Protokoll sieht diese Meldung das Terminal darum he
 | geht nicht | VTE-Terminals (GNOME Terminal, Ptyxis, GNOME Console, Tilix, Terminator, Xfce-Terminal, MATE Terminal, LXTerminal), xterm, urxvt, st, Tabby, Konsole vor 26.08, tmux (aus Meta wird Alt), GNU screen |
 
 Desktops, die Meta+Leertaste von sich aus belegen: GNOME (Ubuntu, Fedora), Cinnamon, Budgie, Pantheon und COSMIC wechseln
-das Tastaturlayout, sway schaltet den Fokusmodus um. KDE Plasma, Xfce, MATE und Hyprland lassen sie frei. Strg+Alt+V geht
-überall.
+das Tastaturlayout, sway schaltet den Fokusmodus um. KDE Plasma, Xfce, MATE und Hyprland lassen sie frei. Nutze das
+Standardkürzel `Strg+Alt+V` (mit `whisptastic --key-test` prüfen; `xterm` braucht `metaSendsEscape: true`).
 
 Tasten, die das Terminal selbst braucht, werden abgelehnt: Tasten ohne Strg, Alt oder Meta, Strg+C, Strg+D, Strg+Z, Strg+X,
 Strg+S, Strg+Q, Strg+G sowie Strg+I, Strg+J, Strg+M, Strg+H (dieselben Bytes wie Tab, Enter und Rücktaste). Dazu Tasten,
@@ -240,13 +275,18 @@ Der Ordner bleibt, wenn sonst noch etwas darin liegt, und wird nie angefasst, we
 
 ## Deinstallieren
 
+Nur eindeutig eigene Whisptastic-Dateien entfernen (die genaue Liste der auf diesem Rechner installierten Dateien steht
+in `~/.local/share/whisptastic/.install-manifest.sha256`):
+
 1. Whisptastic schließen.
-2. `~/.local/share/whisptastic/`, `~/.config/whisptastic/` und `~/.local/state/whisptastic/` löschen.
-3. `~/.local/bin/whisptastic`, `~/.local/bin/claude-voice`, `~/.local/bin/codex-voice`,
-   `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`,
+2. `~/.local/share/whisptastic/` (enthält das Programm, die eigene whisper.cpp-Engine unter `engine/` und die Modelle
+   unter `models/`), `~/.config/whisptastic/` und `~/.local/state/whisptastic/` löschen.
+3. Die eigenen installierten Starter und Einträge löschen: `~/.local/bin/whisptastic`, `~/.local/bin/claude-voice`,
+   `~/.local/bin/codex-voice`, `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`,
    `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`,
-   `~/.pi/agent/extensions/whisptastic.ts`, `~/.omp/agent/extensions/whisptastic.ts` löschen.
-4. Optional: `~/.local/src/whisper.cpp/` löschen (enthält auch die Modelle).
+   `~/.pi/agent/extensions/whisptastic.ts`, `~/.omp/agent/extensions/whisptastic.ts`.
+4. Falls früher eine ältere Version mit `~/.local/src/whisper.cpp/` genutzt wurde: vor dem Löschen prüfen, dass kein
+   anderes Programm und keine eigenen Dateien oder Modelle darin liegen.
 5. Falls für eine ältere Version eingetragen: den `ctrl+alt+v`-Eintrag in `~/.claude/keybindings.json` entfernen.
 6. In Pi `/reload`, OMP und die mit einem `*-voice`-Starter gestarteten Agenten neu starten.
 

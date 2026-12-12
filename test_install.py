@@ -1,3 +1,5 @@
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Automated data-safety and lifecycle tests for install.sh and backend path resolution.
 
 Runs the real unmodified install.sh in isolated temporary HOME directories with
@@ -749,6 +751,19 @@ class InstallerStatusAndUxTests(unittest.TestCase):
         self.assertFalse(stale_dl.exists(), 'stale .download.* dir must be cleaned up on rerun')
         self.assertFalse(stale_stage.exists(), 'stale .staging-* dir must be cleaned up on rerun')
 
+    def test_non_dir_target_aborts_cleanly(self):
+        sb = InstallerSandbox(test_passes=True)
+        self.addCleanup(sb.cleanup)
+        target = sb.home / '.local/share/whisptastic'
+        target.parent.mkdir(parents=True)
+        target.write_text('blocking-file', encoding='utf-8')
+
+        res = sb.run_install()
+        self.assertNotEqual(res.returncode, 0)
+        self.assertEqual(target.read_text(encoding='utf-8'), 'blocking-file')
+        self.assertFalse((sb.home / '.local/bin/whisptastic').exists())
+
+    @unittest.skipIf(os.geteuid() == 0, 'root bypasses 0500 directory permissions (CAP_DAC_OVERRIDE)')
     def test_readonly_target_dir_fails_cleanly(self):
         sb = InstallerSandbox(test_passes=True)
         self.addCleanup(sb.cleanup)

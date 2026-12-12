@@ -58,13 +58,17 @@ Shown at the top of the window, saved for next time.
 - After 2 s of almost no signal (below −72 dBFS) Whisptastic says so: mic muted or gain at zero?
 - The draft is appended to text that is already in the input field, with a blank line in between.
 - Text that would start with `/`, `!` or `#` gets `Dictation: ` in front, so dictated text never runs as a command.
-- In claude-voice, codex-voice, opencode-voice and aider-voice the window stays after Enter until the agent took the
-  text: "Inserting …" (usually a fraction of a second), "Waiting for <agent>" while the agent is busy or your own
-  editor is open, a neutral note after 2 s and a red **Not taken** with the way out after 6 s. The keyboard is back in
-  the terminal right away, so Esc no longer reaches the window: close it with × (the text still comes). On a red
-  error, one Esc closes the agent's open dialog (OpenCode's command list, for example) and the window; nothing is
-  inserted, and the dictation key named in the error inserts the text. An error closes after 30 s. Pi and OMP close the window at once, as before. Ctrl+Z in the agent closes the window; a
-  recording still running is discarded, a finished text is offered again by the next dictation key.
+- In `claude-voice`, `codex-voice`, `opencode-voice` and `aider-voice` the window stays after Enter until the editor
+  wrote the draft file (final display in the target program depends on the target reading that file back): "Inserting …"
+  (usually a fraction of a second), "Waiting for <agent>" while the agent is busy or your own editor is open, a neutral
+  note after 2 s and a red **Not taken** with the way out after 6 s. The keyboard is back in the terminal right away, so
+  Esc no longer reaches the window: close it with × (the text still comes). On a red error, one Esc closes the agent's
+  open dialog (OpenCode's command list, for example) and the window; nothing is inserted, and the dictation key named in
+  the error inserts the text. An error closes after 30 s.
+- In Pi and OMP the window closes at once after Enter; the extension then waits for the process to exit, checks that the
+  session and input field have not changed (aborting if they did), inserts the draft without sending it, and confirms
+  insertion in the chat. Ctrl+Z in the agent closes the window; a recording still running is discarded, a finished text
+  is offered again by the next dictation key.
 - **Last dictation again.** The relay of the terminal agents keeps the last dictated text in its memory (only there,
   see [security.md](security.md)). When a dictation went wrong in the agent (draft discarded, wrong prompt), open the
   window with the dictation key and press **R** (or the arrow button at the top in standard view) before you record anything: the same

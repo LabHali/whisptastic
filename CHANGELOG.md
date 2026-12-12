@@ -9,6 +9,46 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Installer data safety (`install.sh`):** Never deletes or overwrites a file whose content is not proven to be
+  Whisptastic's own (verified against `~/.local/share/whisptastic/.install-manifest.sha256` or known shipped hashes and
+  templates). Foreign files and symlinks at legacy cleanup paths (`vox.svg`, `herdr-voice.desktop`, old symbolic icons,
+  `herdr-voice` launchers/extensions) are kept untouched; symlinks or foreign files at any install target abort in
+  preflight before copying anything. Differing files from genuine pre-manifest Whisptastic installs are backed up to
+  `~/.local/share/whisptastic/.bak.<timestamp>/` before updating.
+- **Protected `whisper.cpp` directory & atomic engine switch:** `install.sh` no longer modifies or recommends deleting
+  `~/.local/src/whisper.cpp`. It now builds `whisper.cpp` v1.9.5 into Whisptastic's own versioned directory
+  (`~/.local/share/whisptastic/engine/whisper.cpp-v1.9.5-d1be6fde11ac`), verifies commit, clean tree, and built binary
+  checksums, and switches `~/.local/share/whisptastic/engine/current` atomically only after the build succeeds. Models
+  live under `~/.local/share/whisptastic/models/` (importing SHA256-verified legacy copies from
+  `~/.local/src/whisper.cpp/models/` without modifying them); `backend.py` keeps a read-only fallback for pre-migration
+  installs.
+- **Installer self-test exit status:** Failed unit tests now count as failures separately from optional hints and open
+  items, exit non-zero in both normal and `--check` runs, and print failure diagnosis plus the exact retry command.
+- **Claude Code 2.1.341 & Codex CLI 0.177.3 compatibility:** `claude-editor` now accepts both `claude-<uid>` and
+  `claude-host-<uid>` prompt folders inside Whisptastic's private `TMPDIR`. `codex-editor` now accepts both
+  `$CODEX_HOME/editor` and `<cwd>/.codex/editor` (verifying user ownership, rejecting group/world-writable directories,
+  tightening `.codex/editor` to `0700`, and requiring `0600` regular draft files).
+
+### Changed
+
+- **License switched to `GPL-3.0-or-later`:** Replaced `LICENSE` with the official GNU General Public License v3.0 text
+  (Copyright (C) 2026 LabHali), added `SPDX-License-Identifier: GPL-3.0-or-later` headers to all source files, made
+  `THIRD_PARTY.md` fully bilingual with complete system component listings (`util-linux`, `libnotify`, Mesa RADV,
+  `pci.ids`, and non-bundled system fonts note; bundled KDE Ocean sounds remain `CC-BY-SA-4.0`), and updated
+  `CONTRIBUTING.md`.
+- **Installer diagnostics and UX:** Names first-install prerequisites (`git`, system Python, C++ build tools, internet
+  access, compile step, ~416 MB default model) before work starts; diagnoses Wayland, PipeWire, bubblewrap user
+  namespaces, and `PATH` (showing absolute launcher paths when `~/.local/bin` is not on `PATH`); instructs users to
+  rerun `./install.sh` after starting Pi or OMP for the first time; and makes `--check` distinguish a fresh first
+  install from an incomplete or broken installation.
+- **Documentation (`docs/`):** Aligned English and German docs on hand-over confirmation differences (editor tools
+  confirm the draft file was written; Pi and OMP confirm in chat after session/editor verification), default shortcut
+  wording (`Ctrl+Alt+V`, check with `whisptastic --key-test`, `xterm` exception), tested platforms and versions,
+  privacy wording, and own-data-only uninstall instructions. Added automated installer safety and lifecycle tests in
+  `test_install.py`.
+
 ## [1.14.2] - 2026-12-10
 
 ### Fixed

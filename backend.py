@@ -1,3 +1,5 @@
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Local audio I/O. Audio is nameless; Whisper output paths exist only in private sandbox tmpfs."""
 import array
 import errno

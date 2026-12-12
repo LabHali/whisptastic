@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -EsB
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Adapter for harnesses that write their draft into $TMPDIR and open it with $VISUAL (OpenCode, Aider).
 
 agent-voice starts the harness with TMPDIR pointing at a private 0700 folder in $XDG_RUNTIME_DIR

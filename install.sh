@@ -1,4 +1,6 @@
 #!/usr/bin/bash
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Whisptastic installer: sets up or verifies the local dictation tool on this machine.
 # Package hints for Fedora (dnf), Debian/Ubuntu (apt) and Arch (pacman), all checks look at files, not packages.
 #
@@ -134,6 +136,7 @@ ENGINE_VULKAN_FILES=(
 )
 
 file_sha256() { sha256sum -- "$1" | cut -d' ' -f1; }
+same_file() { [[ $(file_sha256 "$1") == "$(file_sha256 "$2")" ]]; }
 
 declare -A MANIFEST_MAP=()
 MANIFEST_DIRTY=0
@@ -371,7 +374,7 @@ check_put_target() {
     rm -f -- "$tmp"
     return 0
   fi
-  if cmp -s "$tmp" "$path"; then
+  if same_file "$tmp" "$path"; then
     rm -f -- "$tmp"
     return 0
   fi
@@ -398,7 +401,7 @@ put() {  # put <role> <mode> <path>  (content on stdin)
     rm -f -- "$tmp"
     fail "$path exists and is not a regular file; refusing to overwrite it"
   fi
-  if [[ -f $path ]] && cmp -s "$tmp" "$path"; then
+  if [[ -f $path ]] && same_file "$tmp" "$path"; then
     sha=$(file_sha256 "$path")
     record_manifest "$path" "$sha"
     ok "$path"

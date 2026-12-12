@@ -15,7 +15,8 @@ Terms used here:
 
 The only source of models is `models.json`. Whisptastic does not search the internet and does not load arbitrary files.
 A model can be picked in the settings if it has a valid catalog entry and its file is in
-`~/.local/src/whisper.cpp/models/` with exactly the catalog size.
+`~/.local/share/whisptastic/models/` (or in the legacy fallback `~/.local/src/whisper.cpp/models/` before migration)
+with exactly the catalog size.
 
 ```sh
 ./install.sh --list-models          # catalog and what is installed

@@ -1,3 +1,5 @@
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The dictation key: one name per user, how terminals encode it, and which names are safe.
 
 Ctrl+Alt+V always opens Whisptastic. settings.json "dictation_key" adds one more key, Meta+Space when the setting

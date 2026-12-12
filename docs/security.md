@@ -2,9 +2,9 @@
 
 [README](../README.md) · [Setup](setup.md) · [Usage](usage.md) · [Models](models.md) · **Security** · [Troubleshooting](troubleshooting.md) · [Development](development.md)
 
-Why local at all: your voice is biometric data and says more about you than the words. Whisptastic keeps the recording
-on your machine. What reaches a chat service is only the text you read and chose to send. With an agent that runs a
-local model, that text stays local too.
+Why local at all: your voice is biometric data and says more about you than the words. Whisptastic records locally and
+does not submit the draft. The target program may store or process it. With an agent that runs a local model, that text
+stays local too.
 
 Found a vulnerability? See [SECURITY.md](../SECURITY.md).
 
@@ -130,13 +130,15 @@ The system library folder is the one of the distribution's loader: `/usr/lib64` 
   Ctrl+X Ctrl+E does there (bash opens your normal editor for the current line), the dictated text is never written
   into another file. Aider's yes/no questions are recognised by their text `(Y)es/(N)o`: a question in another form, of a
   later Aider version, would get the text as its answer. Nothing is sent, Enter stays yours.
-- **Codex** chooses the place of its draft file itself: `~/.codex/editor/.tmpXXXXXX.md`, folder 0700, file 0600, **on
-  disk**. It holds your current draft and the dictated text only for the moment of the hand-over, or for as long as your
-  own editor is open after your own Ctrl+G. Codex then deletes the file. If Codex crashes, it can stay behind. On a copy-on-write or journaling file system deleted data can survive on the disk until it is
-  overwritten. Use full-disk encryption if that matters to you. Audio never goes there, only the text.
+- **Codex** chooses the place of its draft file itself: `~/.codex/editor/.tmpXXXXXX.md` (codex-cli 0.165.x) or
+  `<project>/.codex/editor/.tmpXXXXXX.md` (codex-cli 0.177+), folder tightened to 0700 by `codex-editor`, file 0600,
+  **on disk**. It holds your current draft and the dictated text only for the moment of the hand-over, or for as long as
+  your own editor is open after your own Ctrl+G. Codex then deletes the file. If Codex crashes, it can stay behind. On
+  a copy-on-write or journaling file system deleted data can survive on the disk until it is overwritten. Use full-disk
+  encryption if that matters to you. Audio never goes there, only the text.
 - GPU access adds the amdgpu kernel driver to the attack surface. Keep kernel and Mesa up to date.
 - Standalone mode: selecting text in the preview sets the Wayland primary selection. Whether Klipper stores it is not
   verified. The copy button sets Klipper's password hint and clears the clipboard after 45 s.
 - The app checks a model's size on every start. The SHA256 is only checked by `install.sh` (hashing 400 MB on every
-  dictation would be slow). Someone who can write to `~/.local/src/whisper.cpp/models/` could swap in a file of the
-  same size. That folder belongs to your user only.
+  dictation would be slow). Someone who can write to `~/.local/share/whisptastic/models/` (or legacy
+  `~/.local/src/whisper.cpp/models/`) could swap in a file of the same size. That folder belongs to your user only.

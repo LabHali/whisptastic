@@ -41,7 +41,8 @@ Wahl der Grafikkarte, Prüfung der Einstellungen, Platzierung und Ansichten, der
 | `models.json` | Modellkatalog |
 | `voice.css`, `whisptastic.svg`, `whisptastic-mark.svg`, `icons/` | Aussehen (hell und dunkel), App-Icon, Zeichen, symbolische Icons |
 | `install.sh` | Einrichtung und Prüfung |
-| `test_voice.py` | Tests |
+| `test_voice.py` | Unit- und Integrationstests |
+| `test_install.py` | Installer-Datensicherheit, Manifest, Engine- und Lebenszyklustests |
 
 Im Code heißt die Standard-Ansicht `studio` und Mini `pill`. Das sind auch die Werte in `settings.json`.
 
@@ -60,6 +61,8 @@ Großteil. Schreibt er den Entwurf unter festem Namensmuster in `$TMPDIR`, reich
 
 ## Getestete Versionen
 
-Agenten: Claude Code 2.1.328, codex-cli 0.165.0, OpenCode 2.4.0, aider 0.86.2, Pi 1.6.0, OMP 19.0.1,
-Herdr 0.9.5, whisper.cpp v1.9.5. Desktop: Fedora 44, KDE Plasma 6, PipeWire 1.6. Im Container: Debian 13, Ubuntu 24.04, Arch Linux (Installer, Unit- und
-Integrationstests auf dem Prozessor).
+Agenten: Claude Code 2.1.341 (zuvor 2.1.328), codex-cli 0.177.3 (zuvor 0.165.0), Pi 1.8.0 (zuvor 1.6.0),
+OMP 19.1.1 (zuvor 19.0.1), OpenCode 2.4.0 (früherer Test), aider 0.86.2 (früherer Test), Herdr 0.9.5,
+whisper.cpp v1.9.5. Desktop: Fedora 44, KDE Plasma 6, PipeWire 1.6. Im Container: Fedora 44, Debian 13, Ubuntu 24.04,
+Arch Linux (Installer, Unit-Tests unter Headless-Weston und Vollinstallationsprüfungen). Andere Distributionen sind
+ungetestet.

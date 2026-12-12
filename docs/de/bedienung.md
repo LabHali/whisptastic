@@ -59,14 +59,18 @@ Oben im Fenster, werden gespeichert.
 - Nach 2 s fast ohne Signal (unter −72 dBFS) sagt Whisptastic Bescheid: Mikro stumm oder Verstärkung auf null?
 - Der Entwurf wird an Text angehängt, der schon im Eingabefeld steht, mit einer Leerzeile dazwischen.
 - Text, der mit `/`, `!` oder `#` anfangen würde, bekommt `Diktat: ` davor. So wird Diktiertes nie als Befehl ausgeführt.
-- In claude-voice, codex-voice, opencode-voice und aider-voice bleibt das Fenster nach Enter offen, bis der Agent den Text
-  übernommen hat: „Wird eingefügt …“ (meist Sekundenbruchteile), „Wartet auf <Agent>“, solange der Agent beschäftigt
-  oder dein eigener Editor offen ist, nach 2 s ein neutraler Hinweis und nach 6 s ein rotes **Nicht übernommen** mit dem
+- In `claude-voice`, `codex-voice`, `opencode-voice` und `aider-voice` bleibt das Fenster nach Enter offen, bis der
+  Editor die Entwurfsdatei geschrieben hat (die sichtbare Anzeige im Zielprogramm hängt davon ab, dass das Ziel sie
+  einliest): „Wird eingefügt …“ (meist Sekundenbruchteile), „Wartet auf <Agent>“, solange der Agent beschäftigt oder
+  dein eigener Editor offen ist, nach 2 s ein neutraler Hinweis und nach 6 s ein rotes **Nicht übernommen** mit dem
   Ausweg. Die Tastatur ist sofort wieder im Terminal, Esc erreicht das Fenster dann nicht mehr: mit × schließen (der Text
   kommt trotzdem). Bei einem roten Fehler schließt ein Esc den offenen Dialog im Agenten (etwa die Befehlsliste in
   OpenCode) und das Fenster; eingefügt wird nichts, die im Fehler genannte Diktiertaste fügt den Text ein. Ein Fehler
-  schließt nach 30 s. Pi und OMP schließen das Fenster wie bisher sofort. Strg+Z im Agenten schließt
-  das Fenster; eine noch laufende Aufnahme wird verworfen, ein fertiger Text kommt mit der nächsten Diktiertaste erneut.
+  schließt nach 30 s.
+- In Pi und OMP schließt das Fenster nach Enter sofort; die Erweiterung wartet dann das Prozessende ab, prüft, ob
+  Sitzung und Eingabefeld unverändert sind (andernfalls bricht sie ab), fügt den Entwurf ohne Abschicken ein und
+  bestätigt das Einfügen im Chat. Strg+Z im Agenten schließt das Fenster; eine noch laufende Aufnahme wird verworfen,
+  ein fertiger Text kommt mit der nächsten Diktiertaste erneut.
 - **Letztes Diktat erneut.** Das Relay der Terminal-Agenten hält den zuletzt diktierten Text nur in seinem Arbeitsspeicher
   (siehe [sicherheit.md](sicherheit.md)). Ging ein Diktat im Agenten schief (Entwurf verworfen, falsche Eingabe), das
   Fenster mit der Diktiertaste öffnen und vor jeder Aufnahme **R** drücken (oder den Pfeil-Knopf oben in der Standard-Ansicht): Derselbe Text

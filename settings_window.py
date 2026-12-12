@@ -1,3 +1,5 @@
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Whisptastic settings: microphone choice with a local live test, recognition model, GPU, threads, Space mode,
 the extra dictation key and the personal dictionary.
 

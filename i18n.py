@@ -1,3 +1,5 @@
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Whisptastic texts in English and German.
 
 The interface language comes from settings.json ("ui_language": "auto", "de" or "en"). "auto" follows the

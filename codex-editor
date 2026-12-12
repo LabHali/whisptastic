@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -EsB
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Adapter for Codex CLI's external editor (Ctrl+G opens $VISUAL with the current draft).
 
 Measured with codex-cli 0.165.0: Codex writes the draft to $CODEX_HOME/editor/.tmpXXXXXX.md
@@ -11,6 +13,7 @@ the user's own Enter.
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 
@@ -26,15 +29,48 @@ def codex_home():
     return Path(value) if value else Path.home() / '.codex'
 
 
+def _resolved(path):
+    try:
+        return path.resolve(strict=True)
+    except OSError:
+        return None
+
+
 def is_codex_draft(value):
-    """True for Codex' own draft file. Both sides resolved, so a relative or symlinked CODEX_HOME still matches."""
+    """True for Codex' own draft file ($CODEX_HOME/editor in 0.165.x or <cwd>/.codex/editor in 0.177.x)."""
     path = Path(value)
     if not DRAFT_NAME.fullmatch(path.name):
         return False
-    try:
-        return path.parent.resolve(strict=True) == (codex_home() / 'editor').resolve(strict=True)
-    except OSError:
+    parent = _resolved(path.parent)
+    if parent is None:
         return False
+    allowed = {_resolved(codex_home() / 'editor'), _resolved(Path.cwd() / '.codex/editor')}
+    allowed.discard(None)
+    return parent in allowed
+
+
+def open_codex_draft(folder, name):
+    """Open a Codex draft safely. $CODEX_HOME/editor requires 0700; <cwd>/.codex/editor (created by Codex 0.177+
+    under caller umask) must be user-owned and not group/world-writable and is tightened to 0700. File must be 0600."""
+    if folder == _resolved(codex_home() / 'editor'):
+        return open_in_private_folder(folder, name)
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    a = os.open(folder, flags)
+    try:
+        info = os.fstat(a)
+        if info.st_uid != os.getuid() or info.st_mode & 0o022:
+            raise VoiceError('Unsafe draft folder.')
+        if info.st_mode & 0o077:
+            os.fchmod(a, 0o700)
+        fd = os.open(name, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=a)
+        finfo = os.fstat(fd)
+        if (not stat.S_ISREG(finfo.st_mode) or finfo.st_uid != os.getuid()
+                or finfo.st_nlink != 1 or finfo.st_mode & 0o077):
+            os.close(fd)
+            raise VoiceError('Unsafe draft file.')
+        return os.fdopen(fd, 'r+b', buffering=0)
+    finally:
+        os.close(a)
 
 
 def normal_editor(args):
@@ -58,7 +94,7 @@ def main():
         return normal_editor(sys.argv[1:])  # the user's own Ctrl+G
     path = Path(sys.argv[1])
     try:
-        with open_in_private_folder(path.parent.resolve(strict=True), path.name) as draft:
+        with open_codex_draft(path.parent.resolve(strict=True), path.name) as draft:
             written = fill_draft(draft, lambda _parent: text)
     except (OSError, KeyError, ValueError, TypeError, AttributeError, VoiceError, subprocess.SubprocessError):
         give_back(text)

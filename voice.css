@@ -1,3 +1,5 @@
+/* Copyright (C) 2026 LabHali */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Whisptastic – scoped to the dictation and settings windows.
    Light and dark follow the system (GTK 4.20+ prefers-color-scheme, read from the desktop portal).
    Metrics: controls 30 px high, radius 8 px; groups 12 px; surfaces 16 px; pill fully round.

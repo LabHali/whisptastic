@@ -1,3 +1,5 @@
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 """No microphone, terminal injection, clipboard, or model network calls in these tests."""
 import array
 import fcntl
@@ -2184,6 +2186,18 @@ class ClaudeEditorTests(unittest.TestCase):
         self.assertEqual(self.draft.read_bytes(), b'vorher\n\nHallo Claude')
         user.assert_not_called()
 
+    def test_claude_host_uid_folder_is_accepted(self):
+        """Claude Code 2.1.341+ places prompt drafts under claude-host-<uid> inside TMPDIR."""
+        folder = self.root / f'claude-host-{os.getuid()}'
+        folder.mkdir(mode=0o700)
+        draft = folder / self.draft.name
+        draft.write_bytes(b'vorher')
+        draft.chmod(0o600)
+        code, user = self.main([str(draft)], pending=b'Hallo Claude 2.1.341')
+        self.assertEqual(code, 0)
+        self.assertEqual(draft.read_bytes(), b'vorher\n\nHallo Claude 2.1.341')
+        user.assert_not_called()
+
     def test_own_ctrl_g_opens_the_normal_editor(self):
         code, user = self.main([str(self.draft)])
         self.assertEqual(code, 'user editor')
@@ -3553,6 +3567,24 @@ class CodexEditorTests(unittest.TestCase):
             self.assertEqual(self.editor.main(), 1)
         self.assertEqual(path.read_bytes(), b'vorher')
         give_back.assert_called_once_with(b'Hallo')
+
+    def test_cwd_codex_editor_draft_is_accepted_and_folder_tightened(self):
+        """codex-cli 0.177+ writes drafts under <cwd>/.codex/editor/.tmpXXXXXX.md with caller umask."""
+        import tempfile
+        work = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__('shutil').rmtree, work)
+        ed_dir = work / '.codex/editor'
+        ed_dir.mkdir(parents=True)
+        ed_dir.chmod(0o755)
+        path = ed_dir / '.tmpXyZ789.md'
+        path.write_bytes(b'vorher')
+        path.chmod(0o600)
+        with patch.object(self.editor.Path, 'cwd', return_value=work), \
+                patch.object(self.editor.sys, 'argv', ['codex-editor', str(path)]), \
+                patch.object(self.editor, 'take_pending', return_value=b'Hallo Codex 0.177'):
+            self.assertEqual(self.editor.main(), 0)
+        self.assertEqual(path.read_bytes(), b'vorher\n\nHallo Codex 0.177')
+        self.assertEqual(stat.S_IMODE(ed_dir.stat().st_mode), 0o700)
 
     def test_whisptastic_accepts_codex_as_host(self):
         self.assertIn('Codex', voice.HOSTS)

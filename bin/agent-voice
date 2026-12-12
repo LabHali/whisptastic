@@ -1,4 +1,6 @@
 #!/usr/bin/bash
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Opt-in launcher for harnesses that write their draft into $TMPDIR: agent-voice NAME [ARGS...], NAME opencode or
 # aider (bridge.AGENTS). opencode-voice and aider-voice call it. The harness runs behind Whisptastic's terminal
 # relay: Ctrl+Alt+V dictates while the conversation stays visible. The text reaches the draft through the harness'

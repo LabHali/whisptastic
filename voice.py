@@ -1,3 +1,5 @@
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Whisptastic: Wayland dictation. A bound harness receives a draft via a private pipe."""
 import argparse
 import cairo

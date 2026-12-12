@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -EsB
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Does the extra dictation key reach programs in this terminal? `whisptastic --key-test` answers it.
 
 Meta+Space only arrives as its own key when every layer plays along: the desktop must not take it, the terminal must

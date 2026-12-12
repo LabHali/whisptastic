@@ -1,3 +1,5 @@
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Shared part of the external-editor adapters (claude-editor, codex-editor, draft-editor) and the terminal relay.
 
 Every harness in AGENTS calls $VISUAL with a draft file and reads it back after the editor exits. relay.py

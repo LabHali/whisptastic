@@ -1,4 +1,6 @@
 #!/usr/bin/bash
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Opt-in Codex launcher. Codex runs behind Whisptastic's terminal relay: Ctrl+Alt+V dictates, and the relay hands
 # the text over through Codex' own external-editor contract ($VISUAL, the relay presses Ctrl+G, never text or
 # Enter). Ctrl+G by the user keeps opening the normal editor.

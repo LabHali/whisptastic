@@ -100,7 +100,7 @@ Whisptastic nimmt lokal auf und sendet den Entwurf nicht ab. Nutze es eigenstän
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/mini-de-light.png">
-    <img alt="Kompakte Mini-Ansicht von Whisptastic mit Live-Punkt, Timer, Welle, Pause-, Fertig- und Erweitern-Knopf" src="docs/screenshots/mini-de-dark.png" width="460">
+    <img alt="Kompakte Mini-Ansicht von Whisptastic mit Live-Punkt, Timer, Welle, Pause-, Fertig- und Erweitern-Knopf" src="docs/screenshots/mini-de-dark.png" width="380">
   </picture>
   <br><sub>Mini-Ansicht (Wechsel mit P): schmale schwebende Leiste, die den Chat dahinter sichtbar lässt</sub>
 </div>
@@ -114,7 +114,7 @@ Whisptastic nimmt lokal auf und sendet den Entwurf nicht ab. Nutze es eigenstän
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/preview-de-light.png">
-    <img alt="Eigenständige Whisptastic-Vorschau mit erkanntem Text und Knopf Alles temporär kopieren (45 s)" src="docs/assets/preview-de-dark.png" width="380">
+    <img alt="Eigenständige Whisptastic-Vorschau mit erkanntem Text und Knopf Alles temporär kopieren (45 s)" src="docs/assets/preview-de-dark.png" width="460">
   </picture>
   <br><sub>Eigenständiger Modus (whisptastic oder Anwendungsmenü): Text prüfen, Teilbereiche markieren oder komplett kopieren (45 s automatisches Leeren)</sub>
 </div>
@@ -148,31 +148,31 @@ Jedes unterstützte Coding-Tool erhält den Text über seinen eigenen offizielle
 <table>
   <tr>
     <td width="50%" align="center">
-      <img alt="Claude-Code-Integration: claude-voice mit Whisptastic-Übergabe-Overlay und synthetischem Entwurf im Eingabefeld" src="docs/assets/integrations/claude-code.png" width="100%"><br>
+      <img alt="Claude-Code-Integration: claude-voice mit Whisptastic-Übergabe-Overlay und synthetischem Entwurf im Eingabefeld" src="docs/assets/integrations/claude-code-de.png" width="100%"><br>
       <b>Claude Code</b><br><sub><code>claude-voice</code> · Strg+G externer Editor</sub>
     </td>
     <td width="50%" align="center">
-      <img alt="Codex-Integration: codex-voice mit Whisptastic-Übergabe-Overlay und synthetischem Entwurf im Eingabefeld" src="docs/assets/integrations/codex.png" width="100%"><br>
+      <img alt="Codex-Integration: codex-voice mit Whisptastic-Übergabe-Overlay und synthetischem Entwurf im Eingabefeld" src="docs/assets/integrations/codex-de.png" width="100%"><br>
       <b>Codex</b><br><sub><code>codex-voice</code> · Strg+G externer Editor</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img alt="OpenCode-Integration: opencode-voice mit lokalem Ollama-Modell, Whisptastic-Overlay und synthetischem Entwurf" src="docs/assets/integrations/opencode.png" width="100%"><br>
+      <img alt="OpenCode-Integration: opencode-voice mit lokalem Ollama-Modell, Whisptastic-Overlay und synthetischem Entwurf" src="docs/assets/integrations/opencode-de.png" width="100%"><br>
       <b>OpenCode</b><br><sub><code>opencode-voice</code> · Strg+Alt+G externer Editor</sub>
     </td>
     <td width="50%" align="center">
-      <img alt="Aider-Integration: aider-voice mit Whisptastic-Übergabe-Overlay und synthetischem Entwurf im Eingabefeld" src="docs/assets/integrations/aider.png" width="100%"><br>
+      <img alt="Aider-Integration: aider-voice mit Whisptastic-Übergabe-Overlay und synthetischem Entwurf im Eingabefeld" src="docs/assets/integrations/aider-de.png" width="100%"><br>
       <b>Aider</b><br><sub><code>aider-voice</code> · Strg+X Strg+E externer Editor</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img alt="Pi-Integration: /voice-Erweiterung fügt synthetischen Entwurf über setEditorText ein, mit Whisptastic-Mini-Overlay" src="docs/assets/integrations/pi.png" width="100%"><br>
+      <img alt="Pi-Integration: /voice-Erweiterung fügt synthetischen Entwurf über setEditorText ein, mit Whisptastic-Mini-Overlay" src="docs/assets/integrations/pi-de.png" width="100%"><br>
       <b>Pi</b><br><sub><code>/voice</code> oder Kürzel · <code>setEditorText()</code></sub>
     </td>
     <td width="50%" align="center">
-      <img alt="OMP-Integration: /voice-local-Erweiterung fügt synthetischen Entwurf über setEditorText ein, mit Whisptastic-Mini-Overlay" src="docs/assets/integrations/omp.png" width="100%"><br>
+      <img alt="OMP-Integration: /voice-local-Erweiterung fügt synthetischen Entwurf über setEditorText ein, mit Whisptastic-Mini-Overlay" src="docs/assets/integrations/omp-de.png" width="100%"><br>
       <b>OMP</b><br><sub><code>/voice-local</code> oder Kürzel · <code>setEditorText()</code></sub>
     </td>
   </tr>

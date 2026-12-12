@@ -18,7 +18,7 @@
   </p>
 
   <p>
-    <b>English</b> · <a href="README.de.md">Deutsch</a>
+    <b>English</b> · <a href="README.de.md">German</a>
     &nbsp;&nbsp;|&nbsp;&nbsp;
     <a href="#install">Install</a> ·
     <a href="#views-and-features">Views</a> ·
@@ -100,7 +100,7 @@ Here, "terminal coding tools" means the input fields of **OpenCode**, **Aider**,
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/mini-en-light.png">
-    <img alt="Whisptastic compact mini pill bar with live dot, timer, waveform, pause, done, and expand buttons" src="docs/screenshots/mini-en-dark.png" width="460">
+    <img alt="Whisptastic compact mini pill bar with live dot, timer, waveform, pause, done, and expand buttons" src="docs/screenshots/mini-en-dark.png" width="380">
   </picture>
   <br><sub>Mini view (toggle with P): compact floating pill bar that keeps the conversation behind it visible</sub>
 </div>
@@ -114,7 +114,7 @@ Here, "terminal coding tools" means the input fields of **OpenCode**, **Aider**,
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/preview-en-light.png">
-    <img alt="Whisptastic standalone preview window showing transcribed text and Copy all for 45 s button" src="docs/assets/preview-en-dark.png" width="380">
+    <img alt="Whisptastic standalone preview window showing transcribed text and Copy all for 45 s button" src="docs/assets/preview-en-dark.png" width="460">
   </picture>
   <br><sub>Standalone mode (whisptastic or app menu): inspect or select parts of the transcript, or copy everything with 45 s auto-clear</sub>
 </div>

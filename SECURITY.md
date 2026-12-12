@@ -1,6 +1,6 @@
 # Security
 
-**English** · [Deutsch](#deutsch)
+**English** · [German](#deutsch)
 
 Whisptastic records sound and writes text into chat applications. Please do **not** report security issues as a public
 issue. Report them privately via GitHub: **Security › Report a vulnerability** in this repository.

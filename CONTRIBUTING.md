@@ -1,6 +1,6 @@
 # Contributing
 
-**English** · [Deutsch](#deutsch)
+**English** · [German](#deutsch)
 
 Whisptastic is a personal project with one maintainer, who alone decides what goes into the code. **Code contributions
 are not accepted**: pull requests are turned off, and patches or code in issues are not merged or copied.

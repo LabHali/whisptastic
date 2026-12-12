@@ -1,29 +1,43 @@
-<p align="center">
-  <img alt="whisptastic: lokales Diktat für Linux" src="docs/assets/banner.png" width="100%">
-</p>
+<div align="center">
+  <img alt="whisptastic: lokales Diktat für Linux" src="docs/assets/banner-de.png" width="100%">
+</div>
 
-<p align="center">
-  <strong>Lokales Diktat für Linux — eigenständig oder direkt in Terminal-Agenten.</strong>
-</p>
+<div align="center">
+  <p><strong>Lokales Diktat für Linux mit Wayland und PipeWire.</strong></p>
+  <p>
+    Kopiere Text aus dem eigenen Fenster oder füge ihn als bearbeitbaren Entwurf in eines von sechs Coding-Tools im Terminal ein.<br>
+    PipeWire-Aufnahme in der Sandbox und NVIDIA Parakeet / Whisper über whisper.cpp auf AMD-GPU oder Prozessor.
+  </p>
 
-<p align="center">
-  PipeWire-Aufnahme in der Sandbox, NVIDIA Parakeet und Whisper über whisper.cpp auf AMD-GPU oder Prozessor,<br>
-  bearbeitbare Entwürfe für OpenCode, Aider, Pi, OMP, Claude Code und Codex, unter Wayland.
-</p>
+  <p>
+    <a href="CHANGELOG.md"><img alt="Version 1.14.2" src="https://img.shields.io/badge/version-1.14.2-0096d6?style=flat"></a>
+    <a href="docs/de/einrichtung.md"><img alt="Doku" src="https://img.shields.io/badge/doku-einrichtung%20%26%20bedienung-2ea44f?style=flat&logo=readthedocs&logoColor=white"></a>
+    <a href="https://github.com/LabHali/whisptastic/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/LabHali/whisptastic/actions/workflows/tests.yml/badge.svg?branch=main"></a>
+    <img alt="Plattform Linux (Wayland & PipeWire)" src="https://img.shields.io/badge/platform-Linux%20(Wayland)-2563eb?style=flat&logo=linux&logoColor=white">
+    <a href="LICENSE"><img alt="Lizenz: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat"></a>
+  </p>
 
-<p align="center">
-  <a href="CHANGELOG.md"><img alt="Version 1.14.2" src="https://img.shields.io/badge/version-1.14.2-0096d6?style=flat"></a>
-  <a href="docs/de/einrichtung.md"><img alt="Doku" src="https://img.shields.io/badge/doku-einrichtung%20%26%20bedienung-2ea44f?style=flat&logo=readthedocs&logoColor=white"></a>
-  <a href="https://github.com/LabHali/whisptastic/actions/workflows/tests.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/LabHali/whisptastic/tests.yml?branch=main&style=flat&logo=github&label=CI"></a>
-  <img alt="Plattform Linux (Wayland)" src="https://img.shields.io/badge/platform-Linux%20(Wayland)-2563eb?style=flat&logo=linux&logoColor=white">
-  <a href="LICENSE"><img alt="Lizenz PolyForm Shield 1.0.0" src="https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-007ec6?style=flat"></a>
-</p>
+  <p>
+    <a href="README.md">English</a> · <b>Deutsch</b>
+    &nbsp;&nbsp;|&nbsp;&nbsp;
+    <a href="#installieren">Installieren</a> ·
+    <a href="#ansichten-und-funktionen">Ansichten</a> ·
+    <a href="#sechs-coding-tools-im-terminal">Coding-Tools</a> ·
+    <a href="#datenschutz-und-sandboxen">Datenschutz</a> ·
+    <a href="#fehlerhilfe">Fehlerhilfe</a>
+  </p>
+</div>
 
-<p align="center"><a href="README.md">English</a> · <b>Deutsch</b></p>
+<div align="center">
+  <img alt="Stumme Whisptastic-Demo: Kürzel im Terminal auslösen, lokal mit Live-Welle aufnehmen, offline erkennen und bearbeitbaren Entwurf vor Enter einfügen" src="docs/assets/demo-de.gif" width="820">
+  <br><sub>Kürzel drücken, sprechen während der Chat sichtbar bleibt, Enter für lokale Erkennung — der bearbeitbare Entwurf landet im Eingabefeld und wartet auf dein eigenes Enter. (Echtes Whisptastic-GTK-4-Overlay über einer illustrierten Terminalsitzung mit synthetischem Text.)</sub>
+</div>
 
 ## Installieren
 
-Als normaler Benutzer ausführen (nicht mit `sudo`). `./install.sh --check` prüft dein System und nennt den passenden Paketbefehl für deine Distribution, `./install.sh` baut anschließend `whisper.cpp`, lädt und prüft das Standardmodell und richtet alles ein. Paketlisten sind für diese Distributionen und ihre Ableger eingebaut:
+Als normaler Benutzer ausführen (nie mit `sudo`). Die Ersteinrichtung benötigt `git`, das System-Python 3 sowie Internetzugang, um `whisper.cpp` v1.9.5 zu kompilieren und das Standardmodell (~416 MB, geprüft über Größe und SHA256) herunterzuladen.
+
+Eingebaute Paketbefehle gibt es für diese Distributionen:
 
 <p>
   <a href="docs/de/einrichtung.md#pakete"><img alt="Fedora" src="https://img.shields.io/badge/Fedora-51A2DA?style=flat&logo=fedora&logoColor=white"></a>
@@ -35,169 +49,287 @@ Als normaler Benutzer ausführen (nicht mit `sudo`). `./install.sh --check` prü
 ```sh
 git clone https://github.com/LabHali/whisptastic.git
 cd whisptastic
-./install.sh --check   # zeigt, was fehlt, mit dem Paketbefehl für deine Distribution
-./install.sh           # baut whisper.cpp, lädt und prüft das Modell, richtet alles ein
+./install.sh --check   # prüft Pakete und Installationsstand (Status 1, solange Punkte offen sind)
+./install.sh           # baut whisper.cpp, lädt und prüft das Standardmodell, führt Selbsttests aus
 ```
 
-Paketlisten für Fedora, Debian/Ubuntu und Arch: [docs/de/einrichtung.md](docs/de/einrichtung.md#pakete). `install.sh` prüft Befehle und Dateien, keine Paketnamen — andere x86_64-Linux-Distributionen funktionieren mit denselben Bibliotheken unter ihren eigenen Paketnamen. `install.sh` darf beliebig oft laufen. Es ändert nie die Einstellungen deines Agenten oder Terminals, außer dass es die Herdr-Tastenbelegung von Versionen vor 1.10.0 entfernt (mit Sicherung). Es legt nur eine eigene Erweiterungsdatei für Pi und OMP an.
+Wenn `./install.sh --check` fehlende Pakete meldet, installiere sie mit dem angezeigten Befehl (siehe [docs/de/einrichtung.md#pakete](docs/de/einrichtung.md#pakete)) und starte danach `./install.sh`.
 
-### Voraussetzungen
+- **Beliebig oft ausführbar:** `install.sh` prüft Pakete und Dateibesitz vor Änderungen, löscht oder überschreibt nie fremde Dateien oder Symlinks, baut `whisper.cpp` im eigenen versionierten Verzeichnis (`~/.local/share/whisptastic/engine/`, `~/.local/src/whisper.cpp` bleibt unberührt) und endet mit Fehlerstatus, wenn Selbsttests fehlschlagen. Es verändert nie die Konfiguration deines Coding-Tools oder Terminals (außer dass es die Herdr-Tastenbelegung von Versionen vor 1.10.0 mit Sicherung entfernt) und legt für Pi und OMP nur seine eigene Erweiterungsdatei an.
+- **Suchpfad (`PATH`):** Die Starter landen in `~/.local/bin/`. Liegt der Ordner nicht im `PATH`, starte `~/.local/bin/whisptastic` direkt (oder nimm `~/.local/bin` in den `PATH` auf).
+- **Pi und OMP:** Deren Erweiterungen werden nur angelegt, wenn `~/.pi/agent` bzw. `~/.omp/agent` bereits vorhanden sind. Nach dem ersten Start von Pi oder OMP einfach `./install.sh` erneut ausführen, dann in Pi `/reload` eingeben bzw. OMP neu starten.
 
-- Linux (x86_64) mit Wayland-Sitzung und PipeWire.
-- Getestet: **Fedora 44 mit KDE Plasma 6**: alles, mit echtem Mikro und AMD-Grafikkarte. **Debian 13, Ubuntu 24.04,
-  Arch Linux**: Installer, Unit-Tests und Spracherkennung (Prozessor) im Container, noch nicht auf echtem Desktop.
-- Grafikkarte optional. Genutzt werden nur **AMD**-Karten (Mesa RADV, Vulkan). Alles andere rechnet auf dem Prozessor.
-- Läuft eigenständig als Diktatfenster oder mit einem unterstützten Terminal-Agenten: OpenCode, Aider, Pi, OMP,
-  Claude Code oder Codex.
+### Voraussetzungen und getestete Plattformen
+
+| Bereich | Stand |
+| --- | --- |
+| **Architektur & Basis** | Linux `x86_64`, Wayland-Sitzung, PipeWire, GTK 4, privates tmpfs-`$XDG_RUNTIME_DIR`, unprivilegiertes Bubblewrap. |
+| **Fedora 44 (KDE Plasma 6, PipeWire 1.6)** | Auf echtem Desktop getestet, mit echtem Mikrofon und AMD-Grafikkarte (Mesa RADV, Vulkan). |
+| **Debian 13, Ubuntu 24.04, Arch Linux** | Im Container getestet: Installer, Unit-Tests und Spracherkennung auf der CPU. Noch nicht auf echtem Desktop geprüft. |
+| **Andere `x86_64`-Distributionen** | Ungetestet. ARM und X11 werden nicht unterstützt. |
+| **Desktop-Overlay** | Schwebende Ebene (`gtk4-layer-shell`) auf **KDE Plasma 6** getestet. Unter **GNOME** öffnet es als normales Fenster. **Sway** und **Hyprland** sind ungetestet. |
+| **GPU-Beschleunigung** | Optional. Genutzt werden nur **AMD**-Karten (Mesa RADV, Vulkan); alles andere rechnet auf dem Prozessor. |
 
 ## Was es ist
 
-Whisptastic ist ein **lokales Diktat-Werkzeug für Linux**. Es nimmt deine Stimme auf und macht daraus **auf deinem
-eigenen Rechner** Text — ohne Cloud, ohne Netzwerk beim Diktieren.
+Whisptastic ist ein **lokales Diktat-Werkzeug für Linux**. Es nimmt deine Stimme auf und macht daraus **auf deinem eigenen Rechner** Text — ohne Cloud-Transkription und ohne Netzwerkzugriff beim Diktieren.
 
-Du nutzt es eigenständig als Diktatfenster mit Kopieren-Knopf oder verbunden mit einem Terminal-Agenten, in dem der
-Text als bearbeitbarer Entwurf landet. Du liest, korrigierst und drückst selbst Enter. Vorher wird nichts gesendet.
+Whisptastic nimmt lokal auf und sendet den Entwurf nicht ab. Nutze es eigenständig als Diktatfenster mit Kopieren-Knopf oder verbunden mit einem von sechs Coding-Tools im Terminal, in denen der Text als bearbeitbarer Entwurf im Eingabefeld landet. Du liest, korrigierst und drückst selbst Enter. Das Zielprogramm, in das du einfügst, kann den Text nach dem Einfügen oder Abschicken speichern, protokollieren oder versenden.
 
-Weil Whisptastic nur den Entwurf schreibt, kann auf Wunsch die ganze Kette lokal bleiben: Agenten wie **OpenCode** und
-**Aider** lassen sich mit einem lokalen Modell betreiben (zum Beispiel über Ollama, siehe
-[Lokale Modelle](docs/de/einrichtung.md#lokale-modelle)), und das eigenständige Fenster arbeitet mit jeder lokalen
-Anwendung zusammen. Unterstützte Terminal-Agenten sind heute **OpenCode**, **Aider**, **Pi**, **OMP**, **Claude Code**
-und **Codex**. Weitere sind geplant, siehe [Roadmap](#roadmap).
+„Coding-Tools im Terminal“ meint hier gezielt die Eingabefelder von **OpenCode**, **Aider**, **Pi**, **OMP**, **Claude Code** und **Codex** — keine allgemeine Agenten-Schnittstelle, keine Sprachsteuerung für Befehle und keinen eigenen Modell-Client. Weil Whisptastic nur den Entwurf schreibt, kann die gesamte Kette auf Wunsch lokal bleiben: **OpenCode** und **Aider** lassen sich mit einem lokalen Modell betreiben (zum Beispiel über Ollama, siehe [Lokale Modelle](docs/de/einrichtung.md#lokale-modelle)), und das eigenständige Fenster arbeitet mit jeder lokalen Anwendung zusammen. Weitere Integrationen sind geplant, siehe [Roadmap](#roadmap).
 
-## Features
+## Ansichten und Funktionen
 
-- **Nur lokal.** Aufnahme und Spracherkennung laufen in Sandboxen ohne Netzwerk. Audio wird nie auf der Festplatte
-  gespeichert, es liegt als namenlose Datei im Arbeitsspeicher.
-- **Eigenständig oder mit lokalen und Cloud-Agenten.** Nutze das eigene Fenster mit Kopieren-Knopf für beliebige
-  Programme, oder übergib Entwürfe direkt an **OpenCode**, **Aider** (beide mit lokalen Modellen nutzbar), **Pi**,
-  **OMP**, **Claude Code** und **Codex**.
-- **Entwurf, nie senden.** Whisptastic schreibt nur ins Eingabefeld. Abschicken ist immer dein eigenes Enter.
-- **Mikro nur auf Ansage.** Das Mikrofon startet nur, wenn du Space, Enter oder den Aufnahmeknopf drückst oder den
-  Pegeltest in den Einstellungen startest. Nie von selbst.
-- **Schnell auf dem Laptop.** Standardmodell ist NVIDIA Parakeet TDT 0.6B v3 über
-  [whisper.cpp](https://github.com/ggml-org/whisper.cpp), auf einer AMD-Grafikkarte (Vulkan) oder auf dem Prozessor.
-- **Deutsch und Englisch**, auch gemischt im selben Satz. Die Oberfläche kann beides.
-- **Schwebt über dem Chat.** Eine kleine Overlay-Ebene mit großem Timer, Live-Welle und kompakter Mini-Ansicht. Das
-  Gespräch dahinter bleibt sichtbar. Ohne Layer-Shell-Unterstützung (zum Beispiel unter GNOME) ein normales Fenster.
-- **Sagt, wenn der Text nicht ankam.** Bei den Terminal-Agenten bleibt das Fenster offen, bis der Agent den Text
-  übernommen hat, und sagt sonst, warum. Mit Fehlerton, wählbar oder abschaltbar.
-- **Geprüfte Modell-Downloads.** Modelle kommen aus einem festen Katalog und werden erst installiert, wenn Größe und
-  SHA256 stimmen.
+### Standardfenster und Live-Wellenform
 
-<p align="center">
+<div align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/studio-de-light.png">
-    <img alt="Whisptastic während einer Aufnahme: Timer, Welle, Aufnahme- und Fertig-Knopf" src="docs/screenshots/studio-de-dark.png" width="480">
+    <img alt="Whisptastic-Standardfenster während der Aufnahme mit Timer, Live-Wellenform, Space-Modi sowie Aufnahme- und Fertig-Knopf" src="docs/screenshots/studio-de-dark.png" width="480">
   </picture>
+  <br><sub>Standardansicht während der Aufnahme: großer Monospace-Timer (bis 15 Min.), Live-Cairo-Welle, Mikrofonauswahl und Space-Modus</sub>
+</div>
+
+- **Mikrofon nur auf Ansage:** Die Aufnahme startet erst nach Space, Enter, Klick auf Aufnahme oder manuellem Pegeltest in den Einstellungen — nie von selbst.
+- **Drei Space-Modi:** *Space pausiert* (Standard: Pause/Weiter per Space, Erkennen per Enter), *Space beendet* (zweites Space erkennt direkt) oder *Space halten* (Push-to-Talk).
+- **Schutz vor versehentlichem Verlust:** Warnt nach 2 s ohne Signal (Mikro stumm oder Pegel auf Null), rettet frühere Segmente bei Abbruch und fragt ab 30 s Audio vor dem Verwerfen nach einem zweiten Tastendruck.
+- **Deutsch und Englisch:** Beide Sprachen funktionieren gemischt im selben Satz; auch die Oberfläche spricht beides.
+
+### Kompakte Mini-Ansicht
+
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/mini-de-light.png">
+    <img alt="Kompakte Mini-Ansicht von Whisptastic mit Live-Punkt, Timer, Welle, Pause-, Fertig- und Erweitern-Knopf" src="docs/screenshots/mini-de-dark.png" width="460">
+  </picture>
+  <br><sub>Mini-Ansicht (Wechsel mit P): schmale schwebende Leiste, die den Chat dahinter sichtbar lässt</sub>
+</div>
+
+- **Schwebt über dem Chat:** Nutzt `gtk4-layer-shell` auf unterstützten Wayland-Desktops (getestet unter KDE Plasma 6) ohne Taskleisteneintrag; anderswo (etwa unter GNOME) ein normales Fenster.
+- **Merkt sich den Platz:** Beliebige freie Fläche ziehen zum Verschieben; bei Warnungen oder Fehlern wechselt Whisptastic automatisch in die Standardansicht, damit Hinweise lesbar bleiben.
+- **Folgt Hell- und Dunkelmodus:** Passt sich unter GTK 4.20+ live an das Systemdesign an.
+
+### Eigenständige Vorschau und Zwischenablage
+
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/preview-de-light.png">
+    <img alt="Eigenständige Whisptastic-Vorschau mit erkanntem Text und Knopf Alles temporär kopieren (45 s)" src="docs/assets/preview-de-dark.png" width="380">
+  </picture>
+  <br><sub>Eigenständiger Modus (whisptastic oder Anwendungsmenü): Text prüfen, Teilbereiche markieren oder komplett kopieren (45 s automatisches Leeren)</sub>
+</div>
+
+- **Für jedes Programm nutzbar:** `whisptastic` (oder **Whisptastic** aus dem Anwendungsmenü) startet unabhängig von Coding-Tools.
+- **Kurzlebige Zwischenablage:** Der Kopieren-Knopf setzt KDEs Passwort-Hinweis (`x-kde-passwordManagerHint`) und leert die Zwischenablage nach 45 Sekunden automatisch (Zwischenablage-Manager können dennoch Kopien behalten, siehe [Datenschutz und Sandboxen](#datenschutz-und-sandboxen)).
+
+### Einstellungen, Mikrofontest und Wörterbuch
+
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/settings-de-light.png">
+    <img alt="Whisptastic-Einstellungen mit Mikrofonauswahl, Pegeltest, Modellwahl, Hardware-Zeile und Diktatkürzel" src="docs/screenshots/settings-de-dark.png" width="480">
+  </picture>
+  <br><sub>Einstellungen (Taste S): Ampel-Mikrofontest, geprüfte Katalogmodelle, Hardware-Schalter, eigenes Diktatkürzel und Wörterbuch</sub>
+</div>
+
+- **Live-Mikrofontest:** Ampel-Pegelanzeige (Grün gut, Gelb zu leise, Rot stumm oder übersteuert) stoppt nach 30 s von selbst; nichts wird gespeichert.
+- **Eigenes Wörterbuch & gesprochene Zeichen:** Schreibhinweise für Whisper oder Ersetzungen `gehört -> Wort` für alle Modelle (`~/.config/whisptastic/dictionary.txt`). Eingebaute gesprochene Zeichen (`Schrägstrich` → `/`, `umgekehrter Schrägstrich` → `\`, `Prozentzeichen` → `%`) lassen sich abschalten.
+- **Hardware & Fehlertöne:** Unter *Hardware* zwischen AMD-Vulkan-GPU und CPU-Threads umschalten und die mitgelieferten KDE-Ocean-Fehlertöne wählen oder stumm schalten.
+
+## Sechs Coding-Tools im Terminal
+
+Jedes unterstützte Coding-Tool erhält den Text über seinen eigenen offiziellen Entwurfsweg — Whisptastic tippt nie Zeichen ins Terminal und drückt nie Enter.
+
+**Ehrliche Grenzen der Übergabe:**
+
+- **Claude Code, Codex, OpenCode und Aider (PTY-Relay + externer Editor):** Auf einer schwebenden Wayland-Ebene (`gtk4-layer-shell`) bleibt das Fenster nach Enter offen, bis der Editor-Adapter bestätigt, dass die **Entwurfsdatei geschrieben wurde** (das belegt das Schreiben der Datei, noch nicht die spätere Darstellung in der Ziel-Oberfläche). Blockiert ein Dialog die Editor-Taste oder ist Aider mit einem Befehl bzw. einer `(Y)es/(N)o`-Rückfrage beschäftigt, warnt Whisptastic (mit wählbarem Fehlerton) und hält den Text 10 Minuten lang für das nächste Diktatkürzel bereit; mit <kbd>R</kbd> im frisch geöffneten Fenster lässt sich das letzte Diktat des Relays noch einmal anbieten. Ohne Layer-Shell (etwa unter GNOME) schließt das Fenster direkt nach Enter und Desktop-Benachrichtigungen melden Übergabefehler.
+- **Pi und OMP (Erweiterungen über `setEditorText()`):** Das Whisptastic-Fenster schließt direkt nach Enter. Erst nach dem Prozessende prüft die Erweiterung, ob die Sitzung noch frei und der Entwurf unverändert ist; hat sich dazwischen etwas geändert, **bricht sie das Einfügen ab** und meldet es im Chat, statt Text zu überschreiben. Bei Erfolg erscheint eine Bestätigung im Chat (*„Diktat eingefügt. Nicht gesendet.“*).
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img alt="Claude-Code-Integration: claude-voice mit Whisptastic-Übergabe-Overlay und synthetischem Entwurf im Eingabefeld" src="docs/assets/integrations/claude-code.png" width="100%"><br>
+      <b>Claude Code</b><br><sub><code>claude-voice</code> · Strg+G externer Editor</sub>
+    </td>
+    <td width="50%" align="center">
+      <img alt="Codex-Integration: codex-voice mit Whisptastic-Übergabe-Overlay und synthetischem Entwurf im Eingabefeld" src="docs/assets/integrations/codex.png" width="100%"><br>
+      <b>Codex</b><br><sub><code>codex-voice</code> · Strg+G externer Editor</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img alt="OpenCode-Integration: opencode-voice mit lokalem Ollama-Modell, Whisptastic-Overlay und synthetischem Entwurf" src="docs/assets/integrations/opencode.png" width="100%"><br>
+      <b>OpenCode</b><br><sub><code>opencode-voice</code> · Strg+Alt+G externer Editor</sub>
+    </td>
+    <td width="50%" align="center">
+      <img alt="Aider-Integration: aider-voice mit Whisptastic-Übergabe-Overlay und synthetischem Entwurf im Eingabefeld" src="docs/assets/integrations/aider.png" width="100%"><br>
+      <b>Aider</b><br><sub><code>aider-voice</code> · Strg+X Strg+E externer Editor</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img alt="Pi-Integration: /voice-Erweiterung fügt synthetischen Entwurf über setEditorText ein, mit Whisptastic-Mini-Overlay" src="docs/assets/integrations/pi.png" width="100%"><br>
+      <b>Pi</b><br><sub><code>/voice</code> oder Kürzel · <code>setEditorText()</code></sub>
+    </td>
+    <td width="50%" align="center">
+      <img alt="OMP-Integration: /voice-local-Erweiterung fügt synthetischen Entwurf über setEditorText ein, mit Whisptastic-Mini-Overlay" src="docs/assets/integrations/omp.png" width="100%"><br>
+      <b>OMP</b><br><sub><code>/voice-local</code> oder Kürzel · <code>setEditorText()</code></sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <sub>Echte Whisptastic-GTK-4-Overlays über illustrierten Terminalsitzungen mit synthetischen Entwürfen, die vor Enter anhalten. Dokumentierte getestete Versionen: Claude Code 2.1.341, codex-cli 0.177.3, OpenCode 2.4.0, aider 0.86.2, Pi 1.8.0, OMP 19.1.1.</sub>
 </p>
 
-## Wie gut es erkennt
+## Schnellstart und Steuerung
 
-Gemessen auf einem Laptop mit AMD-APU (integrierte Radeon-Grafik), ein Sprecher, 25 s Deutsch mit englischen
-Fachbegriffen:
+### Starten und Diktat auslösen
 
-| Modell | Wortfehlerrate | Zeit für die 25 s |
-| --- | --- | --- |
-| Parakeet TDT 0.6B v3 q4_k (Standard) | 9,6 % | 1,1 s Prozessor, 0,7 bis 1,1 s Grafikkarte |
-| Parakeet TDT 0.6B v3 q8_0 | 9,6 % | 2,0 s Prozessor |
-| Whisper large-v3-turbo q5_0 | 11,5 % | 11,2 s Prozessor, etwa 2,5 s Grafikkarte |
-| Whisper small | 19,2 % | 3,1 s Prozessor |
+| Ziel | Starten | Diktat auslösen | Entwurfsweg |
+| --- | --- | --- | --- |
+| **Eigenständig** (jedes Programm) | Anwendungsmenü › **Whisptastic** (oder `whisptastic`) | Aufnehmen & Kopieren klicken | Vorschaufenster → 45-s-Zwischenablage |
+| **OpenCode** | `opencode-voice` (alle Argumente gehen durch) | <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Relay → `Strg+Alt+G` externer Editor |
+| **Aider** | `aider-voice` | <kbd>Strg+Alt+V</kbd> (oder <kbd>Meta+Leertaste</kbd> in Konsole) | Relay → `Strg+X` `Strg+E` externer Editor |
+| **Pi** | `pi` (nach `/reload`) | `/voice`, <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Erweiterung → `setEditorText()` |
+| **OMP** | `omp` (nach Neustart) | `/voice-local`, <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Erweiterung → `setEditorText()` |
+| **Claude Code** | `claude-voice` | <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Relay → `Strg+G` externer Editor |
+| **Codex** | `codex-voice` | <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Relay → `Strg+G` externer Editor |
 
-Eine Aufnahme, eine Stimme, ein Rechner. Das ist ein Trend, kein Benchmark. Mit deiner Stimme, deinem Mikro und deinen
-Fachwörtern kommen andere Zahlen raus. Messen und Modelle ergänzen: [docs/de/modelle.md](docs/de/modelle.md).
+**Zu den Diktatkürzeln (mit `whisptastic --key-test` prüfen):**
 
-## Benutzen
+- **Standardkürzel <kbd>Strg+Alt+V</kbd>** vermeidet Standardbelegungen in GNOME, KDE Plasma, Xfce, Cinnamon, tmux, screen und zellij und funktioniert auch über SSH. Bekannte Grenzen: `xterm` benötigt `metaSendsEscape: true`; über SSH oder in `tmux` kann `Esc` direkt gefolgt von `Strg+V` dieselben Bytes senden; eigene Desktop- oder Terminalkürzel können die Taste weiterhin abfangen.
+- **Optionales Einhand-Kürzel <kbd>Meta+Leertaste</kbd>** funktioniert nur, wenn der Desktop die Taste frei lässt (frei unter KDE Plasma, Xfce, MATE, Hyprland; standardmäßig belegt unter GNOME, Cinnamon, Budgie, Pantheon, COSMIC, Sway) und das Terminal Meta bzw. das Kitty-Tastaturprotokoll meldet (getestet in Konsole 26.08, WezTerm mit `config.enable_kitty_keyboard = true` und Herdr 0.9.5; nicht unterstützt in VTE-Terminals, xterm, tmux und GNU screen; in Aider meldet nur Konsole die Taste).
+- Führe `whisptastic --key-test` direkt in deinem Terminal aus, um zu prüfen, was wirklich ankommt und welche Schicht eine Taste abfängt, oder wähle unter **Einstellungen › Diktiertaste** eine andere Zusatztaste (siehe [docs/de/einrichtung.md#diktiertaste](docs/de/einrichtung.md#diktiertaste)).
 
-| Ziel | Starten | Diktieren |
-| --- | --- | --- |
-| Eigenständig (jedes Programm) | Anwendungsmenü › **Whisptastic** (oder `whisptastic`) | Text kommt über den Kopieren-Knopf in die Zwischenablage |
-| OpenCode | `opencode-voice` (statt `opencode`, alle Argumente gehen durch) | **Meta+Leertaste** oder **Strg+Alt+V** |
-| Aider | `aider-voice` (statt `aider`) | **Meta+Leertaste** oder **Strg+Alt+V** |
-| Pi | wie immer, nach `/reload` | `/voice`, **Meta+Leertaste** oder **Strg+Alt+V** |
-| OMP | wie immer, nach einem Neustart | `/voice-local`, **Meta+Leertaste** oder **Strg+Alt+V** |
-| Claude Code | `claude-voice` (statt `claude`) | **Meta+Leertaste** oder **Strg+Alt+V** |
-| Codex | `codex-voice` (statt `codex`) | **Meta+Leertaste** oder **Strg+Alt+V** |
+### Tasten im Whisptastic-Fenster
 
-Strg+Alt+V geht in jedem Terminal (xterm braucht `metaSendsEscape: true`). Meta+Leertaste (die Windows-Taste) braucht nur eine Hand, geht, wo das Terminal die
-Meta-Taste meldet (getestet in Konsole und WezTerm, `whisptastic --key-test` prüft deins), und lässt sich in den Einstellungen ändern. Wörter, die du auf deine Art
-geschrieben haben willst, kommen ins **Wörterbuch** in den Einstellungen, siehe
-[einrichtung.md](docs/de/einrichtung.md#wörterbuch).
-
-Im Whisptastic-Fenster:
-
-| Taste | Macht |
+| Taste | Aktion |
 | --- | --- |
-| **Space** | aufnehmen, pausieren, weiter |
-| **Enter** | fertig, Text erkennen |
-| **Rücktaste** | Aufnahme verwerfen |
-| **P** | zwischen Standard- und Mini-Ansicht wechseln |
-| **S** | Einstellungen |
-| **Esc** | schließen, nichts wird eingefügt (ab 30 s Audio fragt es vorher) |
+| <kbd>Space</kbd> | Aufnehmen, pausieren, weiter (je nach gewähltem Space-Modus) |
+| <kbd>Enter</kbd> | Freihändig starten oder beenden und Text erkennen |
+| <kbd>Rücktaste</kbd> | Aufnahme verwerfen (ab 30 s Audio zweimal binnen 2,5 s drücken) |
+| <kbd>M</kbd> | Space-Modus wechseln |
+| <kbd>P</kbd> | Zwischen Standard- und Mini-Ansicht wechseln |
+| <kbd>S</kbd> | Einstellungen öffnen (bei ausgeschaltetem Mikrofon) |
+| <kbd>R</kbd> | Letztes Diktat des Relays erneut anbieten (Relay-Tools auf schwebender Ebene) |
+| <kbd>Esc</kbd> | Schließen ohne Einfügen (ab 30 s Audio zweimal binnen 2,5 s drücken) |
 
 Alle Tasten, Ansichten und Einstellungen: [docs/de/bedienung.md](docs/de/bedienung.md).
 
-## So funktioniert's
+## Erkennung und Modelle
 
-```
+Einzelmessung auf einem Laptop mit AMD-APU (integrierte Radeon-Grafik), ein Sprecher, 25 s Deutsch mit englischen Fachbegriffen:
+
+| Modell | Katalog-ID | Größe | Wortfehlerrate | Zeit für 25 s |
+| --- | --- | --- | --- | --- |
+| **Parakeet TDT 0.6B v3 q4_k** *(Standard)* | `parakeet-compact` | 416 MB | 9,6 % | 1,1 s CPU · 0,7–1,1 s AMD-GPU |
+| Parakeet TDT 0.6B v3 q8_0 | `parakeet-precise` | 669 MB | 9,6 % | 2,0 s CPU |
+| Whisper large-v3-turbo q5_0 | `whisper-turbo` | 574 MB | 11,5 % | 11,2 s CPU · ~2,5 s AMD-GPU |
+| Whisper small | `whisper-small` | 488 MB | 19,2 % | 3,1 s CPU |
+
+Das ist ein Richtungswert aus einer einzelnen Aufnahme, kein allgemeiner Benchmark — deine Stimme, dein Mikrofon und dein Fachwortschatz liefern andere Werte. Weitere geprüfte Katalogmodelle zeigen und laden: `./install.sh --list-models` und `./install.sh --model <id>`. Modelle stammen ausschließlich aus `models.json` und werden erst nach exakter Größen- und SHA256-Prüfung installiert. Details: [docs/de/modelle.md](docs/de/modelle.md).
+
+## Datenschutz und Sandboxen
+
+> [!NOTE]
+> **Whisptastic nimmt lokal auf deinem Rechner auf, erkennt lokal und sendet den Entwurf nicht ab.** Das Zielprogramm, in das du einfügst (Cloud-Coding-Tool, lokaler Modell-Client oder Zwischenablage-Manager), kann den Text nach dem Einfügen oder Abschicken speichern, protokollieren oder übertragen.
+
+```text
   du sprichst
      │
      ▼
- ┌──────────────────────────┐   beide Helfer laufen in bubblewrap-Sandboxen ohne Netzwerk
- │ Whisptastic-Fenster      │──► pw-record ──► Audio, nur im Arbeitsspeicher
+ ┌──────────────────────────┐   beide Helfer laufen in Bubblewrap-Sandboxen ohne Netzwerk
+ │ Whisptastic-Fenster      │──► pw-record ──► namenlose 0600-Audiodatei im tmpfs-Speicher
  │ (GTK-4-Overlay)          │──► whisper.cpp (Parakeet oder Whisper) ──► Text
  └────────────┬─────────────┘
               │ private Pipe: {"version":1,"text":"…"}
               ▼
  ┌──────────────────────────┐
- │ Adapter deines Agenten   │   Claude Code, Codex, OpenCode, Aider: Terminal-Relay, dann externer Editor
+ │ Adapter des Coding-Tools │   Claude Code, Codex, OpenCode, Aider: PTY-Relay + externer Editor
  │                          │   Pi, OMP: Erweiterung, setEditorText()
  └────────────┬─────────────┘
               ▼
-     Entwurf im Eingabefeld, du drückst Enter
+     bearbeitbarer Entwurf im Eingabefeld — du prüfst und drückst Enter
 ```
 
-Jeder Agent bekommt den Text über seinen eigenen, offiziellen Entwurfsweg. Whisptastic tippt nie Text in dein Terminal
-und drückt nie Enter.
+- **Kein Netzwerk beim Diktieren:** Aufnahme (`pw-record`) und Erkennung (`whisper.cpp`) laufen in Bubblewrap-Sandboxen mit isoliertem Netzwerk-Namespace. Netzwerkzugriff erfolgt nur bei der Einrichtung (`install.sh` lädt `whisper.cpp` von GitHub und geprüfte Modelle von Hugging Face).
+- **Audio im Arbeitsspeicher:** Audio liegt als namenlose `0600`-Datei (`O_TMPFILE`) in `$XDG_RUNTIME_DIR` (tmpfs) und wird nicht bewusst auf Platte gespeichert. *Ehrliche Grenze:* Wie jeder Arbeitsspeicher oder tmpfs kann das Betriebssystem Inhalte in den Swap auslagern, falls Swap aktiv ist.
+- **Grenzen bei Zielprogrammen und System:** **Codex** schreibt seine temporäre Editor-Datei auf Platte nach `~/.codex/editor/`. **Aider** führt eigene Verlaufsdateien (`.aider.input.history`, `.aider.chat.history.md`). **Zwischenablage-Manager** können kopierten Text im eigenständigen Modus trotz 45-s-Leerung und KDE-Passwort-Hinweis behalten. **Whisper-Wörterbuchhinweise** stehen während der Erkennung als Prozessargument in `/proc/<pid>/cmdline` — keine Geheimnisse ins Wörterbuch oder in Fehlerberichte schreiben.
 
-## Roadmap
+Vollständiges Sicherheitsmodell, Sandbox-Aufbau und akzeptierte Restrisiken: [docs/de/sicherheit.md](docs/de/sicherheit.md).
 
-Geplant, noch nicht unterstützt. Jeder Punkt bekommt einen Adapter und gilt erst nach einem echten Test als unterstützt:
+## Fehlerhilfe
 
-- Weitere Agenten: Gemini CLI, Cursor Agent CLI
-- Eigene Adapter für Agenten mit lokalen Modellen (Ollama, llama.cpp und ähnliche) — heute geht das über OpenCode oder
-  Aider mit lokalem Modell oder über das eigenständige Fenster
-- Grafikkarten außer AMD (Vulkan auf Intel und NVIDIA)
-- Weitere Distributionen mit echtem Desktop getestet, nicht nur im Container
+Erster Schritt bei fast jedem Problem: `./install.sh --check` (zeigt fehlende Pakete und den Installationsstand, ohne etwas zu verändern).
 
-Ideen und Wünsche gern als Issue.
+| Problem | Ursache und Lösung |
+| --- | --- |
+| *„Kaum Signal“* oder roter Mikrofontest | Mikrofon stummgeschaltet (Hardware-Schalter/LED) oder Eingangspegel auf Null. |
+| <kbd>Strg+Alt+V</kbd> bewirkt nichts | Tool wurde ohne `*-voice`-Starter gestartet (auch bei `--resume`) oder Desktop/Terminal fängt die Taste ab. `whisptastic --key-test` ausführen. |
+| <kbd>Meta+Leertaste</kbd> tippt ein Leerzeichen oder tut nichts | Desktop belegt `Super+Leertaste` (z. B. GNOME) oder Terminal meldet kein Meta-/Kitty-Protokoll. `whisptastic --key-test` prüfen oder <kbd>Strg+Alt+V</kbd> nutzen. |
+| *„Nicht übernommen“* im Fenster oder als Hinweis | Im Tool war ein Dialog offen. <kbd>Esc</kbd> schließt ihn, danach Diktatkürzel erneut drücken (Entwurf wartet bis 10 Min.). |
+| *„Wartet auf Aider“* | Aider antwortet, führt einen Befehl aus oder stellt eine `(Y)es/(N)o`-Frage. Frage beantworten bzw. Befehl abwarten; der Entwurf folgt am nächsten Prompt. |
+| Langsame Erkennung, CPU bei 100 % | GPU in den Einstellungen deaktiviert, keine AMD-GPU oder Vulkan-Build fehlt (`./install.sh --check` prüfen). |
+
+Weitere Lösungen (Bluetooth-HFP-Profil, OpenCode-Strg+V-Timing, Upstream-PyGObject-Warnung): [docs/de/fehlerhilfe.md](docs/de/fehlerhilfe.md).
+
+<details>
+<summary>Aktualisieren und Deinstallieren</summary>
+
+**Aktualisieren:**
+
+```sh
+cd whisptastic
+git pull
+./install.sh
+```
+
+Danach in Pi `/reload` ausführen, OMP neu starten und Sitzungen mit `*-voice`-Starter neu starten.
+
+**Deinstallieren:**
+
+1. Whisptastic schließen.
+2. `~/.local/share/whisptastic/` (enthält auch Whisptastics Engine-Build und Modelle), `~/.config/whisptastic/` und `~/.local/state/whisptastic/` entfernen.
+3. `~/.local/bin/whisptastic`, `~/.local/bin/claude-voice`, `~/.local/bin/codex-voice`, `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`, `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`, `~/.pi/agent/extensions/whisptastic.ts` und `~/.omp/agent/extensions/whisptastic.ts` entfernen.
+4. Optional: Falls eine ältere Version `~/.local/src/whisper.cpp/` angelegt hat, nur entfernen, wenn darin keine eigenen Daten liegen.
+5. In Pi `/reload` ausführen sowie OMP und alle `*-voice`-Sitzungen neu starten.
+
+Vollständige Hinweise zu Migration und Deinstallation: [docs/de/einrichtung.md#deinstallieren](docs/de/einrichtung.md#deinstallieren).
+
+</details>
 
 ## Doku
 
-- [docs/de/einrichtung.md](docs/de/einrichtung.md): Installation, Einrichtung je Agent, Tasten, Update, Deinstallation
-- [docs/de/bedienung.md](docs/de/bedienung.md): Ansichten, Tasten, Space-Modi, Einstellungen, Mikrofone und Bluetooth
-- [docs/de/modelle.md](docs/de/modelle.md): Modellkatalog, Modell ergänzen, wie die Zahlen gemessen werden
-- [docs/de/sicherheit.md](docs/de/sicherheit.md): Sandboxen, was wo bleibt, akzeptierte Restrisiken
-- [docs/de/fehlerhilfe.md](docs/de/fehlerhilfe.md): häufige Probleme und Lösungen
-- [docs/de/entwicklung.md](docs/de/entwicklung.md): Tests, Aufbau, weiteren Agenten anbinden
-- [CHANGELOG.md](CHANGELOG.md) (Englisch), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [THIRD_PARTY.md](THIRD_PARTY.md)
+| Leitfaden | Inhalt |
+| --- | --- |
+| [docs/de/einrichtung.md](docs/de/einrichtung.md) | Paketlisten je Distribution, `install.sh`, Einrichtung je Tool, Diktatkürzel, Wörterbuch, Update, Deinstallation |
+| [docs/de/bedienung.md](docs/de/bedienung.md) | Standard- und Mini-Ansicht, Tasten, Space-Modi, Einstellungen, Mikrofone und Bluetooth |
+| [docs/de/modelle.md](docs/de/modelle.md) | Geprüfter Modellkatalog, Modelle ergänzen, Messmethode |
+| [docs/de/sicherheit.md](docs/de/sicherheit.md) | Bubblewrap-Sandboxen, Speicherorte, akzeptierte Restrisiken |
+| [docs/de/fehlerhilfe.md](docs/de/fehlerhilfe.md) | Häufige Probleme, Diagnose und Lösungen |
+| [docs/de/entwicklung.md](docs/de/entwicklung.md) | Unit- und Integrationstests, Dateiaufbau, weiteren Adapter anbinden, getestete Versionen |
+| Projektdateien | [CHANGELOG.md](CHANGELOG.md) (Englisch) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [THIRD_PARTY.md](THIRD_PARTY.md) |
 
-## Mitmachen
+## Roadmap
 
-Fehlerberichte, Ideen und Testberichte sind als Issue willkommen, in eigenen Worten. Code-Beiträge werden nicht
-angenommen, siehe [CONTRIBUTING.md](CONTRIBUTING.md#deutsch). Sicherheitslücken bitte privat melden, siehe [SECURITY.md](SECURITY.md).
+Geplant, noch nicht unterstützt. Jeder Punkt gilt erst nach einem echten Test als unterstützt:
 
-## Lizenz
+- Weitere Coding-Tools im Terminal: Gemini CLI, Cursor Agent CLI
+- Eigene Adapter für Tools mit lokalen Modellen (Ollama, llama.cpp und ähnliche) — heute geht das über OpenCode oder Aider mit lokalem Modell oder über das eigenständige Fenster
+- GPU-Beschleunigung über AMD hinaus (Vulkan auf Intel und NVIDIA)
+- Weitere Linux-Distributionen auf echtem Desktop geprüft, nicht nur im Container
 
-[PolyForm Shield 1.0.0](LICENSE), © 2026 LabHali. Frei nutzbar, auch im Job und in bezahlten Projekten. Du darfst es ändern
-und weitergeben. Du darfst es nicht als Produkt anbieten, das mit Whisptastic konkurriert, und auch nichts, was daraus
-gebaut ist, ob kostenlos oder gegen Geld. Whisptastic ist „source-available“ (Quelltext offen lesbar), keine Open-Source-Lizenz
-im Sinne der OSI.
+Ideen und Hardware-Testberichte sind gern als Issue willkommen.
 
-Whisptastic ist ein unabhängiges Projekt und nicht mit Anthropic, OpenAI, Google oder den Machern von OpenCode, Aider, Ollama, Pi,
-OMP oder Herdr verbunden oder von ihnen unterstützt. Ihre Namen stehen hier nur, um zu sagen, womit Whisptastic
-zusammenarbeitet. Siehe [LICENSE](LICENSE). whisper.cpp und die Modellgewichte sind nicht enthalten. `install.sh`
-lädt sie aus der Originalquelle. Ihre Lizenzen und die Namensnennung für NVIDIA Parakeet (CC BY 4.0) stehen in
-[THIRD_PARTY.md](THIRD_PARTY.md). Die drei Fehlertöne in `sounds/` stammen unverändert aus KDEs Ocean-Klangthema und stehen
-weiter unter CC BY-SA 4.0 (© 2023 Guilherme Marçal Silva), siehe [THIRD_PARTY.md](THIRD_PARTY.md).
+## Mitmachen und Sicherheit
+
+Fehlerberichte, Ideen und Desktop-/Hardware-Testberichte sind als Issue in eigenen Worten willkommen. Code-Beiträge werden nicht angenommen, siehe [CONTRIBUTING.md](CONTRIBUTING.md#deutsch). Sicherheitslücken bitte privat melden, siehe [SECURITY.md](SECURITY.md).
+
+## Lizenz und Danksagung
+
+Whisptastic ist freie Open-Source-Software unter der [GNU General Public License v3.0 oder neuer](LICENSE) (`GPL-3.0-or-later`), © 2026 LabHali. Du darfst sie frei nutzen, ändern, forken und weitergeben — auch im Job und in kommerziellen Projekten. Wer geänderte Versionen weitergibt, muss deren Quelltext unter derselben Lizenz veröffentlichen. Der Name *Whisptastic* und das Logo gehören dem Maintainer; Forks bitte umbenennen, damit Nutzer sie unterscheiden können.
+
+Whisptastic ist ein unabhängiges Projekt und nicht mit Anthropic, OpenAI, NVIDIA, Google, KDE oder den Machern von OpenCode, Aider, Ollama, Pi, OMP, Cursor oder Herdr verbunden oder von ihnen unterstützt. Ihre Namen dienen nur dazu zu beschreiben, womit Whisptastic zusammenarbeitet. `whisper.cpp` und die Modellgewichte sind nicht enthalten; `install.sh` lädt sie aus den Originalquellen. Ihre Lizenzen und die Namensnennung für NVIDIA Parakeet (`CC-BY-4.0`) stehen in [THIRD_PARTY.md](THIRD_PARTY.md). Die drei Fehlertöne in `sounds/` stammen unverändert aus KDEs Ocean-Klangthema und stehen weiter unter `CC-BY-SA-4.0` (© 2023 Guilherme Marçal Silva), siehe [THIRD_PARTY.md](THIRD_PARTY.md).
 
 Entwickelt mit Hilfe von Claude Code (Anthropic) und Gemini (Google).

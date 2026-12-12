@@ -364,7 +364,7 @@ def taken():
     """The editor wrote the taken text into the draft: the hand-over is done."""
     try:
         _unlink(taking_path(pending_path(os.environ.get('WHISPTASTIC_RELAY', ''))))
-    except VoiceError:
+    except (OSError, VoiceError):
         pass
     _release()
 

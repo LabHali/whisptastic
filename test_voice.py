@@ -4969,7 +4969,7 @@ class CloseConfirmHardeningTests(unittest.TestCase):
 
         audio = self.w.audio
         with (patch('voice.GLib.timeout_add'),
-              patch('voice.GLibUnix.signal_add', side_effect=capture_signal),
+              patch('voice.add_unix_signal', side_effect=capture_signal),
               patch('voice.runtime_dir', return_value=Path('/run/test')),
               patch('voice.lock_runtime', return_value=99),
               patch('voice.Audio', return_value=audio),

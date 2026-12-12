@@ -3,12 +3,52 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LabHali/whisptastic/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/LabHali/whisptastic/actions/workflows/tests.yml/badge.svg"></a>
-  <img alt="Platform" src="https://img.shields.io/badge/platform-Linux%20(Wayland)-blue?style=flat-square">
-  <img alt="License" src="https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-green?style=flat-square">
+  <strong>Local voice dictation for Linux — standalone or directly into terminal agents.</strong>
+</p>
+
+<p align="center">
+  Sandboxed PipeWire recording, NVIDIA Parakeet and Whisper via whisper.cpp on AMD GPU or CPU,<br>
+  editable drafts for OpenCode, Aider, Pi, OMP, Claude Code and Codex, on Wayland.
+</p>
+
+<p align="center">
+  <a href="CHANGELOG.md"><img alt="Version 1.14.2" src="https://img.shields.io/badge/version-1.14.2-0096d6?style=flat"></a>
+  <a href="docs/setup.md"><img alt="Docs" src="https://img.shields.io/badge/docs-setup%20%26%20usage-2ea44f?style=flat&logo=readthedocs&logoColor=white"></a>
+  <a href="https://github.com/LabHali/whisptastic/actions/workflows/tests.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/LabHali/whisptastic/tests.yml?branch=main&style=flat&logo=github&label=CI"></a>
+  <img alt="Platform Linux (Wayland)" src="https://img.shields.io/badge/platform-Linux%20(Wayland)-2563eb?style=flat&logo=linux&logoColor=white">
+  <a href="LICENSE"><img alt="License PolyForm Shield 1.0.0" src="https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-007ec6?style=flat"></a>
 </p>
 
 <p align="center"><b>English</b> · <a href="README.de.md">Deutsch</a></p>
+
+## Install
+
+Run as your normal user (not with `sudo`). `./install.sh --check` inspects your system and prints the exact package command for your distribution, then `./install.sh` builds `whisper.cpp`, downloads and verifies the default model, and sets everything up. Package hints are built in for these distributions and their derivatives:
+
+<p>
+  <a href="docs/setup.md#packages"><img alt="Fedora" src="https://img.shields.io/badge/Fedora-51A2DA?style=flat&logo=fedora&logoColor=white"></a>
+  <a href="docs/setup.md#packages"><img alt="Debian" src="https://img.shields.io/badge/Debian-A81D33?style=flat&logo=debian&logoColor=white"></a>
+  <a href="docs/setup.md#packages"><img alt="Ubuntu" src="https://img.shields.io/badge/Ubuntu-E95420?style=flat&logo=ubuntu&logoColor=white"></a>
+  <a href="docs/setup.md#packages"><img alt="Arch Linux" src="https://img.shields.io/badge/Arch%20Linux-1793D1?style=flat&logo=archlinux&logoColor=white"></a>
+</p>
+
+```sh
+git clone https://github.com/LabHali/whisptastic.git
+cd whisptastic
+./install.sh --check   # shows what is missing, with the package command for your distribution
+./install.sh           # builds whisper.cpp, downloads and verifies the model, sets everything up
+```
+
+Package lists for Fedora, Debian/Ubuntu and Arch: [docs/setup.md](docs/setup.md#packages). `install.sh` checks commands and files, not package names, so other x86_64 Linux distributions work with the same libraries under their own names. `install.sh` is safe to run again. It never changes your agent or terminal settings, except that it removes the Herdr key binding of versions before 1.10.0 (with a backup). It only adds its own extension file for Pi and OMP.
+
+### Requirements
+
+- Linux (x86_64) with a Wayland session and PipeWire.
+- Tested: **Fedora 44 with KDE Plasma 6**: everything, with a real mic and an AMD GPU. **Debian 13, Ubuntu 24.04,
+  Arch Linux**: installer, unit tests and speech recognition (CPU) in containers, not yet on a real desktop.
+- GPU optional. Only **AMD** cards (Mesa RADV, Vulkan) are used. Everything else runs on the CPU.
+- Works on its own as a standalone dictation window, or with a supported terminal agent: OpenCode, Aider, Pi, OMP,
+  Claude Code or Codex.
 
 ## What it is
 
@@ -64,31 +104,7 @@ terms:
 One recording, one voice, one machine. Treat it as a trend, not a benchmark. Your voice, mic and vocabulary will give
 different numbers. How to measure and add models: [docs/models.md](docs/models.md).
 
-## Quick start
-
-### Requirements
-
-- Linux (x86_64) with a Wayland session and PipeWire.
-- Tested: **Fedora 44 with KDE Plasma 6**: everything, with a real mic and an AMD GPU. **Debian 13, Ubuntu 24.04,
-  Arch Linux**: installer, unit tests and speech recognition (CPU) in containers, not yet on a real desktop.
-- GPU optional. Only **AMD** cards (Mesa RADV, Vulkan) are used. Everything else runs on the CPU.
-- Works on its own as a standalone dictation window, or with a supported terminal agent: OpenCode, Aider, Pi, OMP,
-  Claude Code or Codex.
-
-### Install
-
-```sh
-git clone https://github.com/LabHali/whisptastic.git
-cd whisptastic
-./install.sh --check   # shows what is missing, with the package command for your distribution
-./install.sh           # builds whisper.cpp, downloads and verifies the model, sets everything up
-```
-
-Package lists for Fedora, Debian/Ubuntu and Arch: [docs/setup.md](docs/setup.md#packages). `install.sh` is safe to run
-again. It never changes your agent or terminal settings, except that it removes the Herdr key binding of
-versions before 1.10.0 (with a backup). It only adds its own extension file for Pi and OMP.
-
-### Use it
+## Use it
 
 | Target | Start | Dictate |
 | --- | --- | --- |
@@ -173,8 +189,8 @@ Bug reports, ideas and test reports are welcome as issues, in plain words. Code 
 pass it on. You may not offer it, or anything built from it, as a product that competes with Whisptastic, paid or free.
 Whisptastic is source-available, not open source in the OSI sense.
 
-Whisptastic is an independent project, not affiliated with or endorsed by Anthropic, OpenAI or
-the makers of Pi, OMP or Herdr. Their names are only used to say what Whisptastic works with. See [LICENSE](LICENSE). whisper.cpp and the model weights are not bundled. `install.sh` downloads
+Whisptastic is an independent project, not affiliated with or endorsed by Anthropic, OpenAI, Google, or
+the makers of OpenCode, Aider, Ollama, Pi, OMP or Herdr. Their names are only used to say what Whisptastic works with. See [LICENSE](LICENSE). whisper.cpp and the model weights are not bundled. `install.sh` downloads
 them from the original source. Their licenses and the attribution for NVIDIA Parakeet (CC BY 4.0) are in
 [THIRD_PARTY.md](THIRD_PARTY.md). The three error sounds in `sounds/` come unchanged from KDE's Ocean sound theme and stay
 under CC BY-SA 4.0 (© 2023 Guilherme Marçal Silva), see [THIRD_PARTY.md](THIRD_PARTY.md).

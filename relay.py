@@ -449,27 +449,34 @@ class Relay:
 
     def run(self):
         self.attrs = termios.tcgetattr(0)
+        prev_relay = os.environ.get('WHISPTASTIC_RELAY')
         os.environ['WHISPTASTIC_RELAY'] = self.relay_id
-        remove_stale()
-        wake_r, wake_w = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
-        self.wake_w = wake_w
-        signal.set_wakeup_fd(wake_w, warn_on_full_buffer=False)
-        self.signals = []
-        for sig in (signal.SIGCHLD, signal.SIGWINCH, signal.SIGHUP, signal.SIGCONT, signal.SIGTSTP) + ENDING:
-            signal.signal(sig, lambda s, _f: self.signals.append(s))
-        signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C is a byte for the agent; kill -INT is ignored
-        self.pid, self.master = spawn(self.argv, self.attrs, window_size(0), (wake_r, wake_w))
-        disable_core_dumps()  # after spawn so the agent keeps its own dumpable/core settings
-        os.set_blocking(self.master, False)
         try:
-            self.raw()
-            self.loop(wake_r)
+            remove_stale()
+            wake_r, wake_w = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+            self.wake_w = wake_w
+            signal.set_wakeup_fd(wake_w, warn_on_full_buffer=False)
+            self.signals = []
+            for sig in (signal.SIGCHLD, signal.SIGWINCH, signal.SIGHUP, signal.SIGCONT, signal.SIGTSTP) + ENDING:
+                signal.signal(sig, lambda s, _f: self.signals.append(s))
+            signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C is a byte for the agent; kill -INT is ignored
+            self.pid, self.master = spawn(self.argv, self.attrs, window_size(0), (wake_r, wake_w))
+            disable_core_dumps()  # after spawn so the agent keeps its own dumpable/core settings
+            os.set_blocking(self.master, False)
+            try:
+                self.raw()
+                self.loop(wake_r)
+            finally:
+                self.restore()
+                self.drop_pending()
+                self.close_window()
+                if self.dictation is not None:
+                    self.dictation.close()
         finally:
-            self.restore()
-            self.drop_pending()
-            self.close_window()
-            if self.dictation is not None:
-                self.dictation.close()
+            if prev_relay is None:
+                os.environ.pop('WHISPTASTIC_RELAY', None)
+            else:
+                os.environ['WHISPTASTIC_RELAY'] = prev_relay
         return self.status
 
     def loop(self, wake_r):

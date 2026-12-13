@@ -5392,6 +5392,41 @@ class WindowLifecycleBaselineTests(unittest.TestCase):
             self.w._transition(voice.WindowState.PAUSE)
 
 
+class KeyTestStateBaselineTests(unittest.TestCase):
+    """Baseline contract for keytest.ProtocolWatch states and keytest outcomes."""
+
+    def test_protocol_watch_state_transitions_and_terminal_done(self):
+        import keytest
+        w = keytest.ProtocolWatch()
+        self.assertEqual(w.state, 'idle')
+        # Unsolicited input in idle (no DA1 asked yet) is ignored
+        self.assertIsNone(w.terminal_input(b'\x1b[?0u\x1b[?62c'))
+        self.assertEqual(w.state, 'idle')
+        # Earlier DA1 question before CSI ? u is skipped
+        w.agent_output(b'\x1b[c\x1b[?u\x1b[c')
+        self.assertEqual(w.state, 'asked')
+        self.assertIsNone(w.terminal_input(b'\x1b[?62c'))  # answer to the earlier DA1
+        self.assertEqual(w.state, 'asked')
+        self.assertEqual(w.terminal_input(b'\x1b[?62c'), 'unsupported')
+        self.assertEqual(w.state, 'done')
+        # Terminal done state ignores all subsequent queries and answers
+        w.agent_output(b'\x1b[?u\x1b[c')
+        self.assertIsNone(w.terminal_input(b'\x1b[?0u\x1b[?62c'))
+        self.assertEqual(w.state, 'done')
+
+    def test_advice_covers_all_five_outcomes(self):
+        import keytest
+        for outcome in keytest.KeyTestOutcome:
+            lines = keytest.advice(outcome, 'kitty', [], 'super+space')
+            self.assertTrue(lines, outcome)
+
+    def test_protocol_watch_rejects_invalid_transition(self):
+        import keytest
+        w = keytest.ProtocolWatch()
+        with self.assertRaises(RuntimeError):
+            w._transition(keytest.WatchState.DONE)
+
+
 def tearDownModule():
     shutil.rmtree(voice.SETTINGS.parent, ignore_errors=True)  # the private settings folder of this test run
 

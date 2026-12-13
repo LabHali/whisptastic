@@ -16,6 +16,7 @@ layers instead of guessing:
 Terminals and multiplexers are recognised by the environment variables they set themselves. Inside a multiplexer those
 can come from the terminal the multiplexer was started in, so the advice says "probably" there.
 """
+from enum import StrEnum
 import os
 from pathlib import Path
 import re
@@ -126,17 +127,45 @@ def needs_protocol(name):
     return 'super' in mods or hotkey.legacy(mods, key) is None
 
 
+class KeyTestOutcome(StrEnum):
+    """Result of an interactive `whisptastic --key-test` run."""
+    OK = 'ok'
+    PLAIN = 'plain'
+    NO_PROTOCOL = 'no_protocol'
+    NOTHING = 'nothing'
+    ABORTED = 'aborted'
+
+
+class WatchState(StrEnum):
+    """Lifecycle of ProtocolWatch while snooping the agent's protocol query."""
+    IDLE = 'idle'
+    ASKED = 'asked'
+    DONE = 'done'
+
+
+class ProtocolVerdict(StrEnum):
+    """Decision reported by ProtocolWatch once the terminal answers."""
+    SUPPORTED = 'supported'
+    UNSUPPORTED = 'unsupported'
+
+
+WATCH_TRANSITIONS = {
+    WatchState.IDLE: frozenset({WatchState.ASKED}),
+    WatchState.ASKED: frozenset({WatchState.DONE}),
+    WatchState.DONE: frozenset(),
+}
+
+
 def advice(outcome, terminal, multiplexers, name, owner=None):
-    """Lines to show after a test. outcome: 'ok', 'plain' (arrived as other input), 'no_protocol' (the same, and the
-    terminal did not know the protocol), 'nothing' (no input until the time was up), 'aborted' (q, Esc, Ctrl+C)."""
+    """Lines to show after a test. outcome: KeyTestOutcome ('ok', 'plain', 'no_protocol', 'nothing', 'aborted')."""
     key_label = label(name)
-    if outcome == 'ok':
+    if outcome == KeyTestOutcome.OK:
         return [t('keytest.ok', key=key_label)]
-    if outcome == 'aborted':
+    if outcome == KeyTestOutcome.ABORTED:
         return [t('keytest.aborted')]
     meta = 'super' in hotkey.parse(name)[0]
     lines = []
-    if outcome == 'nothing':
+    if outcome == KeyTestOutcome.NOTHING:
         # only here the key may never have reached the terminal: then a desktop shortcut is the likely cause
         lines.append(t('keytest.desktop', key=key_label, owner=owner) if owner else t('keytest.nothing', key=key_label))
         if not owner and name == 'super+space':
@@ -177,30 +206,35 @@ class ProtocolWatch:
     counted and skipped. Nothing is changed or held back, it only reads along."""
 
     def __init__(self):
-        self.state = 'idle'
+        self.state = WatchState.IDLE
         self.tail_out = b''
         self.tail_in = b''
         self.asked_da1 = 0  # DA1 questions the agent sent so far
         self.wanted = None  # number of the DA1 answer that decides
         self.answered_da1 = 0
 
+    def _transition(self, target):
+        if target not in WATCH_TRANSITIONS[self.state]:
+            raise RuntimeError(f'invalid protocol watch transition: {self.state} -> {target}')
+        self.state = target
+
     def agent_output(self, data):
-        if self.state == 'done':
+        if self.state == WatchState.DONE:
             return
         seen = self.tail_out + bytes(data)
         for match in AGENT_ASKS.finditer(seen):
             if match.end() <= len(self.tail_out):
                 continue  # counted with the previous read
             if match.group() == QUERY:
-                if self.state == 'idle':
-                    self.state = 'asked'
+                if self.state == WatchState.IDLE:
+                    self._transition(WatchState.ASKED)
                     self.wanted = self.asked_da1 + 1
             else:
                 self.asked_da1 += 1
         self.tail_out = tail(seen)
 
     def terminal_input(self, data):
-        if self.state == 'done' or (self.state == 'idle' and not self.asked_da1):
+        if self.state == WatchState.DONE or (self.state == WatchState.IDLE and not self.asked_da1):
             return None
         seen = self.tail_in + data
         verdict = None
@@ -208,15 +242,15 @@ class ProtocolWatch:
             if match.end() <= len(self.tail_in) or verdict:
                 continue
             if match.group().endswith(b'u'):
-                if self.state == 'asked':
-                    verdict = 'supported'
+                if self.state == WatchState.ASKED:
+                    verdict = ProtocolVerdict.SUPPORTED
             else:
                 self.answered_da1 += 1
-                if self.state == 'asked' and self.answered_da1 >= self.wanted:
-                    verdict = 'unsupported'
+                if self.state == WatchState.ASKED and self.answered_da1 >= self.wanted:
+                    verdict = ProtocolVerdict.UNSUPPORTED
         self.tail_in = tail(seen)
         if verdict:
-            self.state = 'done'
+            self._transition(WatchState.DONE)
         return verdict
 
 
@@ -309,15 +343,15 @@ def run_test(name):
             if not data:
                 continue
             if data in QUIT:
-                return 'aborted', b''
+                return KeyTestOutcome.ABORTED, b''
             _, presses = relay.KeyFilter(key).feed(data)
             if presses:
-                return 'ok', data
+                return KeyTestOutcome.OK, data
             seen.append(data)
             write(t('keytest.got', what=shown(data)) + '\n')
         if seen:
-            return ('plain' if protocol else 'no_protocol'), seen[-1]
-        return 'nothing', b''
+            return (KeyTestOutcome.PLAIN if protocol else KeyTestOutcome.NO_PROTOCOL), seen[-1]
+        return KeyTestOutcome.NOTHING, b''
     finally:
         for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
             signal.signal(sig, signal.SIG_IGN)  # the terminal is put back first, no second signal stops that
@@ -357,7 +391,7 @@ def main():
         print(line)
     for line in relay_notice():
         print(line)
-    return {'ok': 0, 'aborted': 130}.get(outcome, 1)
+    return {KeyTestOutcome.OK: 0, KeyTestOutcome.ABORTED: 130}.get(outcome, 1)
 
 
 if __name__ == '__main__':

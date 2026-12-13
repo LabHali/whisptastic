@@ -3,6 +3,7 @@
 """Whisptastic: Wayland dictation. A bound harness receives a draft via a private pipe."""
 import argparse
 import cairo
+from enum import StrEnum
 import math
 from collections import deque, namedtuple
 import json
@@ -490,9 +491,76 @@ class LevelMeter:
         return GLib.SOURCE_CONTINUE
 
 
+class ConfirmState(StrEnum):
+    """Two-step confirmation guard for destructive actions (Esc/close, Backspace/reset)."""
+    IDLE = 'idle'
+    ARMED = 'armed'
+
+
+class ConfirmGuard:
+    """Requires a second trigger within `window` seconds when `required` is True.
+
+    Transitions: IDLE --(required)--> ARMED(at=now) --(within window)--> IDLE (confirmed)
+                 ARMED --(expired)--> IDLE (re-arms on next required trigger)
+                 ARMED --(disarm)--> IDLE
+    """
+
+    def __init__(self, window=RESET_CONFIRM_WINDOW):
+        self.window = window
+        self.armed_at = 0.0
+
+    def is_armed(self, now):
+        return bool(self.armed_at) and now - self.armed_at <= self.window
+
+    def state(self, now):
+        return ConfirmState.ARMED if self.is_armed(now) else ConfirmState.IDLE
+
+    def disarm(self):
+        self.armed_at = 0.0
+
+    def step(self, now, required):
+        """Return True when the action may proceed, False when the first press just armed the guard."""
+        if required and not self.is_armed(now):
+            self.armed_at = now
+            return False
+        self.armed_at = 0.0
+        return True
+
+
 class VoiceWindow:
-    close_armed_at = 0.0  # when Esc or × asked "discard?" last, see request_close
     again_offered = False  # the relay holds a last dictation that this window may ask for (key R)
+
+    @property
+    def close_guard(self):
+        guard = self.__dict__.get('_close_guard')
+        if guard is None:
+            guard = ConfirmGuard()
+            self._close_guard = guard
+        return guard
+
+    @property
+    def reset_guard(self):
+        guard = self.__dict__.get('_reset_guard')
+        if guard is None:
+            guard = ConfirmGuard()
+            self._reset_guard = guard
+        return guard
+
+    @property
+    def close_armed_at(self):
+        return self.close_guard.armed_at
+
+    @close_armed_at.setter
+    def close_armed_at(self, value):
+        self.close_guard.armed_at = value
+
+    @property
+    def reset_armed_at(self):
+        return self.reset_guard.armed_at
+
+    @reset_armed_at.setter
+    def reset_armed_at(self, value):
+        self.reset_guard.armed_at = value
 
     def __init__(self, args):
         self.args = args
@@ -504,7 +572,8 @@ class VoiceWindow:
         self.window.connect('notify::is-active', self.focus_changed)
         self.active_once = False
         self.activated_at = 0.0
-        self.reset_armed_at = 0.0
+        self._close_guard = ConfirmGuard()
+        self._reset_guard = ConfirmGuard()
         self.held = set()
         self.pending_action = None
         self.space_mode = 'tap'
@@ -1111,18 +1180,16 @@ class VoiceWindow:
     def request_close(self):
         """Esc and the close button: like Backspace, a long recording or a running transcription is not thrown away
         by one stray press. From RESET_CONFIRM_SECONDS of audio on, the second press within RESET_CONFIRM_WINDOW closes."""
-        now = time.monotonic()
-        if (self.audio is not None and self.state in ('record', 'pause', 'transcribe')
-                and self.total_seconds() >= RESET_CONFIRM_SECONDS and now - self.close_armed_at > RESET_CONFIRM_WINDOW):
-            self.close_armed_at = now
+        required = (self.audio is not None and self.state in ('record', 'pause', 'transcribe')
+                    and self.total_seconds() >= RESET_CONFIRM_SECONDS)
+        if not self.close_guard.step(time.monotonic(), required):
             self.warn(t('warn.close', length=clock(self.total_seconds())), 'close')
             return
-        self.close_armed_at = 0.0
         self.finish()
 
     def close_pending(self):
         """The "discard?" question is still on screen: progress texts must not paint over it."""
-        return bool(self.close_armed_at) and time.monotonic() - self.close_armed_at <= RESET_CONFIRM_WINDOW
+        return self.close_guard.is_armed(time.monotonic())
 
     def close_request(self, *_):
         self.request_close()
@@ -1192,13 +1259,10 @@ class VoiceWindow:
 
     def request_reset(self):
         """Backspace: discard at once for short takes, ask for a second press once there is real work."""
-        now = time.monotonic()
-        if (self.audio is not None and self.total_seconds() >= RESET_CONFIRM_SECONDS
-                and now - self.reset_armed_at > RESET_CONFIRM_WINDOW):
-            self.reset_armed_at = now
+        required = self.audio is not None and self.total_seconds() >= RESET_CONFIRM_SECONDS
+        if not self.reset_guard.step(time.monotonic(), required):
             self.warn(t('warn.reset', length=clock(self.total_seconds())), 'reset')
             return
-        self.reset_armed_at = 0.0
         self.reset()
 
     def reset(self):
@@ -1207,7 +1271,7 @@ class VoiceWindow:
             return
         self.pending_action = None
         self.record_key = None
-        self.close_armed_at = 0.0
+        self.close_guard.disarm()
         self.payload = None
         self.last_progress = None
         self.meter.reset()
@@ -1377,7 +1441,7 @@ class VoiceWindow:
     def start_recording(self, keycode, start_key=None):
         self.audio.start(self.microphone())
         self.record_key = keycode
-        self.close_armed_at = 0.0
+        self.close_guard.disarm()
         self.state = 'record'
         self.quiet_ticks = 0
         self.pacer = FramePacer()
@@ -1391,7 +1455,7 @@ class VoiceWindow:
     def pause(self):
         recorded = self.audio.stop()
         self.record_key = None
-        self.close_armed_at = 0.0
+        self.close_guard.disarm()
         self.state = 'pause'
         self.deadline = None  # recorded audio is never discarded by a timeout; Esc or Backspace does that
         count = self.audio.segments
@@ -1402,7 +1466,7 @@ class VoiceWindow:
 
     def transcribe(self):
         self.audio.transcribe(self.args.language, engine_options(load_settings()), dictation_words())
-        self.close_armed_at = 0.0
+        self.close_guard.disarm()
         self.state = 'transcribe'
         self.present_state(t('state.processing'), t('status.transcribing'), t('detail.local'), 'processing',
                            seconds=self.total_seconds())

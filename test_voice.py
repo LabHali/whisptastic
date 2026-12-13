@@ -5277,6 +5277,68 @@ class RelayLifecycleBaselineTests(unittest.TestCase):
         self.assertFalse(self.r.keys.block_enter)
 
 
+class ConfirmGuardBaselineTests(unittest.TestCase):
+    """Baseline contract for double-press Esc/close and Backspace/reset confirmation guards."""
+
+    def setUp(self):
+        KeyStateTests.setUp(self)
+        self.w.runtime = Path('/run/test')
+        self.clock = patch('voice.time.monotonic', return_value=1000.0)
+        self.now = self.clock.start()
+        self.addCleanup(self.clock.stop)
+
+    def at(self, seconds):
+        self.now.return_value = 1000.0 + seconds
+
+    def test_close_confirmation_disarms_on_state_transitions(self):
+        self.w.audio.size = 32000 * 45
+        self.w.audio.segments = 1
+        for action in (
+            lambda: self.w.start_recording(None),
+            lambda: self.w.pause(),
+            lambda: self.w.transcribe(),
+        ):
+            self.w.state = 'pause'
+            self.w.close_armed_at = 0.0
+            self.w.request_close()
+            self.assertTrue(self.w.close_pending())
+            with patch('voice.dictation_words', return_value=None), \
+                    patch('voice.load_settings', return_value={}), \
+                    patch('voice.engine_options', return_value={}):
+                action()
+            self.assertFalse(self.w.close_pending())
+
+    def test_reset_confirmation_arms_expires_and_confirms(self):
+        self.w.audio.size = 32000 * 45
+        with patch('voice.Audio', return_value=Mock(size=0, segments=0)) as new_audio:
+            self.w.request_reset()
+            new_audio.assert_not_called()
+            # Expired: re-arms instead of resetting
+            self.at(voice.RESET_CONFIRM_WINDOW + 0.1)
+            self.w.request_reset()
+            new_audio.assert_not_called()
+            # Within window: confirms and resets
+            self.at(voice.RESET_CONFIRM_WINDOW + 0.5)
+            self.w.request_reset()
+            new_audio.assert_called_once()
+
+    def test_confirm_guard_state_machine_and_early_monotonic_clock(self):
+        guard = voice.ConfirmGuard(window=2.5)
+        self.assertEqual(guard.state(0.5), voice.ConfirmState.IDLE)
+        # Even right after boot (monotonic < window), first press must arm instead of confirming.
+        self.assertFalse(guard.step(0.5, required=True))
+        self.assertEqual(guard.state(0.5), voice.ConfirmState.ARMED)
+        self.assertEqual(guard.state(3.0), voice.ConfirmState.ARMED)
+        self.assertEqual(guard.state(3.1), voice.ConfirmState.IDLE)
+        # Second press within window confirms and returns to IDLE.
+        self.assertTrue(guard.step(2.0, required=True))
+        self.assertEqual(guard.state(2.0), voice.ConfirmState.IDLE)
+        # Disarm clears ARMED back to IDLE.
+        self.assertFalse(guard.step(10.0, required=True))
+        guard.disarm()
+        self.assertEqual(guard.state(10.5), voice.ConfirmState.IDLE)
+
+
 def tearDownModule():
     shutil.rmtree(voice.SETTINGS.parent, ignore_errors=True)  # the private settings folder of this test run
 

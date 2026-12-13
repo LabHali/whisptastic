@@ -75,8 +75,9 @@ Was es macht:
    bricht ab.
 5. Kopiert das Programm nach `~/.local/share/whisptastic/` (abweichende Dateien einer älteren Installation ohne Manifest
    werden vorher nach `~/.local/share/whisptastic/.bak.<Zeitstempel>/` gesichert).
-6. Legt `whisptastic`, `claude-voice`, `codex-voice`, `opencode-voice` und `aider-voice` in `~/.local/bin/` ab, dazu
-   Icon und Menüeintrag, und entfernt alte VOX-/`herdr-voice`-Dateien nur, wenn sie nachweislich von Whisptastic stammen.
+6. Legt `whisptastic`, `claude-voice`, `codex-voice`, `opencode-voice`, `aider-voice`, `agy-voice` und `pi-voice` in
+   `~/.local/bin/` ab, dazu Icon und Menüeintrag, und entfernt alte VOX-/`herdr-voice`-Dateien nur, wenn sie
+   nachweislich von Whisptastic stammen.
 7. Schreibt die Pi- und OMP-Erweiterung, wenn `~/.pi/agent` oder `~/.omp/agent` schon existiert. Wenn du Pi oder OMP
    erst später installierst oder startest, `./install.sh` danach erneut ausführen, dann in Pi `/reload` bzw. OMP neu
    starten.
@@ -147,9 +148,16 @@ Aider schaltet das Kitty-Tastaturprotokoll nicht ein. Meta+Leertaste kommt dort 
 das Protokoll melden (Konsole). Mit `whisptastic --key-test` prüfen; `Strg+Alt+V` ist das Standardkürzel (`xterm`
 braucht `metaSendsEscape: true`).
 
-OpenCode und Aider schreiben ihren Entwurf nach `$TMPDIR`. `opencode-voice` und `aider-voice` setzen das auf einen
-privaten Ordner im Arbeitsspeicher (`$XDG_RUNTIME_DIR`, 0700), der am Ende der Sitzung gelöscht wird. Programme, die der
-Agent startet, nutzen ihn ebenfalls.
+### Antigravity CLI
+
+Antigravity CLI mit `agy-voice` statt `agy` starten. Alle Argumente gehen durch. Im Eingabefeld **Meta+Leertaste**
+oder **Strg+Alt+V** drücken. Das Relay drückt **Strg+G**, Antigravitys eigene Taste für den externen Editor
+(`$VISUAL`), und `draft-editor` hängt das Diktat an die Entwurfsdatei im privaten `$TMPDIR` der Sitzung an. Strg+G
+von dir gedrückt öffnet weiter deinen normalen Editor.
+
+OpenCode, Aider, Antigravity CLI und Pi (über `pi-voice`) schreiben ihren Entwurf nach `$TMPDIR`. `opencode-voice`,
+`aider-voice`, `agy-voice` und `pi-voice` setzen das auf einen privaten Ordner im Arbeitsspeicher (`$XDG_RUNTIME_DIR`,
+0700), der am Ende der Sitzung gelöscht wird. Programme, die der Agent startet, nutzen ihn ebenfalls.
 
 ### Lokale Modelle
 
@@ -167,7 +175,9 @@ Beispiel für Update-Prüfungen.
 `~/.pi/agent` oder `~/.omp/agent` schon existiert. Wenn du Pi oder OMP erst danach zum ersten Mal startest,
 `./install.sh` erneut ausführen. Danach in Pi `/reload` tippen oder OMP neu starten.
 
-- Pi: `/voice` in einem freien Chat, oder eine der Diktiertasten.
+- Pi: `/voice` in einem freien Chat, oder eine der Diktiertasten. Wenn Pi ohne Erweiterung läuft (zum Beispiel mit
+  `--no-extensions`), starte es mit `pi-voice` statt `pi`: Das Terminal-Relay übergibt Diktate dann über Pis eigenen
+  externen Editor (**Strg+G**, getestet mit Pi 1.8.0).
 - OMP: `/voice-local` in einem freien Chat, oder eine der Diktiertasten.
 
 Nach dem Diktat schließt das Whisptastic-Fenster sofort; die Erweiterung prüft dann, ob Sitzung und Eingabefeld

@@ -9,6 +9,17 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-13
+
+### Added
+
+- **Terminal relay support for Antigravity CLI (`agy-voice`) and Pi (`pi-voice`).** Both harnesses are now wired into
+  `bridge.AGENTS`, `bin/agent-voice`, `draft-editor`, `install.sh` and the `--key-test` launcher hints, so
+  **Meta+Space** and **Ctrl+Alt+V** work behind the relay for `agy` and `pi` as well (using each agent's own `Ctrl+G`
+  external-editor contract and a private session `$TMPDIR`).
+- `draft-editor` and `bridge.open_in_private_folder` now validate nested draft subdirectories (such as Pi's
+  `pi-editor-XXXXXX/prompt.md`) with `O_DIRECTORY | O_NOFOLLOW` and `0700`/owner checks at every directory level.
+
 ### Fixed
 
 - **Installer data safety (`install.sh`):** Never deletes or overwrites a file whose content is not proven to be

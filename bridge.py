@@ -51,6 +51,12 @@ AGENTS = {
     # Ctrl+X Ctrl+E, Aider's own binding (aider/io.py), also in its yes/no questions (confirm_ask). aider/editor.py
     # writes tempfile.mkstemp(suffix='.md'). Measured with aider 0.86.2.
     'aider': Agent('Aider', b'\x18\x05', r'tmp[a-z0-9_]{8}\.md', alone=True, question=r'\(Y\)es/\(N\)o'),
+    # Ctrl+G opens $VISUAL/$EDITOR (editing.OpenEditor, splitEditorCommand) with Go os.CreateTemp("", "jetski-prompt-*.txt")
+    # in $TMPDIR. Inspected in agy 1.5.30 (live hand-over unverified without login).
+    'agy': Agent('Antigravity', b'\x07', r'jetski-prompt-[0-9]+\.txt'),
+    # Ctrl+G (app.editor.external) opens $VISUAL/$EDITOR (split on spaces) with $TMPDIR/pi-editor-XXXXXX/prompt.md
+    # (Node mkdtempSync, 0700 subdir). Measured with pi 1.8.0.
+    'pi': Agent('Pi', b'\x07', r'pi-editor-[A-Za-z0-9._-]{6}/prompt\.md'),
 }
 FOLDER_PREFIX = 'whisptastic-'
 OWN_EDITORS = frozenset({'claude-editor', 'codex-editor', 'draft-editor'})  # never the user's editor
@@ -192,19 +198,30 @@ LIMIT = 1024 * 1024  # larger drafts are left untouched
 
 
 def open_in_private_folder(folder, name, private_file=True):
-    """Open folder/name for reading and writing, only if both belong to this user and nobody else may
-    read them, and the file is a plain file with a single name. The file itself must not be a symlink
-    (O_NOFOLLOW); folders above it may be, other programs of the same user are trusted anyway.
+    """Open folder/name for reading and writing, only if folder (and any subdirectory in name) belong to this user and
+    nobody else may read them, and the file is a plain file with a single name. Neither the file nor any subdirectory
+    inside folder may be a symlink (O_NOFOLLOW); folders above folder may be, other programs of the same user are
+    trusted anyway.
 
-    private_file=False: the file may have been created with the user's umask (OpenCode and Aider do not set a
+    private_file=False: the file may have been created with the user's umask (OpenCode, Aider, Pi do not set a
     mode). Nobody else can reach it through the private folder; it is made 0600 before anything is read."""
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    parts = Path(name).parts
+    if not parts or any(p in ('', '.', '..') or '/' in p for p in parts):
+        raise VoiceError('Unsafe draft path.')
     a = os.open(folder, flags)
     try:
+        for subdir in parts[:-1]:
+            info = os.fstat(a)
+            if info.st_uid != os.getuid() or info.st_mode & 0o077:
+                raise VoiceError('Unsafe draft folder.')
+            nxt = os.open(subdir, flags, dir_fd=a)
+            os.close(a)
+            a = nxt
         info = os.fstat(a)
         if info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise VoiceError('Unsafe draft folder.')
-        fd = os.open(name, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=a)
+        fd = os.open(parts[-1], os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=a)
         info = os.fstat(fd)
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
                 or (private_file and info.st_mode & 0o077)):

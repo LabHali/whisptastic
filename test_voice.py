@@ -3618,12 +3618,23 @@ class AgentTableTests(unittest.TestCase):
     def test_draft_patterns(self):
         import bridge
         opencode, aider = bridge.AGENTS['opencode'].draft, bridge.AGENTS['aider'].draft
+        agy, pi = bridge.AGENTS['agy'].draft, bridge.AGENTS['pi'].draft
         self.assertTrue(opencode.fullmatch('1795426085387.md'))
         self.assertTrue(aider.fullmatch('tmpa1b_c9z0.md'))
+        self.assertTrue(agy.fullmatch('jetski-prompt-123456789.txt'))
+        self.assertTrue(agy.fullmatch('jetski-prompt-0.txt'))
+        self.assertTrue(pi.fullmatch('pi-editor-eUJRa9/prompt.md'))
+        self.assertTrue(pi.fullmatch('pi-editor-Ab_1-9/prompt.md'))
         for bad in ('1795426085387.txt', '../1795426085387.md', '179542608538.md', 'x1795426085387.md'):
             self.assertFalse(opencode.fullmatch(bad), bad)
         for bad in ('tmpa1b_c9z.md', 'tmpA1B_C9Z0.md', 'tmpa1b_c9z0.txt', 'foo/tmpa1b_c9z0.md'):
             self.assertFalse(aider.fullmatch(bad), bad)
+        for bad in ('jetski-prompt-.txt', 'jetski-prompt-abc.txt', 'jetski-prompt-123.md',
+                    '../jetski-prompt-123.txt', 'foo/jetski-prompt-123.txt'):
+            self.assertFalse(agy.fullmatch(bad), bad)
+        for bad in ('prompt.md', 'pi-editor-short/prompt.md', 'pi-editor-eUJRa9/other.md',
+                    '../pi-editor-eUJRa9/prompt.md', 'a/pi-editor-eUJRa9/prompt.md', 'pi-editor-eUJRa9/../prompt.md'):
+            self.assertFalse(pi.fullmatch(bad), bad)
 
 
 class DraftEditorTests(unittest.TestCase):
@@ -3722,6 +3733,53 @@ class DraftEditorTests(unittest.TestCase):
             code, _, _ = self.run_editor('--agent=opencode', str(self.draft))
         self.assertEqual((code, target.read_bytes()), (1, b'fremd'))
 
+    def test_agy_draft_is_appended_and_private(self):
+        folder = self.runtime / 'whisptastic-agy.Ab12Cd34'
+        folder.mkdir(mode=0o700)
+        draft = folder / 'jetski-prompt-987654321.txt'
+        draft.write_bytes(b'vorher')
+        draft.chmod(0o644)
+        with patch.dict(os.environ, {'WHISPTASTIC_AGENT_TMP': str(folder)}):
+            code, _, _ = self.run_editor('--agent=agy', str(draft), pending=b'Hallo Antigravity')
+        self.assertEqual(code, 0)
+        self.assertEqual(draft.read_bytes(), b'vorher\n\nHallo Antigravity')
+        self.assertEqual(stat.S_IMODE(draft.stat().st_mode), 0o600)
+
+    def test_pi_nested_draft_is_appended_and_hardened(self):
+        folder = self.runtime / 'whisptastic-pi.Ab12Cd34'
+        folder.mkdir(mode=0o700)
+        sub = folder / 'pi-editor-eUJRa9'
+        sub.mkdir(mode=0o700)
+        draft = sub / 'prompt.md'
+        draft.write_bytes(b'vorher')
+        draft.chmod(0o644)
+        with patch.dict(os.environ, {'WHISPTASTIC_AGENT_TMP': str(folder)}):
+            code, _, _ = self.run_editor('--agent=pi', str(draft), pending=b'Hallo Pi')
+        self.assertEqual(code, 0)
+        self.assertEqual(draft.read_bytes(), b'vorher\n\nHallo Pi')
+        self.assertEqual(stat.S_IMODE(draft.stat().st_mode), 0o600)
+
+        # A world-readable subdirectory or symlinked subdirectory must be refused.
+        sub.chmod(0o755)
+        with patch.dict(os.environ, {'WHISPTASTIC_AGENT_TMP': str(folder)}), \
+                patch.object(self.editor, 'give_back') as give_back:
+            code, _, _ = self.run_editor('--agent=pi', str(draft), pending=b'Nochmals')
+        self.assertEqual(code, 1)
+        give_back.assert_called_once_with(b'Nochmals')
+        self.assertEqual(draft.read_bytes(), b'vorher\n\nHallo Pi')
+
+        target_dir = self.runtime / 'elsewhere-dir'
+        target_dir.mkdir(mode=0o700)
+        (target_dir / 'prompt.md').write_bytes(b'fremd')
+        sym_sub = folder / 'pi-editor-Sym123'
+        sym_sub.symlink_to(target_dir)
+        with patch.dict(os.environ, {'WHISPTASTIC_AGENT_TMP': str(folder)}), \
+                patch.object(self.editor, 'give_back') as give_back:
+            code, _, _ = self.run_editor('--agent=pi', str(sym_sub / 'prompt.md'), pending=b'Geheim')
+        self.assertEqual(code, 1)
+        give_back.assert_called_once_with(b'Geheim')
+        self.assertEqual((target_dir / 'prompt.md').read_bytes(), b'fremd')
+
 
 class AgentRelayTests(unittest.TestCase):
     """relay.py --agent NAME presses that agent's editor key, and holds the text while the agent is busy."""
@@ -3751,6 +3809,10 @@ class AgentRelayTests(unittest.TestCase):
                                     bridge.AGENTS['aider'].question)
             self.relay.main(['relay.py', '--agent', 'opencode', '--', '/usr/bin/opencode'])
             relay.assert_called_with('OpenCode', ['/usr/bin/opencode'], bridge.AGENTS['opencode'].key, False, None)
+            self.relay.main(['relay.py', '--agent', 'agy', '--', '/usr/bin/agy'])
+            relay.assert_called_with('Antigravity', ['/usr/bin/agy'], bridge.AGENTS['agy'].key, False, None)
+            self.relay.main(['relay.py', '--agent', 'pi', '--', '/usr/bin/pi'])
+            relay.assert_called_with('Pi', ['/usr/bin/pi'], bridge.AGENTS['pi'].key, False, None)
             self.relay.main(['relay.py', 'Claude Code', '--', '/usr/bin/claude'])  # launchers before 1.11.0
             relay.assert_called_with('Claude Code', ['/usr/bin/claude'], b'\x07', False, None)
 
@@ -4100,7 +4162,7 @@ class AgentVoiceLauncherTests(unittest.TestCase):
         self.bin = self.base / 'bin'
         self.bin.mkdir()
         self.out = self.base / 'seen.json'
-        for name in ('opencode', 'aider'):
+        for name in ('opencode', 'aider', 'agy', 'pi'):
             fake = self.bin / name
             fake.write_text('#!/usr/bin/python3\nimport json, os, sys\n'
                             f'json.dump({{"argv": sys.argv[1:], "env": dict(os.environ), '
@@ -4158,6 +4220,27 @@ class AgentVoiceLauncherTests(unittest.TestCase):
             self.assertEqual(seen['argv'], given)
         _, seen = self.launch('aider', '--model', 'x')
         self.assertEqual(seen['argv'], ['--model', 'x'])
+
+    def test_agy_and_pi_run_with_a_private_draft_folder_and_our_editor(self):
+        here = Path(__file__).resolve().parent
+        share = self.base / '.local/share/whisptastic'
+        for name, extra in (('agy', ['--continue']), ('pi', ['--no-session'])):
+            with self.subTest(agent=name):
+                wrapper = here / 'bin' / f'{name}-voice'
+                self.assertTrue(wrapper.is_file() and os.access(wrapper, os.X_OK), wrapper)
+                result, seen = self.launch(name, *extra, VISUAL='vim -u NONE')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                env = seen['env']
+                self.assertEqual(seen['argv'], extra)
+                tmp = Path(env['TMPDIR'])
+                self.assertEqual(tmp, Path(env['WHISPTASTIC_AGENT_TMP']))
+                self.assertEqual(tmp.parent, Path(self.env['XDG_RUNTIME_DIR']))
+                self.assertRegex(tmp.name, rf'^whisptastic-{name}\.[A-Za-z0-9]{{8}}$')
+                self.assertEqual(seen['tmp_mode'], '0o700')
+                self.assertEqual(env['VISUAL'], f'{share}/draft-editor --agent={name}')
+                self.assertEqual(env['EDITOR'], env['VISUAL'])
+                self.assertEqual(env['WHISPTASTIC_USER_EDITOR'], 'vim -u NONE')
+                self.assertFalse(tmp.exists())
 
     def test_inside_another_launcher_the_users_editor_stays(self):
         _, seen = self.launch('aider', VISUAL='/x/claude-editor', WHISPTASTIC_USER_EDITOR='emacs -nw')
@@ -4428,7 +4511,7 @@ class RelayWindowTests(unittest.TestCase):
         self.w.player.play.assert_called_once_with('serious')
 
     def test_relay_only_for_terminal_agents(self):
-        for argv in (['voice.py', '--host', 'Pi', '--relay'], ['voice.py', '--relay'], ['voice.py', '--host', 'OMP', '--relay']):
+        for argv in (['voice.py', '--relay'], ['voice.py', '--host', 'OMP', '--relay']):
             with patch('sys.argv', argv), patch.object(voice, 'harden_process'):
                 self.assertEqual(voice.main(), 2, argv)
 
@@ -4652,7 +4735,7 @@ class RelayNoticeTests(unittest.TestCase):
         for env in ({}, {'WHISPTASTIC_RELAY': ''}):
             with self.subTest(env=env):
                 text = ' '.join(self.keytest.relay_notice(env))
-                for launcher in ('claude-voice', 'codex-voice', 'opencode-voice', 'aider-voice'):
+                for launcher in ('claude-voice', 'codex-voice', 'opencode-voice', 'aider-voice', 'agy-voice', 'pi-voice'):
                     self.assertIn(launcher, text)
 
     def test_says_what_it_cannot_know(self):

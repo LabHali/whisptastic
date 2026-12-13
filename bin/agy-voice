@@ -1,0 +1,5 @@
+#!/usr/bin/bash
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Opt-in Antigravity CLI launcher with dictation (Meta+Space / Ctrl+Alt+V), see agent-voice.
+exec "$HOME/.local/share/whisptastic/bin/agent-voice" agy "$@"

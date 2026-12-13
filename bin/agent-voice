@@ -1,15 +1,18 @@
 #!/usr/bin/bash
 # Copyright (C) 2026 LabHali
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Opt-in launcher for harnesses that write their draft into $TMPDIR: agent-voice NAME [ARGS...], NAME opencode or
-# aider (bridge.AGENTS). opencode-voice and aider-voice call it. The harness runs behind Whisptastic's terminal
-# relay: Ctrl+Alt+V dictates while the conversation stays visible. The text reaches the draft through the harness'
-# own external editor (the relay presses its editor key, never text or Enter); draft-editor appends it.
+# Opt-in launcher for harnesses that write their draft into $TMPDIR: agent-voice NAME [ARGS...], NAME opencode,
+# aider, agy or pi (bridge.AGENTS). opencode-voice, aider-voice, agy-voice and pi-voice call it. The harness runs
+# behind Whisptastic's terminal relay: Ctrl+Alt+V dictates while the conversation stays visible. The text reaches the
+# draft through the harness' own external editor (the relay presses its editor key, never text or Enter); draft-editor
+# appends it.
 set -eu
 case ${1:-} in
   opencode) program=opencode host=OpenCode ;;
   aider) program=aider host=Aider ;;
-  *) printf 'Usage: agent-voice opencode|aider [ARGS...]\n' >&2; exit 2 ;;
+  agy) program=agy host=Antigravity ;;
+  pi) program=pi host=Pi ;;
+  *) printf 'Usage: agent-voice opencode|aider|agy|pi [ARGS...]\n' >&2; exit 2 ;;
 esac
 name=$1
 shift

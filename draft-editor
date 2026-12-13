@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -EsB
 # Copyright (C) 2026 LabHali
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Adapter for harnesses that write their draft into $TMPDIR and open it with $VISUAL (OpenCode, Aider).
+"""Adapter for harnesses that write their draft into $TMPDIR and open it with $VISUAL (OpenCode, Aider, Antigravity, Pi).
 
 agent-voice starts the harness with TMPDIR pointing at a private 0700 folder in $XDG_RUNTIME_DIR
 (whisptastic-<agent>.XXXXXXXX, also in WHISPTASTIC_AGENT_TMP) and VISUAL="draft-editor --agent=<agent>".
@@ -40,14 +40,19 @@ def own_folder(name):
     return folder
 
 
-def is_draft(name, agent, value):
-    path = Path(value)
-    if not value.startswith('/') or not agent.draft.fullmatch(path.name):
-        return False
+def draft_relative(name, agent, value):
+    """Relative path inside own_folder(name) when value is this agent's draft file, else None."""
+    if not value.startswith('/'):
+        return None
     try:
-        return Path(os.path.normpath(path.parent)) == own_folder(name)
-    except (VoiceError, OSError):
-        return False
+        rel = Path(os.path.normpath(value)).relative_to(own_folder(name)).as_posix()
+    except (VoiceError, OSError, ValueError):
+        return None
+    return rel if agent.draft.fullmatch(rel) else None
+
+
+def is_draft(name, agent, value):
+    return draft_relative(name, agent, value) is not None
 
 
 def normal_editor(args):
@@ -67,14 +72,14 @@ def main():
     name, agent = agent_of(args[0]) if args else (None, None)
     if args and args[0].startswith('--agent='):
         args = args[1:]  # Whisptastic's own argument, never for the user's editor
-    if agent is None or len(args) != 1 or not is_draft(name, agent, args[0]):
+    rel = draft_relative(name, agent, args[0]) if agent is not None and len(args) == 1 else None
+    if rel is None:
         return normal_editor(args)
     text = take_pending()
     if text is None:
         return normal_editor(args)  # the user's own editor key
-    path = Path(args[0])
     try:
-        with open_in_private_folder(own_folder(name), path.name, private_file=False) as draft:
+        with open_in_private_folder(own_folder(name), rel, private_file=False) as draft:
             written = fill_draft(draft, lambda _parent: text)
     except (OSError, KeyError, ValueError, TypeError, AttributeError, VoiceError):
         give_back(text)

@@ -191,10 +191,11 @@ Every supported coding tool receives text through its own official draft path �
 | **Standalone** (any app) | App menu › **Whisptastic** (or `whisptastic`) | Record & click Copy | Preview window → 45 s clipboard |
 | **OpenCode** | `opencode-voice` (all args pass through) | <kbd>Ctrl+Alt+V</kbd> or <kbd>Meta+Space</kbd> | Relay → `Ctrl+Alt+G` external editor |
 | **Aider** | `aider-voice` | <kbd>Ctrl+Alt+V</kbd> (or <kbd>Meta+Space</kbd> in Konsole) | Relay → `Ctrl+X` `Ctrl+E` external editor |
-| **Pi** | `pi` (after `/reload`) | `/voice`, <kbd>Ctrl+Alt+V</kbd>, or <kbd>Meta+Space</kbd> | Extension → `setEditorText()` |
+| **Pi** | `pi` (after `/reload`) or `pi-voice` | `/voice`, <kbd>Ctrl+Alt+V</kbd>, or <kbd>Meta+Space</kbd> | Extension → `setEditorText()`, or relay → `Ctrl+G` external editor |
 | **OMP** | `omp` (after restart) | `/voice-local`, <kbd>Ctrl+Alt+V</kbd>, or <kbd>Meta+Space</kbd> | Extension → `setEditorText()` |
 | **Claude Code** | `claude-voice` | <kbd>Ctrl+Alt+V</kbd> or <kbd>Meta+Space</kbd> | Relay → `Ctrl+G` external editor |
 | **Codex** | `codex-voice` | <kbd>Ctrl+Alt+V</kbd> or <kbd>Meta+Space</kbd> | Relay → `Ctrl+G` external editor |
+| **Antigravity CLI** | `agy-voice` | <kbd>Ctrl+Alt+V</kbd> or <kbd>Meta+Space</kbd> | Relay → `Ctrl+G` external editor |
 
 **About dictation shortcuts (verify with `whisptastic --key-test`):**
 
@@ -246,7 +247,7 @@ Treat this as one directional example, not a general benchmark — your voice, m
               │ private pipe: {"version":1,"text":"…"}
               ▼
  ┌──────────────────────────┐
- │ coding-tool adapter      │   Claude Code, Codex, OpenCode, Aider: PTY relay + external editor
+ │ coding-tool adapter      │   Claude Code, Codex, OpenCode, Aider, Antigravity, Pi: PTY relay + external editor
  │                          │   Pi, OMP: extension, setEditorText()
  └────────────┬─────────────┘
               ▼

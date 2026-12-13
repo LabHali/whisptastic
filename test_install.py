@@ -96,6 +96,7 @@ class InstallerSandbox:
             'install.sh', 'VERSION', 'CHANGELOG.md',
             'bin/whisptastic', 'bin/claude-voice', 'bin/codex-voice',
             'bin/agent-voice', 'bin/opencode-voice', 'bin/aider-voice',
+            'bin/agy-voice', 'bin/pi-voice',
         ]
         for rel in copy_files:
             dst = self.src / rel
@@ -408,7 +409,7 @@ class InstallerPutDataSafetyTests(unittest.TestCase):
         self.addCleanup(self.sb.cleanup)
 
     def test_foreign_launcher_aborts_before_copying_anything(self):
-        for name in ('whisptastic', 'claude-voice', 'codex-voice', 'opencode-voice', 'aider-voice'):
+        for name in ('whisptastic', 'claude-voice', 'codex-voice', 'opencode-voice', 'aider-voice', 'agy-voice', 'pi-voice'):
             with self.subTest(launcher=name):
                 sb = InstallerSandbox()
                 self.addCleanup(sb.cleanup)

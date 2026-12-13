@@ -1748,7 +1748,7 @@ def relay_view(state, reason, host):
 
 # harnesses with an adapter that takes the text as a draft: Pi and OMP (harness.mjs) and the terminal agents
 AGENT_HOSTS = tuple(agent.host for agent in AGENTS.values())  # behind the terminal relay
-HOSTS = ('Pi', 'OMP', *AGENT_HOSTS)
+HOSTS = tuple(dict.fromkeys(('Pi', 'OMP', *AGENT_HOSTS)))
 
 
 def main():

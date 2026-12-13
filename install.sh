@@ -123,8 +123,8 @@ PROGRAM_FILES=(
   test_voice.py test_install.py LICENSE LICENSES/CC-BY-SA-4.0.txt THIRD_PARTY.md SECURITY.md
   install.sh models.json VERSION CHANGELOG.md
 )
-PROGRAM_BINS=(whisptastic claude-voice codex-voice agent-voice opencode-voice aider-voice)
-LAUNCHERS=(whisptastic claude-voice codex-voice opencode-voice aider-voice)
+PROGRAM_BINS=(whisptastic claude-voice codex-voice agent-voice opencode-voice aider-voice agy-voice pi-voice)
+LAUNCHERS=(whisptastic claude-voice codex-voice opencode-voice aider-voice agy-voice pi-voice)
 ENGINE_CPU_FILES=(
   build/bin/parakeet-cli build/bin/whisper-cli
   build/bin/libparakeet.so.1 build/bin/libwhisper.so.1
@@ -989,6 +989,12 @@ if command -v opencode >/dev/null 2>&1; then ok "OpenCode found: start it with o
 else info "OpenCode not installed, skipped"; fi
 if command -v aider >/dev/null 2>&1; then ok "Aider found: start it with aider-voice, dictate with Ctrl+Alt+V"
 else info "Aider not installed, skipped"; fi
+if command -v agy >/dev/null 2>&1 || [[ -x $HOME/.local/bin/agy ]]; then
+  ok "Antigravity CLI found: start it with agy-voice, dictate with Meta+Space or Ctrl+Alt+V"
+else info "Antigravity CLI not installed, skipped"; fi
+if command -v pi >/dev/null 2>&1 || [[ -x $HOME/bin/pi ]]; then
+  ok "Pi found: use the extension or start it with pi-voice, dictate with Meta+Space or Ctrl+Alt+V"
+else info "Pi not installed, skipped"; fi
 
 save_manifest
 
@@ -1037,12 +1043,12 @@ fi
 if ! ((CHECK)); then
   if ((ON_PATH)); then
     LAUNCHER_CMD="whisptastic"
-    AGENT_CMDS="claude-voice, codex-voice, opencode-voice or aider-voice"
+    AGENT_CMDS="claude-voice, codex-voice, opencode-voice, aider-voice, agy-voice or pi-voice"
   else
     LAUNCHER_CMD="$HOME/.local/bin/whisptastic"
-    AGENT_CMDS="$HOME/.local/bin/claude-voice (and codex-voice, opencode-voice, aider-voice in $HOME/.local/bin)"
+    AGENT_CMDS="$HOME/.local/bin/claude-voice (and codex-voice, opencode-voice, aider-voice, agy-voice, pi-voice in $HOME/.local/bin)"
   fi
   printf 'Next:\n'
   printf '  Standalone: start %s (or from the app menu), record, then click Copy.\n' "$LAUNCHER_CMD"
-  printf '  Coding tools: /reload in Pi, restart OMP, or start with %s.\n' "$AGENT_CMDS"
+  printf '  Coding tools: /reload in Pi (or pi-voice), restart OMP, or start with %s.\n' "$AGENT_CMDS"
 fi

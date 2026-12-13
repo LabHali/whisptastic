@@ -191,10 +191,11 @@ Jedes unterstützte Coding-Tool erhält den Text über seinen eigenen offizielle
 | **Eigenständig** (jedes Programm) | Anwendungsmenü › **Whisptastic** (oder `whisptastic`) | Aufnehmen & Kopieren klicken | Vorschaufenster → 45-s-Zwischenablage |
 | **OpenCode** | `opencode-voice` (alle Argumente gehen durch) | <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Relay → `Strg+Alt+G` externer Editor |
 | **Aider** | `aider-voice` | <kbd>Strg+Alt+V</kbd> (oder <kbd>Meta+Leertaste</kbd> in Konsole) | Relay → `Strg+X` `Strg+E` externer Editor |
-| **Pi** | `pi` (nach `/reload`) | `/voice`, <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Erweiterung → `setEditorText()` |
+| **Pi** | `pi` (nach `/reload`) oder `pi-voice` | `/voice`, <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Erweiterung → `setEditorText()`, oder Relay → `Strg+G` externer Editor |
 | **OMP** | `omp` (nach Neustart) | `/voice-local`, <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Erweiterung → `setEditorText()` |
 | **Claude Code** | `claude-voice` | <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Relay → `Strg+G` externer Editor |
 | **Codex** | `codex-voice` | <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Relay → `Strg+G` externer Editor |
+| **Antigravity CLI** | `agy-voice` | <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Relay → `Strg+G` externer Editor |
 
 **Zu den Diktatkürzeln (mit `whisptastic --key-test` prüfen):**
 
@@ -246,7 +247,7 @@ Das ist ein Richtungswert aus einer einzelnen Aufnahme, kein allgemeiner Benchma
               │ private Pipe: {"version":1,"text":"…"}
               ▼
  ┌──────────────────────────┐
- │ Adapter des Coding-Tools │   Claude Code, Codex, OpenCode, Aider: PTY-Relay + externer Editor
+ │ Adapter des Coding-Tools │   Claude Code, Codex, OpenCode, Aider, Antigravity, Pi: PTY-Relay + externer Editor
  │                          │   Pi, OMP: Erweiterung, setEditorText()
  └────────────┬─────────────┘
               ▼

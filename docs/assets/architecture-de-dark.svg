@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="416" viewBox="0 0 920 416">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#667084" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arr-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#2da4f8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect width="920" height="416" rx="16" fill="#111317" stroke="#2c313c" stroke-width="1"/>
+
+  <text x="28" y="36" font-family="Cantarell, Noto Sans, sans-serif" font-size="16" font-weight="600" fill="#eef1f6">Lokaler Ablauf &amp; Entwurfsübergabe</text>
+  <text x="28" y="56" font-family="Cantarell, Noto Sans, sans-serif" font-size="12.5" fill="#9ea5b3">Aufnahme und Spracherkennung laufen in Offline-Bubblewrap-Sandboxen, nie über simuliertes Tippen</text>
+
+  <rect x="28" y="80" width="236" height="128" rx="12" fill="#161920" stroke="#2c313c" stroke-width="1"/>
+  <circle cx="46" cy="102" r="4.5" fill="#e5485d"/>
+  <text x="58" y="106" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="500" fill="#9ea5b3">1. Aufnahme</text>
+  <text x="44" y="136" font-family="Cantarell, Noto Sans, sans-serif" font-size="15" font-weight="600" fill="#eef1f6">Whisptastic-Fenster</text>
+  <text x="44" y="158" font-family="Cantarell, Noto Sans, sans-serif" font-size="12.5" fill="#9ea5b3">GTK-4-Wayland-Overlay</text>
+  <line x1="44" y1="174" x2="248" y2="174" stroke="#2c313c" stroke-width="1"/>
+  <text x="44" y="194" font-family="Cantarell, Noto Sans, sans-serif" font-size="11.5" fill="#9ea5b3">Mikro startet nur auf deinen Tastendruck</text>
+
+  <line x1="264" y1="144" x2="306" y2="144" stroke="#2da4f8" stroke-width="1.8" marker-end="url(#arr-acc)"/>
+
+  <rect x="312" y="76" width="580" height="136" rx="14" fill="#1b1f26" stroke="#2c313c" stroke-width="1" stroke-dasharray="5 4"/>
+  <rect x="328" y="66" width="320" height="22" rx="6" fill="#152536" stroke="#2c313c" stroke-width="1"/>
+  <text x="340" y="81" font-family="JetBrains Mono, monospace" font-size="11" font-weight="500" fill="#2da4f8">Bubblewrap-Sandboxen · ohne Netzwerkzugang</text>
+
+  <rect x="328" y="98" width="256" height="98" rx="10" fill="#161920" stroke="#2c313c" stroke-width="1"/>
+  <text x="344" y="124" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="600" fill="#eef1f6">pw-record</text>
+  <text x="344" y="148" font-family="Cantarell, Noto Sans, sans-serif" font-size="12.5" fill="#9ea5b3">PipeWire-Audio im tmpfs-RAM</text>
+  <text x="344" y="176" font-family="Cantarell, Noto Sans, sans-serif" font-size="11.5" fill="#9ea5b3">Namenlose 0600-Datei · nie auf Platte</text>
+
+  <line x1="584" y1="147" x2="616" y2="147" stroke="#667084" stroke-width="1.6" marker-end="url(#arr)"/>
+
+  <rect x="622" y="98" width="254" height="98" rx="10" fill="#161920" stroke="#2c313c" stroke-width="1"/>
+  <text x="638" y="124" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="600" fill="#eef1f6">whisper.cpp</text>
+  <text x="638" y="148" font-family="Cantarell, Noto Sans, sans-serif" font-size="12.5" fill="#9ea5b3">Parakeet TDT oder Whisper</text>
+  <text x="638" y="176" font-family="Cantarell, Noto Sans, sans-serif" font-size="11.5" fill="#9ea5b3">AMD-GPU (Vulkan) oder Prozessor</text>
+
+  <line x1="460" y1="212" x2="460" y2="256" stroke="#2da4f8" stroke-width="1.8"/>
+  <rect x="300" y="222" width="320" height="24" rx="6" fill="#161920" stroke="#2c313c" stroke-width="1"/>
+  <text x="460" y="238" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#2da4f8">Private Pipe · {"version":1,"text":"…"}</text>
+
+  <line x1="218" y1="256" x2="782" y2="256" stroke="#667084" stroke-width="1.5"/>
+  <line x1="218" y1="256" x2="218" y2="270" stroke="#667084" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="538" y1="256" x2="538" y2="270" stroke="#667084" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="782" y1="256" x2="782" y2="270" stroke="#667084" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <rect x="28" y="276" width="380" height="76" rx="10" fill="#161920" stroke="#2c313c" stroke-width="1"/>
+  <text x="44" y="298" font-family="JetBrains Mono, monospace" font-size="11" fill="#2da4f8">PTY-Relay</text>
+  <text x="44" y="319" font-family="Cantarell, Noto Sans, sans-serif" font-size="13.5" font-weight="600" fill="#eef1f6">Externer Editor</text>
+  <text x="44" y="339" font-family="Cantarell, Noto Sans, sans-serif" font-size="11.5" fill="#9ea5b3">Claude Code · Codex · OpenCode · Aider · Antigravity · Pi</text>
+
+  <rect x="424" y="276" width="228" height="76" rx="10" fill="#161920" stroke="#2c313c" stroke-width="1"/>
+  <text x="440" y="298" font-family="JetBrains Mono, monospace" font-size="11" fill="#2da4f8">Erweiterung</text>
+  <text x="440" y="319" font-family="JetBrains Mono, monospace" font-size="13" font-weight="600" fill="#eef1f6">setEditorText()</text>
+  <text x="440" y="339" font-family="Cantarell, Noto Sans, sans-serif" font-size="11.5" fill="#9ea5b3">Pi · OMP</text>
+
+  <rect x="668" y="276" width="224" height="76" rx="10" fill="#161920" stroke="#2c313c" stroke-width="1"/>
+  <text x="684" y="298" font-family="JetBrains Mono, monospace" font-size="11" fill="#2da4f8">Eigenständig</text>
+  <text x="684" y="319" font-family="Cantarell, Noto Sans, sans-serif" font-size="13.5" font-weight="600" fill="#eef1f6">Vorschau &amp; 45-s-Kopie</text>
+  <text x="684" y="339" font-family="Cantarell, Noto Sans, sans-serif" font-size="11.5" fill="#9ea5b3">Jedes Desktop- oder Terminal-Programm</text>
+
+  <rect x="28" y="368" width="864" height="32" rx="8" fill="#152536" stroke="#2c313c" stroke-width="1"/>
+  <circle cx="46" cy="384" r="4" fill="#2da4f8"/>
+  <text x="58" y="388" font-family="Cantarell, Noto Sans, sans-serif" font-size="12.5" font-weight="500" fill="#eef1f6">Bearbeitbarer Entwurf landet im Eingabefeld. Du prüfst ihn und drückst selbst Enter</text>
+</svg>

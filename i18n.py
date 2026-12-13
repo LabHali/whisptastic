@@ -164,9 +164,9 @@ STRINGS = {
                         'de': 'Nur wenn etwas schiefgeht, nie bei einem Diktat, das ankommt.'},
     'info.sound.when': {'en': 'When', 'de': 'Wann'},
     'info.sound.when.text': {'en': 'A recording or dictation failed, or the agent did not take the text within {seconds} '
-                                   'seconds (claude-voice, codex-voice, opencode-voice, aider-voice, agy-voice, pi-voice).',
+                                   'seconds (whisptastic-agent claude, codex-voice, opencode-voice, aider-voice, agy-voice, pi-voice).',
                              'de': 'Eine Aufnahme oder ein Diktat ist gescheitert, oder der Agent hat den Text nach '
-                                   '{seconds} Sekunden nicht übernommen (claude-voice, codex-voice, opencode-voice, '
+                                   '{seconds} Sekunden nicht übernommen (whisptastic-agent claude, codex-voice, opencode-voice, '
                                    'aider-voice, agy-voice, pi-voice).'},
     'info.sound.source': {'en': 'Source', 'de': 'Quelle'},
     'info.sound.source.text': {'en': 'KDE sound theme Ocean 6.8.3, unchanged', 'de': 'KDE-Klangthema Ocean 6.8.3, unverändert'},
@@ -200,8 +200,8 @@ STRINGS = {
     'key.restart_pi': {'en': 'Click and press the new key. Claude and Codex use it at once, Pi and OMP after a restart.',
                        'de': 'Klicken und neue Taste drücken. Claude und Codex nutzen sie sofort, Pi und OMP nach einem Neustart.'},
     'info.key.tip': {'en': 'How does the dictation key work?', 'de': 'Wie funktioniert die Diktiertaste?'},
-    'info.key.note': {'en': 'Opens Whisptastic in claude-voice, codex-voice, opencode-voice, aider-voice, agy-voice, pi-voice, Pi and OMP. Ctrl+Alt+V always works as well.',
-                      'de': 'Öffnet Whisptastic in claude-voice, codex-voice, opencode-voice, aider-voice, agy-voice, pi-voice, Pi und OMP. Strg+Alt+V geht immer zusätzlich.'},
+    'info.key.note': {'en': 'Opens Whisptastic in whisptastic-agent claude, codex-voice, opencode-voice, aider-voice, agy-voice, pi-voice, Pi and OMP. Ctrl+Alt+V always works as well.',
+                      'de': 'Öffnet Whisptastic in whisptastic-agent claude, codex-voice, opencode-voice, aider-voice, agy-voice, pi-voice, Pi und OMP. Strg+Alt+V geht immer zusätzlich.'},
     'info.key.change': {'en': 'Change', 'de': 'Ändern'},
     'info.key.change.text': {'en': 'Click the button, press the new key. Backspace for none, Esc cancels.',
                              'de': 'Knopf klicken, neue Taste drücken. Rücktaste für keine, Esc bricht ab.'},
@@ -221,7 +221,7 @@ STRINGS = {
     'keytest.a_space': {'en': 'a space', 'de': 'ein Leerzeichen'},
     'keytest.no_tty': {'en': 'The key test needs a terminal: run whisptastic --key-test in the terminal you dictate in.', 'de': 'Der Tastentest braucht ein Terminal: whisptastic --key-test in dem Terminal starten, in dem du diktierst.'},
     'keytest.ok': {'en': '{key} arrives as its own key. Claude Code, Codex, Pi and OMP can use it here.', 'de': '{key} kommt als eigene Taste an. Claude Code, Codex, Pi und OMP können sie hier nutzen.'},
-    'keytest.no_relay': {'en': 'This shell runs without a dictation relay (WHISPTASTIC_RELAY is not set). The dictation key only reaches agents started with claude-voice, codex-voice, opencode-voice, aider-voice, agy-voice or pi-voice. An agent started here with claude (also claude --resume), codex, opencode, aider or agy gets the key as ordinary input and does nothing. Pi and OMP need no launcher when their extension is loaded (otherwise start Pi with pi-voice).', 'de': 'Diese Shell läuft ohne Diktat-Relay (WHISPTASTIC_RELAY ist nicht gesetzt). Die Diktiertaste erreicht nur Agenten, die mit claude-voice, codex-voice, opencode-voice, aider-voice, agy-voice oder pi-voice gestartet wurden. Ein Agent, der hier mit claude (auch claude --resume), codex, opencode, aider oder agy startet, bekommt die Taste als normale Eingabe und tut nichts. Pi und OMP brauchen keinen Starter, wenn ihre Erweiterung geladen ist (sonst Pi mit pi-voice starten).'},
+    'keytest.no_relay': {'en': 'This shell runs without a dictation relay (WHISPTASTIC_RELAY is not set). The dictation key only reaches agents started with whisptastic-agent claude, codex-voice, opencode-voice, aider-voice, agy-voice or pi-voice. An agent started here with claude (also claude --resume), codex, opencode, aider or agy gets the key as ordinary input and does nothing. Pi and OMP need no launcher when their extension is loaded (otherwise start Pi with pi-voice).', 'de': 'Diese Shell läuft ohne Diktat-Relay (WHISPTASTIC_RELAY ist nicht gesetzt). Die Diktiertaste erreicht nur Agenten, die mit whisptastic-agent claude, codex-voice, opencode-voice, aider-voice, agy-voice oder pi-voice gestartet wurden. Ein Agent, der hier mit claude (auch claude --resume), codex, opencode, aider oder agy startet, bekommt die Taste als normale Eingabe und tut nichts. Pi und OMP brauchen keinen Starter, wenn ihre Erweiterung geladen ist (sonst Pi mit pi-voice starten).'},
     'keytest.no_relay_limit': {'en': 'This test only sees this shell. Whether another pane of your terminal or multiplexer has a relay, it cannot tell.', 'de': 'Der Test sieht nur diese Shell. Ob ein anderer Bereich deines Terminals oder Multiplexers ein Relay hat, kann er nicht erkennen.'},
     'keytest.plain': {'en': '{key} arrived as ordinary input, not as its own key.', 'de': '{key} kam als normale Eingabe an, nicht als eigene Taste.'},
     'keytest.no_protocol': {'en': '{key} arrived as ordinary input: this terminal did not answer the question for the kitty keyboard protocol.', 'de': '{key} kam als normale Eingabe an: Das Terminal hat auf die Frage nach dem kitty-Tastaturprotokoll nicht geantwortet.'},

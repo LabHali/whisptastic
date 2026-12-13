@@ -159,8 +159,8 @@ Every supported coding tool receives text through its own official draft path. W
 <table>
   <tr>
     <td width="50%" align="center">
-      <img alt="Claude Code integration: claude-voice with Whisptastic handover overlay and synthetic draft in input field" src="docs/assets/integrations/claude-code.png" width="100%"><br>
-      <b>Claude Code</b><br><sub><code>claude-voice</code> · Ctrl+G external editor</sub>
+      <img alt="Claude Code integration: whisptastic-agent claude with Whisptastic handover overlay and synthetic draft in input field" src="docs/assets/integrations/claude-code.png" width="100%"><br>
+      <b>Claude Code</b><br><sub><code>whisptastic-agent claude</code> · Ctrl+G external editor</sub>
     </td>
     <td width="50%" align="center">
       <img alt="Codex integration: codex-voice with Whisptastic handover overlay and synthetic draft in input field" src="docs/assets/integrations/codex.png" width="100%"><br>
@@ -204,7 +204,7 @@ Every supported coding tool receives text through its own official draft path. W
 | **Aider** | `aider-voice` | <kbd>Ctrl+Alt+V</kbd> (or <kbd>Meta+Space</kbd> in Konsole) | Relay → `Ctrl+X` `Ctrl+E` external editor |
 | **Pi** | `pi` (after `/reload`) or `pi-voice` | `/voice`, <kbd>Ctrl+Alt+V</kbd>, or <kbd>Meta+Space</kbd> | Extension → `setEditorText()`, or relay → `Ctrl+G` external editor |
 | **OMP** | `omp` (after restart) | `/voice-local`, <kbd>Ctrl+Alt+V</kbd>, or <kbd>Meta+Space</kbd> | Extension → `setEditorText()` |
-| **Claude Code** | `claude-voice` | <kbd>Ctrl+Alt+V</kbd> or <kbd>Meta+Space</kbd> | Relay → `Ctrl+G` external editor |
+| **Claude Code** | `whisptastic-agent claude` | <kbd>Ctrl+Alt+V</kbd> or <kbd>Meta+Space</kbd> | Relay → `Ctrl+G` external editor |
 | **Codex** | `codex-voice` | <kbd>Ctrl+Alt+V</kbd> or <kbd>Meta+Space</kbd> | Relay → `Ctrl+G` external editor |
 | **Antigravity CLI** | `agy-voice` | <kbd>Ctrl+Alt+V</kbd> or <kbd>Meta+Space</kbd> | Relay → `Ctrl+G` external editor |
 
@@ -299,7 +299,7 @@ Then run `/reload` in Pi, restart OMP, and restart any sessions started with a `
 
 1. Close Whisptastic.
 2. Remove `~/.local/share/whisptastic/` (also holds Whisptastic's engine build and models), `~/.config/whisptastic/`, and `~/.local/state/whisptastic/`.
-3. Remove `~/.local/bin/whisptastic`, `~/.local/bin/claude-voice`, `~/.local/bin/codex-voice`, `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`, `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`, `~/.pi/agent/extensions/whisptastic.ts`, and `~/.omp/agent/extensions/whisptastic.ts`.
+3. Remove `~/.local/bin/whisptastic`, `~/.local/bin/whisptastic-agent`, `~/.local/bin/codex-voice`, `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`, `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`, `~/.pi/agent/extensions/whisptastic.ts`, and `~/.omp/agent/extensions/whisptastic.ts`.
 4. Optional: if an older version created `~/.local/src/whisper.cpp/`, remove it only if it contains no other files you want to keep.
 5. Run `/reload` in Pi and restart OMP and any `*-voice` sessions.
 

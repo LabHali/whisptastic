@@ -33,7 +33,7 @@ Wahl der Grafikkarte, Prüfung der Einstellungen, Platzierung und Ansichten, der
 | `hotkey.py` | Namen der Diktiertasten, ihre Terminal-Kodierungen, abgelehnte Tasten, Desktop-Prüfung |
 | `keytest.py` | `whisptastic --key-test`: misst, ob die Zusatztaste in diesem Terminal bei Programmen ankommt, und der einmalige Hinweis des Relays |
 | `dictionary.py` | persönliches Wörterbuch: Dateiformat, Whisper-Hinweis, Ersetzungen |
-| `claude-editor`, `bin/claude-voice` | Adapter und Starter für Claude Code |
+| `agent-editor`, `bin/whisptastic-agent` | Adapter und Starter für Claude Code |
 | `codex-editor`, `bin/codex-voice` | Adapter und Starter für Codex |
 | `draft-editor`, `bin/agent-voice`, `bin/opencode-voice`, `bin/aider-voice` | Adapter und Starter für Agenten, die ihren Entwurf in `$TMPDIR` schreiben (OpenCode, Aider) |
 | `harness.mjs` | Adapter für Pi und OMP (`registerVoice`) |

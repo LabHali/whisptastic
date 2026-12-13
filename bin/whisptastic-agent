@@ -5,6 +5,11 @@
 # conversation stays visible, in any terminal. The text reaches the draft through Claude's own external editor
 # (the relay presses Ctrl+G, never text or Enter). Ctrl+G by the user keeps opening the normal editor.
 set -eu
+# whisptastic-agent AGENT [ARGS...]: only claude so far. Named after Whisptastic, not after the agent it starts.
+case ${1:-} in
+  claude) shift ;;
+  *) printf 'Usage: whisptastic-agent claude [ARGS...]\n' >&2; exit 2 ;;
+esac
 user_umask=$(umask)
 umask 077  # only for the launcher's own folders, Claude gets the user's umask back below
 runtime=${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is not set}
@@ -41,8 +46,8 @@ flock -n 9
 mv -- "$work/.lock.new" "$work/.lock"
 # TMPDIR: Claude puts its draft file there. Its tools inherit it, so they write into the same private folder in RAM.
 export TMPDIR="$work" WHISPTASTIC_CLAUDE_TMP="$work"
-# The editor the user had: claude-editor opens it for the user's own Ctrl+G.
+# The editor the user had: agent-editor opens it for the user's own Ctrl+G.
 export WHISPTASTIC_USER_EDITOR="${VISUAL:-${EDITOR:-}}"
-export VISUAL="$HOME/.local/share/whisptastic/claude-editor" EDITOR="$HOME/.local/share/whisptastic/claude-editor"
+export VISUAL="$HOME/.local/share/whisptastic/agent-editor" EDITOR="$HOME/.local/share/whisptastic/agent-editor"
 umask "$user_umask"  # files Claude writes into a project keep their usual modes
 /usr/bin/python3 -EsB "$HOME/.local/share/whisptastic/relay.py" --agent claude -- "$claude" "$@"

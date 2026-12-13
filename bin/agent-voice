@@ -46,7 +46,7 @@ for dir in "${dirs[@]}" "$HOME/.local/bin"; do
 done
 [[ -n $binary ]] || { printf '%s not found in PATH.\n' "$program" >&2; exit 127; }
 pending="$runtime/whisptastic-pending"
-# Remove draft folders left behind by a crashed session (same lock scheme as claude-voice): each folder holds a lock
+# Remove draft folders left behind by a crashed session (same lock scheme as whisptastic-agent claude): each folder holds a lock
 # the harness and all its child processes inherit (fd 9). Folders without a lock file are never touched.
 for old in "$runtime/whisptastic-$name".*; do
   [[ -d "$old" && ! -L "$old" && -O "$old" && -f "$old/.lock" && ! -L "$old/.lock" ]] || continue
@@ -65,7 +65,7 @@ export TMPDIR="$work" WHISPTASTIC_AGENT_TMP="$work" WHISPTASTIC_AGENT_VOICE=1
 user=${VISUAL:-${EDITOR:-}}
 read -r first _ <<< "$user" || true
 case ${first##*/} in
-  claude-editor|codex-editor|draft-editor) ;;
+  agent-editor|codex-editor|draft-editor) ;;
   *) export WHISPTASTIC_USER_EDITOR="$user" ;;
 esac
 export VISUAL="$share/draft-editor --agent=$name" EDITOR="$share/draft-editor --agent=$name"

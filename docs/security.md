@@ -70,7 +70,7 @@ The system library folder is the one of the distribution's loader: `/usr/lib64` 
   per kind of terminal that already got the notice that it cannot send the extra key, at most 64 lines. It holds
   terminal names like `vte+tmux`, nothing you typed. `whisptastic --key-test` prints only printable characters of what
   arrived, so escape sequences never reach your screen.
-- `claude-voice`, `opencode-voice` and `aider-voice` point `TMPDIR` at a private folder in the same memory, because
+- `whisptastic-agent claude`, `opencode-voice` and `aider-voice` point `TMPDIR` at a private folder in the same memory, because
   the agent writes its draft file there. Programs the agent runs inherit it. `opencode-voice` starts OpenCode with a
   private server (`--standalone`) that ends with the session, so OpenCode's background service never keeps that folder
   or the relay's environment. `$XDG_RUNTIME_DIR` is small (usually 10 % of RAM), so a build with very large
@@ -87,7 +87,7 @@ The system library folder is the one of the distribution's loader: `/usr/lib64` 
   their memory or files through `/proc` and a crash does not write process memory to disk. The relay does this after
   starting the agent, so the agent itself is not affected.
 - Live level and mic test read the same recording. There is no second mic access.
-- **Window state** (claude-voice, codex-voice, opencode-voice, aider-voice): the relay tells the window when a last
+- **Window state** (whisptastic-agent claude, codex-voice, opencode-voice, aider-voice): the relay tells the window when a last
   dictation is available (`{"state":"again"}`) and, after the text line, how the handover goes, as JSON lines on the
   window's stdin (`{"state":"late"}`). The window takes only seven known states and two reasons, at most 256 bytes per
   line and 4 KiB per read; anything else is dropped. The agent's
@@ -103,7 +103,7 @@ The system library folder is the one of the distribution's loader: `/usr/lib64` 
   `ctx.ui.setEditorText()`. The terminal agents read it from their external editor file. Sending is always your key.
 - While Whisptastic is open and until the text is handed over, the relay removes Enter from what you type into the
   terminal (outside of pastes), so the agent cannot send its draft by accident. Other keys reach the agent as usual.
-  `claude-editor`, `codex-editor` and `draft-editor` also discard keys that arrive during the hand-over itself
+  `agent-editor`, `codex-editor` and `draft-editor` also discard keys that arrive during the hand-over itself
   (`tcflush`).
 - Device names are shown without control and bidi characters, so a device name cannot reorder or hide text. Look-alike
   names are still possible.

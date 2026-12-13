@@ -107,7 +107,7 @@ def dictation_keys():
 
 def relay_notice(env=None):
     """Lines to show when this shell runs without a dictation relay, else none. Only this shell is known: the relay
-    of a launcher (claude-voice, ...) sets WHISPTASTIC_RELAY for everything it starts; a pane of a multiplexer that
+    of a launcher (whisptastic-agent claude, ...) sets WHISPTASTIC_RELAY for everything it starts; a pane of a multiplexer that
     was started some other way, or a different terminal tab, cannot be seen from here."""
     env = os.environ if env is None else env
     if env.get('WHISPTASTIC_RELAY'):

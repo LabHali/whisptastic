@@ -1,6 +1,6 @@
 # Copyright (C) 2026 LabHali
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Shared part of the external-editor adapters (claude-editor, codex-editor, draft-editor) and the terminal relay.
+"""Shared part of the external-editor adapters (agent-editor, codex-editor, draft-editor) and the terminal relay.
 
 Every harness in AGENTS calls $VISUAL with a draft file and reads it back after the editor exits. relay.py
 dictates while the conversation stays on screen, stores the finished text as a pending file and presses the
@@ -31,7 +31,7 @@ class Agent:
     alone: the agent counts as busy while it has child processes. For keys that do harm in a program the agent
     runs in its terminal (Ctrl+X Ctrl+E runs the line in bash); not for agents with helpers that never end.
     draft: the name of the draft file the harness hands to $VISUAL, None where an own adapter checks it
-    (claude-editor, codex-editor). Harnesses with a draft pattern write it into $TMPDIR, which agent-voice
+    (agent-editor, codex-editor). Harnesses with a draft pattern write it into $TMPDIR, which agent-voice
     points at a private folder named FOLDER_PREFIX + name in $XDG_RUNTIME_DIR (see draft-editor).
     question: a question the harness asks in its own input line, matched against the last line it printed. The
     editor key opens that answer there, so the agent counts as busy until the question is answered.
@@ -60,7 +60,7 @@ AGENTS = {
     'pi': Agent('Pi', b'\x07', r'pi-editor-[A-Za-z0-9._-]{6}/prompt\.md'),
 }
 FOLDER_PREFIX = 'whisptastic-'
-OWN_EDITORS = frozenset({'claude-editor', 'codex-editor', 'draft-editor'})  # never the user's editor
+OWN_EDITORS = frozenset({'agent-editor', 'codex-editor', 'draft-editor'})  # never the user's editor
 
 
 def drop_typeahead():

@@ -75,7 +75,7 @@ Was es macht:
    bricht ab.
 5. Kopiert das Programm nach `~/.local/share/whisptastic/` (abweichende Dateien einer älteren Installation ohne Manifest
    werden vorher nach `~/.local/share/whisptastic/.bak.<Zeitstempel>/` gesichert).
-6. Legt `whisptastic`, `claude-voice`, `codex-voice`, `opencode-voice`, `aider-voice`, `agy-voice` und `pi-voice` in
+6. Legt `whisptastic`, `whisptastic-agent`, `codex-voice`, `opencode-voice`, `aider-voice`, `agy-voice` und `pi-voice` in
    `~/.local/bin/` ab, dazu Icon und Menüeintrag, und entfernt alte VOX-/`herdr-voice`-Dateien nur, wenn sie
    nachweislich von Whisptastic stammen.
 7. Schreibt die Pi- und OMP-Erweiterung, wenn `~/.pi/agent` oder `~/.omp/agent` schon existiert. Wenn du Pi oder OMP
@@ -98,12 +98,16 @@ Speicherorten stehen in [Sicherheit](sicherheit.md).
 
 ### Claude Code
 
-Claude mit `claude-voice` statt `claude` starten. Alle Argumente gehen durch (`claude-voice --resume`). Dann im
+Der Starter hieß früher `claude-voice`. `install.sh` entfernt ein altes `claude-voice` aus `~/.local/bin`, wenn es
+Whisptastics eigene Datei ist (Install-Manifest oder bekannte Prüfsumme). Eine von dir geänderte Datei bleibt mit einem
+Hinweis liegen. Sitzungen, die noch mit `claude-voice` gestartet wurden, laufen bis zum Neustart weiter.
+
+Claude mit `whisptastic-agent claude` statt `claude` starten. Alle Argumente gehen durch (`whisptastic-agent claude --resume`). Dann im
 Eingabefeld das Standardkürzel **Strg+Alt+V** drücken (oder **Meta+Leertaste**, wo unterstützt; mit
 `whisptastic --key-test` prüfen, siehe [Diktiertaste](#diktiertaste)). Das Gespräch bleibt beim Diktieren sichtbar, im
 klassischen und im Vollbildmodus (`"tui"`), auch in tmux, zellij, screen oder Herdr.
 
-So funktioniert es: `claude-voice` startet Claude hinter einem kleinen Terminal-Relay (`relay.py`). Jede Taste und jede
+So funktioniert es: `whisptastic-agent claude` startet Claude hinter einem kleinen Terminal-Relay (`relay.py`). Jede Taste und jede
 Ausgabe geht unverändert durch, nur die Diktiertasten werden herausgenommen. Ist der Text fertig, drückt das Relay Strg+G, Claudes
 eigene Taste für den externen Editor, und Whisptastics Editor (`$VISUAL`) hängt den Text an deinen Entwurf an. Es tippt
 nie Text und drückt nie Enter.
@@ -274,7 +278,7 @@ git pull
 Danach in Pi `/reload`, OMP und die mit einem `*-voice`-Starter gestarteten Agenten neu starten.
 
 **Von einer Version vor 1.10.0**: Das Diktat in Claude und Codex liegt jetzt auf Meta+Leertaste und Strg+Alt+V statt Strg+G. Laufende
-Sitzungen neu mit `claude-voice` oder `codex-voice` starten. `install.sh` entfernt die Herdr-Tastenbelegung älterer
+Sitzungen neu mit `whisptastic-agent claude` oder `codex-voice` starten. `install.sh` entfernt die Herdr-Tastenbelegung älterer
 Versionen (Sicherung neben der Konfiguration), sie wird nicht mehr gebraucht. Der Eintrag
 `"ctrl+alt+v": "chat:externalEditor"` in `~/.claude/keybindings.json` aus älteren Anleitungen kann ebenfalls weg.
 
@@ -291,7 +295,7 @@ in `~/.local/share/whisptastic/.install-manifest.sha256`):
 1. Whisptastic schließen.
 2. `~/.local/share/whisptastic/` (enthält das Programm, die eigene whisper.cpp-Engine unter `engine/` und die Modelle
    unter `models/`), `~/.config/whisptastic/` und `~/.local/state/whisptastic/` löschen.
-3. Die eigenen installierten Starter und Einträge löschen: `~/.local/bin/whisptastic`, `~/.local/bin/claude-voice`,
+3. Die eigenen installierten Starter und Einträge löschen: `~/.local/bin/whisptastic`, `~/.local/bin/whisptastic-agent`,
    `~/.local/bin/codex-voice`, `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`,
    `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`,
    `~/.pi/agent/extensions/whisptastic.ts`, `~/.omp/agent/extensions/whisptastic.ts`.

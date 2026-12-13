@@ -33,7 +33,7 @@ and the draft hand-over of the terminal agents.
 | `hotkey.py` | dictation key names, their terminal encodings, which keys are refused, desktop check |
 | `keytest.py` | `whisptastic --key-test`: measures whether the extra key reaches programs in this terminal, and the relay's one-time notice |
 | `dictionary.py` | personal dictionary: file format, Whisper hint, replacements |
-| `claude-editor`, `bin/claude-voice` | Claude Code adapter and launcher |
+| `agent-editor`, `bin/whisptastic-agent` | Claude Code adapter and launcher |
 | `codex-editor`, `bin/codex-voice` | Codex adapter and launcher |
 | `draft-editor`, `bin/agent-voice`, `bin/opencode-voice`, `bin/aider-voice` | adapter and launchers for agents that write their draft into `$TMPDIR` (OpenCode, Aider) |
 | `harness.mjs` | Pi and OMP adapter (`registerVoice`) |

@@ -1,14 +1,14 @@
 #!/usr/bin/python3 -EsB
 # Copyright (C) 2026 LabHali
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Terminal relay for claude-voice, codex-voice and agent-voice: the dictation key works in every terminal.
+"""Terminal relay for whisptastic-agent claude, codex-voice and agent-voice: the dictation key works in every terminal.
 
 The agent runs on a private pseudo terminal. Every byte passes through unchanged in both directions, except
 the dictation keys: Ctrl+Alt+V and the extra key from the settings (Meta+Space unless changed, see
 hotkey.py). They open Whisptastic while the conversation stays on screen, in classic and
 fullscreen mode alike, in any terminal or multiplexer. When the text is ready, the relay stores it as a
 private pending file and presses the agent's own external-editor key (bridge.AGENTS). The editor
-(claude-editor, codex-editor, draft-editor) appends the text to the draft. The relay never types text and never
+(agent-editor, codex-editor, draft-editor) appends the text to the draft. The relay never types text and never
 presses Enter. While the agent does not read keys one by one (its terminal is in line mode, Aider while it
 answers), the key would only be echoed and wait in the line: the text waits instead.
 

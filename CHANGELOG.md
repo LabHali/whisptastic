@@ -9,6 +9,14 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [Unreleased]
 
+### Changed
+
+- **The Claude launcher `claude-voice` is now `whisptastic-agent claude`, and its editor adapter `claude-editor` is now
+  `agent-editor`.** The old names contained the product name of Anthropic. `install.sh` removes an old `claude-voice`
+  from `~/.local/bin` and from the program folder when it is proven to be Whisptastic's own (install manifest or known
+  checksum), keeps a changed file with a note, and turns an old `claude-editor` in the program folder into a forwarder
+  so running sessions keep their Ctrl+G until they are restarted.
+
 ## [1.15.0] - 2026-12-13
 
 ### Added

@@ -75,7 +75,7 @@ nur lesbar.
   Zeile pro Terminalart, die den Hinweis schon bekam, dass sie die Zusatztaste nicht senden kann, höchstens 64 Zeilen.
   Darin stehen Terminalnamen wie `vte+tmux`, nichts Getipptes. `whisptastic --key-test` zeigt vom Angekommenen nur
   druckbare Zeichen, Escape-Sequenzen erreichen deinen Bildschirm nie.
-- `claude-voice`, `opencode-voice` und `aider-voice` setzen `TMPDIR` auf einen privaten Ordner im selben Speicher,
+- `whisptastic-agent claude`, `opencode-voice` und `aider-voice` setzen `TMPDIR` auf einen privaten Ordner im selben Speicher,
   weil der Agent dort seine Entwurfsdatei ablegt. Programme, die der Agent startet, erben ihn. `opencode-voice` startet
   OpenCode mit einem privaten Server (`--standalone`), der mit der Sitzung endet. So behält OpenCodes Hintergrunddienst
   weder diesen Ordner noch die Umgebung des Relays. `$XDG_RUNTIME_DIR` ist klein (meist 10 % des RAM), ein Build mit
@@ -92,7 +92,7 @@ nur lesbar.
   können ihren Speicher und ihre Dateien nicht über `/proc` lesen, und ein Absturz schreibt keinen Prozessspeicher auf
   die Platte. Das Relay tut dies erst nach dem Start des Agenten, sodass der Agent selbst unberührt bleibt.
 - Live-Pegel und Mikrotest lesen dieselbe Aufnahme. Es gibt keinen zweiten Mikrofonzugriff.
-- **Fensterzustand** (claude-voice, codex-voice, opencode-voice, aider-voice): Das Relay meldet dem Fenster, wenn ein
+- **Fensterzustand** (whisptastic-agent claude, codex-voice, opencode-voice, aider-voice): Das Relay meldet dem Fenster, wenn ein
   letztes Diktat bereitliegt (`{"state":"again"}`), und nach der Textzeile, wie die Übergabe läuft, als JSON-Zeilen auf
   dessen stdin (`{"state":"late"}`). Das Fenster nimmt nur sieben bekannte Zustände und zwei Gründe an, höchstens
   256 Byte pro Zeile und 4 KiB pro Lesen; alles andere wird verworfen.
@@ -110,7 +110,7 @@ nur lesbar.
   immer deine Taste.
 - Solange Whisptastic offen ist und bis der Text übergeben ist, entfernt das Relay Enter aus dem, was du ins Terminal
   tippst (außerhalb von Einfügungen). Der Agent kann seinen Entwurf so nicht versehentlich abschicken. Andere Tasten
-  kommen wie gewohnt an. `claude-editor`, `codex-editor` und `draft-editor` verwerfen zusätzlich Tasten, die während der
+  kommen wie gewohnt an. `agent-editor`, `codex-editor` und `draft-editor` verwerfen zusätzlich Tasten, die während der
   Übergabe selbst ankommen (`tcflush`).
 - Gerätenamen erscheinen ohne Steuer- und Bidi-Zeichen. Ein Gerätename kann also keinen Text umsortieren oder
   verstecken. Ähnlich aussehende Namen sind weiter möglich.

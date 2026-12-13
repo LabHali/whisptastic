@@ -86,7 +86,7 @@ class InstallerSandbox:
         copy_files = [
             'backend.py', 'bridge.py', 'relay.py', 'hotkey.py', 'keytest.py',
             'dictionary.py', 'i18n.py', 'voice.py', 'settings_window.py', 'sound.py',
-            'voice.css', 'harness.mjs', 'claude-editor', 'codex-editor', 'draft-editor',
+            'voice.css', 'harness.mjs', 'agent-editor', 'codex-editor', 'draft-editor',
             'whisptastic.svg', 'whisptastic-mark.svg',
             'icons/whisptastic-mini-symbolic.svg', 'icons/whisptastic-expand-symbolic.svg',
             'sounds/bell-window-system.oga', 'sounds/bell-window-system.oga.license',
@@ -94,7 +94,7 @@ class InstallerSandbox:
             'sounds/dialog-error-serious.oga', 'sounds/dialog-error-serious.oga.license',
             'LICENSE', 'LICENSES/CC-BY-SA-4.0.txt', 'THIRD_PARTY.md', 'SECURITY.md',
             'install.sh', 'VERSION', 'CHANGELOG.md',
-            'bin/whisptastic', 'bin/claude-voice', 'bin/codex-voice',
+            'bin/whisptastic', 'bin/whisptastic-agent', 'bin/codex-voice',
             'bin/agent-voice', 'bin/opencode-voice', 'bin/aider-voice',
             'bin/agy-voice', 'bin/pi-voice',
         ]
@@ -409,7 +409,7 @@ class InstallerPutDataSafetyTests(unittest.TestCase):
         self.addCleanup(self.sb.cleanup)
 
     def test_foreign_launcher_aborts_before_copying_anything(self):
-        for name in ('whisptastic', 'claude-voice', 'codex-voice', 'opencode-voice', 'aider-voice', 'agy-voice', 'pi-voice'):
+        for name in ('whisptastic', 'whisptastic-agent', 'codex-voice', 'opencode-voice', 'aider-voice', 'agy-voice', 'pi-voice'):
             with self.subTest(launcher=name):
                 sb = InstallerSandbox()
                 self.addCleanup(sb.cleanup)
@@ -456,7 +456,7 @@ class InstallerPutDataSafetyTests(unittest.TestCase):
     def test_symlinks_at_put_targets_abort_without_following(self):
         real_target = self.sb.home / 'my-dotfile'
         real_target.write_text('original-dotfile-content\n', encoding='utf-8')
-        link = self.sb.home / '.local/bin/claude-voice'
+        link = self.sb.home / '.local/bin/whisptastic-agent'
         link.parent.mkdir(parents=True, exist_ok=True)
         link.symlink_to(real_target)
 
@@ -467,9 +467,10 @@ class InstallerPutDataSafetyTests(unittest.TestCase):
 
     def test_own_old_files_upgrade_cleanly_and_write_manifest(self):
         # Historical launchers (including later entries in the case table: opencode-voice, aider-voice).
-        launcher = self.sb.home / '.local/bin/claude-voice'
-        launcher.parent.mkdir(parents=True, exist_ok=True)
-        launcher.write_text(OLD_CLAUDE_VOICE, encoding='utf-8')
+        old_launcher = self.sb.home / '.local/bin/claude-voice'  # the historical file keeps its historical name
+        old_launcher.parent.mkdir(parents=True, exist_ok=True)
+        old_launcher.write_text(OLD_CLAUDE_VOICE, encoding='utf-8')
+        launcher = self.sb.home / '.local/bin/whisptastic-agent'
         oc_launcher = self.sb.home / '.local/bin/opencode-voice'
         oc_launcher.write_text(
             '#!/usr/bin/bash\n'
@@ -522,7 +523,7 @@ class InstallerPutDataSafetyTests(unittest.TestCase):
 
         res = self.sb.run_install()
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertEqual(launcher.read_bytes(), (self.sb.src / 'bin/claude-voice').read_bytes())
+        self.assertEqual(launcher.read_bytes(), (self.sb.src / 'bin/whisptastic-agent').read_bytes())
         self.assertEqual(icon.read_bytes(), (self.sb.src / 'whisptastic.svg').read_bytes())
         self.assertFalse(old_pill.exists(), 'own old 1.4.0 symbolic icon should be removed')
         manifest = target / '.install-manifest.sha256'
@@ -535,7 +536,7 @@ class InstallerPutDataSafetyTests(unittest.TestCase):
         res1 = self.sb.run_install()
         self.assertEqual(res1.returncode, 0, res1.stdout + res1.stderr)
 
-        launcher = self.sb.home / '.local/bin/claude-voice'
+        launcher = self.sb.home / '.local/bin/whisptastic-agent'
         launcher.write_text('#!/usr/bin/bash\n# user custom wrapper\n', encoding='utf-8')
 
         res2 = self.sb.run_install()
@@ -806,11 +807,40 @@ class InstallerStatusAndUxTests(unittest.TestCase):
         # Now install, then break one file -> --check must report broken/incomplete install with exact TODO.
         ok_res = sb.run_install()
         self.assertEqual(ok_res.returncode, 0, ok_res.stdout + ok_res.stderr)
-        (sb.home / '.local/bin/claude-voice').unlink()
+        (sb.home / '.local/bin/whisptastic-agent').unlink()
         broken = sb.run_install('--check')
         self.assertEqual(broken.returncode, 1)
-        self.assertIn('claude-voice', broken.stdout)
+        self.assertIn('whisptastic-agent', broken.stdout)
         self.assertNotRegex(broken.stdout.lower(), r'not installed yet')
+
+
+class InstallerClaudeVoiceRenameTests(unittest.TestCase):
+    """claude-voice became whisptastic-agent: an own old launcher is replaced, a foreign one stays."""
+
+    def setUp(self):
+        self.sb = InstallerSandbox()
+        self.addCleanup(self.sb.cleanup)
+        self.old = self.sb.home / '.local/bin/claude-voice'
+        self.old.parent.mkdir(parents=True, exist_ok=True)
+
+    def test_own_old_launcher_is_removed_and_the_new_one_installed(self):
+        self.old.write_text(OLD_CLAUDE_VOICE, encoding='utf-8')
+        res = self.sb.run_install()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertFalse(self.old.exists(), 'a stale claude-voice must not stay on PATH')
+        new = self.sb.home / '.local/bin/whisptastic-agent'
+        self.assertEqual(new.read_bytes(), (self.sb.src / 'bin/whisptastic-agent').read_bytes())
+        again = self.sb.run_install()
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        self.assertFalse(self.old.exists())
+
+    def test_foreign_claude_voice_is_kept_and_reported(self):
+        self.old.write_text('#!/bin/sh\n# my own wrapper\n', encoding='utf-8')
+        res = self.sb.run_install()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(self.old.read_text(encoding='utf-8'), '#!/bin/sh\n# my own wrapper\n')
+        self.assertIn('whisptastic-agent claude', res.stdout)
+        self.assertTrue((self.sb.home / '.local/bin/whisptastic-agent').is_file())
 
 
 if __name__ == '__main__':

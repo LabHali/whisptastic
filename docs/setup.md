@@ -71,7 +71,7 @@ What it does:
    from `~/.local/src/whisper.cpp/models/` without modifying it if present). A wrong checksum stops the script.
 5. Copies the program to `~/.local/share/whisptastic/` (backing up differing files of an older pre-manifest install into
    `~/.local/share/whisptastic/.bak.<timestamp>/`).
-6. Installs `whisptastic`, `claude-voice`, `codex-voice`, `opencode-voice`, `aider-voice`, `agy-voice` and `pi-voice` to
+6. Installs `whisptastic`, `whisptastic-agent`, `codex-voice`, `opencode-voice`, `aider-voice`, `agy-voice` and `pi-voice` to
    `~/.local/bin/`, plus icon and menu entry, and removes old VOX/`herdr-voice` files only if proven to be Whisptastic's
    own.
 7. Writes the Pi and OMP extensions if `~/.pi/agent` or `~/.omp/agent` already exists. If you install or start Pi or OMP
@@ -91,12 +91,16 @@ sandbox and storage details.
 
 ### Claude Code
 
-Start Claude with `claude-voice` instead of `claude`. All arguments pass through (`claude-voice --resume`).
+The launcher was called `claude-voice` before. `install.sh` removes an old `claude-voice` from `~/.local/bin` when it
+is Whisptastic's own file (install manifest or known checksum) and keeps a file you changed, with a note. Sessions that
+were started with `claude-voice` keep working until you restart them.
+
+Start Claude with `whisptastic-agent claude` instead of `claude`. All arguments pass through (`whisptastic-agent claude --resume`).
 Then press the default shortcut **Ctrl+Alt+V** (or **Meta+Space** where supported; check with `whisptastic --key-test`,
 see [Dictation key](#dictation-key)) in the input field. The conversation stays on screen while you dictate, in classic
 and fullscreen mode (`"tui"`), including inside tmux, zellij, screen or Herdr.
 
-How it works: `claude-voice` starts Claude behind a small terminal relay (`relay.py`). Every key and every byte of
+How it works: `whisptastic-agent claude` starts Claude behind a small terminal relay (`relay.py`). Every key and every byte of
 output passes through unchanged, only the dictation keys are taken out. When the text is ready, the relay presses Ctrl+G, Claude's
 own key for its external editor, and Whisptastic's editor (`$VISUAL`) appends the text to your draft. It never types
 text and never presses Enter.
@@ -262,7 +266,7 @@ git pull
 Then `/reload` in Pi, restart OMP and the agents you started with a `*-voice` launcher.
 
 **Coming from a version before 1.10.0**: dictation in Claude and Codex moved from Ctrl+G to Meta+Space and Ctrl+Alt+V. Start running
-sessions again with `claude-voice` or `codex-voice`. `install.sh` removes the Herdr key binding older versions added
+sessions again with `whisptastic-agent claude` or `codex-voice`. `install.sh` removes the Herdr key binding older versions added
 (backup next to the config), it is no longer needed. The entry `"ctrl+alt+v": "chat:externalEditor"` in
 `~/.claude/keybindings.json` that older instructions suggested can go as well.
 
@@ -280,7 +284,7 @@ list installed on your machine):
 2. Delete `~/.local/share/whisptastic/` (this holds the program, its own whisper.cpp engine under `engine/`, and its
    models under `models/`), `~/.config/whisptastic/` and `~/.local/state/whisptastic/`.
 3. Delete the Whisptastic-owned launchers and entries you installed: `~/.local/bin/whisptastic`,
-   `~/.local/bin/claude-voice`, `~/.local/bin/codex-voice`, `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`,
+   `~/.local/bin/whisptastic-agent`, `~/.local/bin/codex-voice`, `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`,
    `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`,
    `~/.pi/agent/extensions/whisptastic.ts`, `~/.omp/agent/extensions/whisptastic.ts`.
 4. If you previously installed an older version that used `~/.local/src/whisper.cpp/`: check first that no other tool

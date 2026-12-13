@@ -48,7 +48,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Start `claude-voice`
+        1. Start `whisptastic-agent claude`
         2. Press Ctrl+Alt+V
         3. ...
     validations:

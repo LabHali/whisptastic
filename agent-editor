@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Adapter for Claude Code's documented chat:externalEditor file contract.
 
-Claude calls $VISUAL with its draft file on Ctrl+G. If the relay of claude-voice just finished a dictation
+Claude calls $VISUAL with its draft file on Ctrl+G. If the relay of whisptastic-agent claude just finished a dictation
 (Ctrl+Alt+V) and pressed Ctrl+G itself, the text is appended to the draft. Otherwise this is the user's own
 Ctrl+G and the user's normal editor opens, so Claude's editor key keeps its meaning.
 """
@@ -52,7 +52,7 @@ def open_draft(value):
 
 
 PANE = re.compile(r'[A-Za-z0-9][A-Za-z0-9:_.-]{0,63}')
-# Claude sessions started with claude-voice before 1.7.0 keep the old folder names until they are restarted.
+# Claude sessions started with whisptastic-agent claude before 1.7.0 keep the old folder names until they are restarted.
 ROOT_PREFIXES = ('whisptastic-claude.', 'herdr-voice-claude.')
 TMP_VARS = ('WHISPTASTIC_CLAUDE_TMP', 'HERDR_VOICE_CLAUDE_TMP')
 
@@ -74,7 +74,7 @@ def herdr_binary():
 
 
 def forward_key():
-    """Herdr key binding written by Whisptastic before 1.10.0. The relay in claude-voice now handles
+    """Herdr key binding written by Whisptastic before 1.10.0. The relay in whisptastic-agent claude now handles
     Ctrl+Alt+V in every terminal, so the binding only passes the key on to the pane unchanged."""
     pane = os.environ.get('HERDR_ACTIVE_PANE_ID', '')
     if not PANE.fullmatch(pane):

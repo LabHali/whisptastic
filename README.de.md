@@ -159,8 +159,8 @@ Jedes unterstützte Coding-Tool erhält den Text über seinen eigenen offizielle
 <table>
   <tr>
     <td width="50%" align="center">
-      <img alt="Claude-Code-Integration: claude-voice mit Whisptastic-Übergabe-Overlay und synthetischem Entwurf im Eingabefeld" src="docs/assets/integrations/claude-code-de.png" width="100%"><br>
-      <b>Claude Code</b><br><sub><code>claude-voice</code> · Strg+G externer Editor</sub>
+      <img alt="Claude-Code-Integration: whisptastic-agent claude mit Whisptastic-Übergabe-Overlay und synthetischem Entwurf im Eingabefeld" src="docs/assets/integrations/claude-code-de.png" width="100%"><br>
+      <b>Claude Code</b><br><sub><code>whisptastic-agent claude</code> · Strg+G externer Editor</sub>
     </td>
     <td width="50%" align="center">
       <img alt="Codex-Integration: codex-voice mit Whisptastic-Übergabe-Overlay und synthetischem Entwurf im Eingabefeld" src="docs/assets/integrations/codex-de.png" width="100%"><br>
@@ -204,7 +204,7 @@ Jedes unterstützte Coding-Tool erhält den Text über seinen eigenen offizielle
 | **Aider** | `aider-voice` | <kbd>Strg+Alt+V</kbd> (oder <kbd>Meta+Leertaste</kbd> in Konsole) | Relay → `Strg+X` `Strg+E` externer Editor |
 | **Pi** | `pi` (nach `/reload`) oder `pi-voice` | `/voice`, <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Erweiterung → `setEditorText()`, oder Relay → `Strg+G` externer Editor |
 | **OMP** | `omp` (nach Neustart) | `/voice-local`, <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Erweiterung → `setEditorText()` |
-| **Claude Code** | `claude-voice` | <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Relay → `Strg+G` externer Editor |
+| **Claude Code** | `whisptastic-agent claude` | <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Relay → `Strg+G` externer Editor |
 | **Codex** | `codex-voice` | <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Relay → `Strg+G` externer Editor |
 | **Antigravity CLI** | `agy-voice` | <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Relay → `Strg+G` externer Editor |
 
@@ -299,7 +299,7 @@ Danach in Pi `/reload` ausführen, OMP neu starten und Sitzungen mit `*-voice`-S
 
 1. Whisptastic schließen.
 2. `~/.local/share/whisptastic/` (enthält auch Whisptastics Engine-Build und Modelle), `~/.config/whisptastic/` und `~/.local/state/whisptastic/` entfernen.
-3. `~/.local/bin/whisptastic`, `~/.local/bin/claude-voice`, `~/.local/bin/codex-voice`, `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`, `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`, `~/.pi/agent/extensions/whisptastic.ts` und `~/.omp/agent/extensions/whisptastic.ts` entfernen.
+3. `~/.local/bin/whisptastic`, `~/.local/bin/whisptastic-agent`, `~/.local/bin/codex-voice`, `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`, `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`, `~/.pi/agent/extensions/whisptastic.ts` und `~/.omp/agent/extensions/whisptastic.ts` entfernen.
 4. Optional: Falls eine ältere Version `~/.local/src/whisper.cpp/` angelegt hat, nur entfernen, wenn darin keine eigenen Daten liegen.
 5. In Pi `/reload` ausführen sowie OMP und alle `*-voice`-Sitzungen neu starten.
 

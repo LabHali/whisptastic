@@ -34,7 +34,7 @@ import hotkey
 dictionary.PATH = voice.SETTINGS.parent / 'dictionary.txt'
 hotkey.SETTINGS = voice.SETTINGS
 hotkey.desktop_owner = lambda name: None  # never ask the real desktop from tests
-# Tests may run inside claude-voice (also install.sh runs them). The inherited relay id would let a test that gives a
+# Tests may run inside whisptastic-agent claude (also install.sh runs them). The inherited relay id would let a test that gives a
 # text back write into that real session's pending folder, and its next dictation key would offer the test text.
 os.environ.pop('WHISPTASTIC_RELAY', None)
 
@@ -1427,7 +1427,7 @@ class UiTests(unittest.TestCase):
 def load_claude_editor():
     from importlib.machinery import SourceFileLoader
     from importlib.util import module_from_spec, spec_from_loader
-    loader = SourceFileLoader('claude_editor', str(Path(__file__).with_name('claude-editor')))
+    loader = SourceFileLoader('claude_editor', str(Path(__file__).with_name('agent-editor')))
     module = module_from_spec(spec_from_loader('claude_editor', loader))
     loader.exec_module(module)
     return module
@@ -2113,7 +2113,7 @@ class PendingTests(unittest.TestCase):
 
 
 class UserEditorTests(unittest.TestCase):
-    """The user's own Ctrl+G opens the editor they had before claude-voice/codex-voice."""
+    """The user's own Ctrl+G opens the editor they had before whisptastic-agent claude/codex-voice."""
 
     def run_editor(self, value, available=('/usr/bin/nano', '/usr/bin/vi')):
         import bridge
@@ -2124,7 +2124,7 @@ class UserEditorTests(unittest.TestCase):
             if value is None:
                 os.environ.pop('WHISPTASTIC_USER_EDITOR', None)
             try:
-                bridge.user_editor(['/tmp/draft.md'], {'claude-editor', 'codex-editor'})
+                bridge.user_editor(['/tmp/draft.md'], {'agent-editor', 'codex-editor'})
             except SystemExit:
                 pass
         return execv.call_args.args if execv.called else None
@@ -2134,7 +2134,7 @@ class UserEditorTests(unittest.TestCase):
                          ('/bin/sh', ['/bin/sh', '-c', 'code --wait "$@"', 'code --wait', '/tmp/draft.md']))
 
     def test_whisptastic_itself_is_never_the_user_editor(self):
-        args = self.run_editor('/home/x/.local/share/whisptastic/claude-editor')
+        args = self.run_editor('/home/x/.local/share/whisptastic/agent-editor')
         self.assertEqual(args, ('/usr/bin/nano', ['/usr/bin/nano', '--', '/tmp/draft.md']))
 
     def test_fallbacks_nano_then_vi(self):
@@ -2147,7 +2147,7 @@ class UserEditorTests(unittest.TestCase):
 
 
 class ClaudeEditorTests(unittest.TestCase):
-    """claude-editor: appends the relay's text, otherwise Ctrl+G stays Claude's normal external editor."""
+    """agent-editor: appends the relay's text, otherwise Ctrl+G stays Claude's normal external editor."""
 
     def setUp(self):
         import tempfile
@@ -2171,7 +2171,7 @@ class ClaudeEditorTests(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def main(self, argv, pending=None):
-        with patch.object(self.editor.sys, 'argv', ['claude-editor', *argv]), \
+        with patch.object(self.editor.sys, 'argv', ['agent-editor', *argv]), \
                 patch.object(self.editor, 'take_pending', return_value=pending), \
                 patch.object(self.editor, 'user_editor', side_effect=SystemExit(0)) as user:
             try:
@@ -2260,13 +2260,13 @@ class ClaudeEditorTests(unittest.TestCase):
 
     def test_old_herdr_binding_only_forwards_the_key(self):
         with patch.dict(os.environ, {'HERDR_ACTIVE_PANE_ID': 'wH:p1'}), \
-                patch.object(self.editor.sys, 'argv', ['claude-editor', '--overlay']), \
+                patch.object(self.editor.sys, 'argv', ['agent-editor', '--overlay']), \
                 patch.object(self.editor.subprocess, 'run') as run:
             self.assertEqual(self.editor.main(), 0)
         self.assertEqual(run.call_args.args[0][1:], ['pane', 'send-keys', 'wH:p1', 'ctrl+alt+v'])
         for bad in ('wH:p1; rm -rf ~', '--help', ''):
             with patch.dict(os.environ, {'HERDR_ACTIVE_PANE_ID': bad}), \
-                    patch.object(self.editor.sys, 'argv', ['claude-editor', '--overlay']), \
+                    patch.object(self.editor.sys, 'argv', ['agent-editor', '--overlay']), \
                     patch.object(self.editor.subprocess, 'run') as run:
                 self.assertEqual(self.editor.main(), 1, bad)
             run.assert_not_called()
@@ -4243,7 +4243,7 @@ class AgentVoiceLauncherTests(unittest.TestCase):
                 self.assertFalse(tmp.exists())
 
     def test_inside_another_launcher_the_users_editor_stays(self):
-        _, seen = self.launch('aider', VISUAL='/x/claude-editor', WHISPTASTIC_USER_EDITOR='emacs -nw')
+        _, seen = self.launch('aider', VISUAL='/x/agent-editor', WHISPTASTIC_USER_EDITOR='emacs -nw')
         self.assertEqual(seen['env']['WHISPTASTIC_USER_EDITOR'], 'emacs -nw')
 
     def test_refusals(self):
@@ -4280,7 +4280,7 @@ def time_now():
 
 
 class ClaudeVoiceLauncherTests(unittest.TestCase):
-    """bin/claude-voice: its own folders stay private, Claude and its tools keep the user's umask."""
+    """bin/whisptastic-agent: its own folders stay private, Claude and its tools keep the user's umask."""
 
     def test_claude_keeps_the_users_umask_and_gets_a_private_draft_folder(self):
         base = Path(tempfile.mkdtemp(prefix='home'))
@@ -4290,7 +4290,7 @@ class ClaudeVoiceLauncherTests(unittest.TestCase):
         (share / 'bin').mkdir(parents=True)
         for f in ('relay.py', 'bridge.py', 'backend.py', 'hotkey.py', 'keytest.py', 'i18n.py', 'dictionary.py'):
             (share / f).symlink_to(here / f)
-        (share / 'bin/claude-voice').symlink_to(here / 'bin/claude-voice')
+        (share / 'bin/whisptastic-agent').symlink_to(here / 'bin/whisptastic-agent')
         fakes = base / 'bin'
         fakes.mkdir()
         out = base / 'seen.json'
@@ -4301,7 +4301,7 @@ class ClaudeVoiceLauncherTests(unittest.TestCase):
         claude.chmod(0o755)
         env = private_env(self, base)
         env['PATH'] = f'{fakes}:/usr/bin'
-        result = subprocess.run([str(share / 'bin/claude-voice')], env=env, stdin=subprocess.DEVNULL,
+        result = subprocess.run([str(share / 'bin/whisptastic-agent'), 'claude'], env=env, stdin=subprocess.DEVNULL,
                                 capture_output=True, text=True, timeout=20, preexec_fn=lambda: os.umask(0o022))
         self.assertEqual(result.returncode, 0, result.stderr)
         seen = json.loads(out.read_text())
@@ -4735,7 +4735,7 @@ class RelayNoticeTests(unittest.TestCase):
         for env in ({}, {'WHISPTASTIC_RELAY': ''}):
             with self.subTest(env=env):
                 text = ' '.join(self.keytest.relay_notice(env))
-                for launcher in ('claude-voice', 'codex-voice', 'opencode-voice', 'aider-voice', 'agy-voice', 'pi-voice'):
+                for launcher in ('whisptastic-agent', 'codex-voice', 'opencode-voice', 'aider-voice', 'agy-voice', 'pi-voice'):
                     self.assertIn(launcher, text)
 
     def test_says_what_it_cannot_know(self):
@@ -4751,7 +4751,7 @@ class RelayNoticeTests(unittest.TestCase):
         finally:
             i18n.set_language('de')
         self.assertIn('This shell', text)
-        self.assertIn('claude-voice', text)
+        self.assertIn('whisptastic-agent', text)
 
     def test_main_prints_it_after_the_advice_for_every_outcome(self):
         import io
@@ -4766,7 +4766,7 @@ class RelayNoticeTests(unittest.TestCase):
                         patch('sys.stdout', out):
                     os.environ.pop('WHISPTASTIC_RELAY', None)
                     self.keytest.main()
-                self.assertIn('claude-voice', out.getvalue())
+                self.assertIn('whisptastic-agent', out.getvalue())
                 out = io.StringIO()
                 with patch.dict(os.environ, {'WHISPTASTIC_RELAY': 'relay-0123456789abcdef'}), \
                         patch.object(self.keytest.os, 'isatty', return_value=True), \
@@ -4775,7 +4775,7 @@ class RelayNoticeTests(unittest.TestCase):
                         patch.object(self.keytest.hotkey, 'desktop_owner', return_value=None), \
                         patch('sys.stdout', out):
                     self.keytest.main()
-                self.assertNotIn('claude-voice', out.getvalue())
+                self.assertNotIn('whisptastic-agent', out.getvalue())
 
 
 class LastDictationTests(unittest.TestCase):
@@ -5461,6 +5461,16 @@ class KeyTestStateBaselineTests(unittest.TestCase):
 
 def tearDownModule():
     shutil.rmtree(voice.SETTINGS.parent, ignore_errors=True)  # the private settings folder of this test run
+
+
+class WhisptasticAgentUsageTests(unittest.TestCase):
+    def test_without_a_known_agent_it_prints_usage_and_starts_nothing(self):
+        launcher = Path(__file__).resolve().parent / 'bin/whisptastic-agent'
+        for args in ([], ['unknown']):
+            result = subprocess.run([str(launcher), *args], stdin=subprocess.DEVNULL, capture_output=True,
+                                    text=True, timeout=20)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn('Usage: whisptastic-agent claude', result.stderr)
 
 
 if __name__ == '__main__':

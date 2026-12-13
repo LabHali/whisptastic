@@ -114,7 +114,7 @@ FAILURES=0
 
 PROGRAM_FILES=(
   backend.py bridge.py relay.py hotkey.py keytest.py dictionary.py i18n.py voice.py
-  settings_window.py sound.py voice.css harness.mjs claude-editor codex-editor draft-editor
+  settings_window.py sound.py voice.css harness.mjs agent-editor codex-editor draft-editor
   whisptastic.svg whisptastic-mark.svg
   icons/whisptastic-mini-symbolic.svg icons/whisptastic-expand-symbolic.svg
   sounds/bell-window-system.oga sounds/bell-window-system.oga.license
@@ -123,8 +123,8 @@ PROGRAM_FILES=(
   test_voice.py test_install.py LICENSE LICENSES/CC-BY-SA-4.0.txt THIRD_PARTY.md SECURITY.md
   install.sh models.json VERSION CHANGELOG.md
 )
-PROGRAM_BINS=(whisptastic claude-voice codex-voice agent-voice opencode-voice aider-voice agy-voice pi-voice)
-LAUNCHERS=(whisptastic claude-voice codex-voice opencode-voice aider-voice agy-voice pi-voice)
+PROGRAM_BINS=(whisptastic whisptastic-agent codex-voice agent-voice opencode-voice aider-voice agy-voice pi-voice)
+LAUNCHERS=(whisptastic whisptastic-agent codex-voice opencode-voice aider-voice agy-voice pi-voice)
 ENGINE_CPU_FILES=(
   build/bin/parakeet-cli build/bin/whisper-cli
   build/bin/libparakeet.so.1 build/bin/libwhisper.so.1
@@ -329,7 +329,7 @@ is_known_old_claude_editor() {
   local path=$1
   [[ -f $path && ! -L $path ]] || return 1
   manifest_matches "$path" && return 0
-  grep -qE '(WHISPTASTIC_CLAUDE_TMP|HERDR_VOICE_CLAUDE_TMP|exec "'"$TARGET"'/claude-editor")' "$path"
+  grep -qE '(WHISPTASTIC_CLAUDE_TMP|HERDR_VOICE_CLAUDE_TMP|exec "'"$TARGET"'/(claude|agent)-editor")' "$path"
 }
 
 # Genuine pre-manifest Whisptastic install in $TARGET (1.0.0..1.14.2 before .install-manifest.sha256 existed).
@@ -866,6 +866,26 @@ if [[ -e $old || -L $old ]]; then
     info "kept $old (not recognized as a Whisptastic launcher)"
   fi
 fi
+# Before the rename the Claude launcher was called claude-voice and its editor adapter claude-editor. Both names
+# contain Anthropic's product name and were replaced by whisptastic-agent claude and agent-editor. The old
+# launchers are removed only if proven Whisptastic's own (install manifest or known hash), so nothing stale stays on
+# PATH. A claude-editor in the program folder becomes a two-line forwarder: Claude sessions started before the
+# rename still call it as their $VISUAL until they are restarted.
+for old in "$HOME/.local/bin/claude-voice" "$TARGET/bin/claude-voice"; do
+  [[ -e $old || -L $old ]] || continue
+  if [[ -f $old && ! -L $old ]] && { manifest_matches "$old" || is_known_launcher_hash claude-voice "$(file_sha256 "$old")"; }; then
+    retire "$old" "old launcher, now whisptastic-agent claude"
+  else
+    info "kept $old (not recognized as a Whisptastic launcher; start Claude with whisptastic-agent claude)"
+  fi
+done
+old="$TARGET/claude-editor"
+if [[ -f $old && ! -L $old && $HERE != "$TARGET" ]] && is_known_old_claude_editor "$old"; then
+  put old_ed 755 "$old" <<EOF
+#!/bin/sh
+exec "$TARGET/agent-editor" "\$@"
+EOF
+fi
 for old in "$HOME/.pi/agent/extensions/herdr-voice.ts" "$HOME/.omp/agent/extensions/herdr-voice.ts"; do
   [[ -e $old || -L $old ]] || continue
   if is_known_extension old "$old"; then
@@ -889,7 +909,7 @@ if [[ -d $OLD_TARGET && ! -L $OLD_TARGET && $(realpath -- "$OLD_TARGET") != "$HE
     if [[ -f $old && ! -L $old ]] && is_known_old_claude_editor "$old"; then
       put old_ed 755 "$old" <<EOF
 #!/bin/sh
-exec "$TARGET/claude-editor" "\$@"
+exec "$TARGET/agent-editor" "\$@"
 EOF
     fi
     if ! ((CHECK)); then
@@ -919,7 +939,7 @@ else
   info "OMP not installed (~/.omp/agent not found), skipped. If you install or start OMP later, run ./install.sh again, then restart OMP"
 fi
 HERDR_CONFIG="$HOME/.config/herdr/config.toml"
-# Before 1.10.0 Whisptastic added a Herdr key binding for Ctrl+Alt+V. The relay in claude-voice and codex-voice now
+# Before 1.10.0 Whisptastic added a Herdr key binding for Ctrl+Alt+V. The relay in whisptastic-agent and codex-voice now
 # handles the key in every terminal, Herdr included, so the binding is removed (backup first, restored if Herdr
 # rejects the result). Herdr ran it through a shell: paths with blanks or shell characters were single-quoted.
 shell_path() {
@@ -981,7 +1001,7 @@ fi
 if [[ -x /usr/bin/notify-send ]]; then ok "notify-send (message when an agent did not take a text)"
 else info "optional: notify-send (package libnotify, on Debian/Ubuntu libnotify-bin) shows a message when an agent did not take a text"; fi
 if command -v claude >/dev/null 2>&1 || [[ -x $HOME/.local/bin/claude ]]; then
-  ok "Claude Code found: start it with claude-voice, dictate with Ctrl+Alt+V"
+  ok "Claude Code found: start it with whisptastic-agent claude, dictate with Ctrl+Alt+V"
 else info "Claude Code not installed, skipped"; fi
 if command -v codex >/dev/null 2>&1; then ok "Codex found: start it with codex-voice, dictate with Ctrl+Alt+V"
 else info "Codex not installed, skipped"; fi
@@ -1000,7 +1020,7 @@ save_manifest
 
 step "8. Self test"
 if [[ -f "$TARGET/test_voice.py" ]]; then
-  # without the relay id of a claude-voice session the installer may run in: no test can reach that session
+  # without the relay id of a whisptastic-agent session the installer may run in: no test can reach that session
   test_log=$(mktemp)
   TMP_PATHS+=("$test_log")
   set +e
@@ -1043,10 +1063,10 @@ fi
 if ! ((CHECK)); then
   if ((ON_PATH)); then
     LAUNCHER_CMD="whisptastic"
-    AGENT_CMDS="claude-voice, codex-voice, opencode-voice, aider-voice, agy-voice or pi-voice"
+    AGENT_CMDS="whisptastic-agent claude, codex-voice, opencode-voice, aider-voice, agy-voice or pi-voice"
   else
     LAUNCHER_CMD="$HOME/.local/bin/whisptastic"
-    AGENT_CMDS="$HOME/.local/bin/claude-voice (and codex-voice, opencode-voice, aider-voice, agy-voice, pi-voice in $HOME/.local/bin)"
+    AGENT_CMDS="$HOME/.local/bin/whisptastic-agent claude (and codex-voice, opencode-voice, aider-voice, agy-voice, pi-voice in $HOME/.local/bin)"
   fi
   printf 'Next:\n'
   printf '  Standalone: start %s (or from the app menu), record, then click Copy.\n' "$LAUNCHER_CMD"

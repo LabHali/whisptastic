@@ -123,8 +123,53 @@ DOT = {
     }
     for mode, p in PALETTE.items()
 }
-DOT_COLOUR = {'idle': 'idle', 'paused': 'idle', 'connecting': 'rec', 'live': 'rec', 'processing': 'accent',
-              'done': 'ok', 'failed': 'warn', 'alert': 'rec'}
+class WindowState(StrEnum):
+    """Lifecycle states of VoiceWindow."""
+    PAUSE = 'pause'
+    RECORD = 'record'
+    TRANSCRIBE = 'transcribe'
+    HANDED = 'handed'
+    PREVIEW = 'preview'
+    ERROR = 'error'
+    CLOSED = 'closed'
+
+
+class DotMode(StrEnum):
+    """Visual modes of the live indicator dot."""
+    IDLE = 'idle'
+    PAUSED = 'paused'
+    CONNECTING = 'connecting'
+    LIVE = 'live'
+    PROCESSING = 'processing'
+    DONE = 'done'
+    FAILED = 'failed'
+    ALERT = 'alert'
+
+
+WINDOW_TRANSITIONS = {
+    WindowState.PAUSE: frozenset({
+        WindowState.PAUSE, WindowState.RECORD, WindowState.TRANSCRIBE,
+        WindowState.HANDED, WindowState.ERROR, WindowState.CLOSED,
+    }),
+    WindowState.RECORD: frozenset({WindowState.PAUSE, WindowState.ERROR, WindowState.CLOSED}),
+    WindowState.TRANSCRIBE: frozenset({
+        WindowState.PAUSE, WindowState.HANDED, WindowState.PREVIEW,
+        WindowState.ERROR, WindowState.CLOSED,
+    }),
+    WindowState.HANDED: frozenset({WindowState.HANDED, WindowState.ERROR, WindowState.CLOSED}),
+    WindowState.PREVIEW: frozenset({WindowState.ERROR, WindowState.CLOSED}),
+    WindowState.ERROR: frozenset({WindowState.PAUSE, WindowState.ERROR, WindowState.CLOSED}),
+    WindowState.CLOSED: frozenset({WindowState.CLOSED}),
+}
+CLOSE_CONFIRM_STATES = frozenset({WindowState.RECORD, WindowState.PAUSE, WindowState.TRANSCRIBE})
+RESET_BLOCKED_STATES = frozenset({WindowState.PREVIEW, WindowState.CLOSED, WindowState.HANDED})
+RECORD_OR_PAUSE = frozenset({WindowState.RECORD, WindowState.PAUSE})
+KEY_IGNORED_STATES = frozenset({WindowState.TRANSCRIBE, WindowState.ERROR, WindowState.CLOSED})
+
+DOT_COLOUR = {
+    DotMode.IDLE: 'idle', DotMode.PAUSED: 'idle', DotMode.CONNECTING: 'rec', DotMode.LIVE: 'rec',
+    DotMode.PROCESSING: 'accent', DotMode.DONE: 'ok', DotMode.FAILED: 'warn', DotMode.ALERT: 'rec',
+}
 DOT_PULSE = 1.6  # s per ring of the live indicator
 SETTINGS = Path.home() / '.config/whisptastic/settings.json'
 ALERT_SECONDS = 30  # a handover error stays this long after the text went to the relay, unless closed with ×
@@ -591,7 +636,7 @@ class VoiceWindow:
         self.last_progress = None
         self.last_pulse = 0.0
         self.exit_code = 1
-        self.state = 'pause'
+        self.state = WindowState.PAUSE
         self.in_fd, self.out_fd = 0, 1  # the private pipes of a bound harness (--host)
         self.relay_input = RelayInput()
         self.handed = False  # --relay: the text went to the relay, the window only shows the handover now
@@ -600,7 +645,7 @@ class VoiceWindow:
         self.sounded = None  # the error state the sound already played for
         self.player = sound.Player()
         self.deadline = None  # ready can wait with the microphone off
-        self.dot_mode = 'idle'
+        self.dot_mode = DotMode.IDLE
         self.dots = []
         self.dot_ticks = set()
         self.warned = set()  # warnings that already pulled the pill back to the studio
@@ -664,6 +709,14 @@ class VoiceWindow:
         keys.connect('key-pressed', self.press)
         keys.connect('key-released', self.release)
         self.window.add_controller(keys)
+
+    def _transition(self, target):
+        """Move to `target` if allowed by WINDOW_TRANSITIONS."""
+        current = WindowState(self.state)
+        target = WindowState(target)
+        if target not in WINDOW_TRANSITIONS[current]:
+            raise RuntimeError(f'invalid window transition: {current} -> {target}')
+        self.state = target
 
     # ---- layout ---------------------------------------------------------------------------------
 
@@ -1057,21 +1110,23 @@ class VoiceWindow:
         has_audio = self.audio is not None and self.audio.segments > 0
         for wave in (self.wave, self.pill_wave):
             wave.set_opacity({'recording': 1.0, 'failed': 0.2, 'alert': 0.2}.get(style, 0.45))
-        self.set_dot({'recording': 'live' if self.capture_live else 'connecting', 'processing': 'processing',
-                      'finished': 'done', 'failed': 'failed', 'alert': 'alert'}.get(style, 'paused' if has_audio else 'idle'))
-        idle = self.state == 'pause' and self.pending_action is None
+        self.set_dot({'recording': DotMode.LIVE if self.capture_live else DotMode.CONNECTING,
+                      'processing': DotMode.PROCESSING, 'finished': DotMode.DONE,
+                      'failed': DotMode.FAILED, 'alert': DotMode.ALERT}.get(
+                          style, DotMode.PAUSED if has_audio else DotMode.IDLE))
+        idle = self.state == WindowState.PAUSE and self.pending_action is None
         self.mode_selector.set_sensitive(idle)
-        self.settings_button.set_sensitive(self.state == 'pause')
-        self.mic_chip.set_sensitive(self.state == 'pause')  # the device is fixed while a segment records
-        can_finish = self.state == 'record' or (self.state == 'pause' and has_audio)
+        self.settings_button.set_sensitive(self.state == WindowState.PAUSE)
+        self.mic_chip.set_sensitive(self.state == WindowState.PAUSE)  # the device is fixed while a segment records
+        can_finish = self.state == WindowState.RECORD or (self.state == WindowState.PAUSE and has_audio)
         for button in (self.done_button, self.pill_done):
             button.set_sensitive(can_finish)
         for button in (self.record_button, self.studio_record):
-            button.set_sensitive(self.state in ('record', 'pause') and self.audio is not None)
-            button.set_icon_name('media-playback-pause-symbolic' if self.state == 'record'
+            button.set_sensitive(self.state in RECORD_OR_PAUSE and self.audio is not None)
+            button.set_icon_name('media-playback-pause-symbolic' if self.state == WindowState.RECORD
                                  else 'media-record-symbolic')
             # The red dot means "start recording", as in every recorder; pausing stays neutral.
-            (button.remove_css_class if self.state == 'record' else button.add_css_class)('voice-rec')
+            (button.remove_css_class if self.state == WindowState.RECORD else button.add_css_class)('voice-rec')
         if style == 'failed' and self.view == 'pill':
             self.toggle_view('studio')  # details only fit the studio
         # Visible in the taskbar of the fallback window too, so background recording is never unnoticed.
@@ -1174,13 +1229,13 @@ class VoiceWindow:
 
     def finish(self, code=1):
         self.exit_code = code
-        self.state = 'closed'
+        self._transition(WindowState.CLOSED)
         self.loop.quit()
 
     def request_close(self):
         """Esc and the close button: like Backspace, a long recording or a running transcription is not thrown away
         by one stray press. From RESET_CONFIRM_SECONDS of audio on, the second press within RESET_CONFIRM_WINDOW closes."""
-        required = (self.audio is not None and self.state in ('record', 'pause', 'transcribe')
+        required = (self.audio is not None and self.state in CLOSE_CONFIRM_STATES
                     and self.total_seconds() >= RESET_CONFIRM_SECONDS)
         if not self.close_guard.step(time.monotonic(), required):
             self.warn(t('warn.close', length=clock(self.total_seconds())), 'close')
@@ -1221,7 +1276,7 @@ class VoiceWindow:
             self.mode_selector.set_sensitive(self.state == 'pause')
 
     def fail(self, exc):
-        self.state = 'error'
+        self._transition(WindowState.ERROR)
         try:
             self.close_audio()
         except VoiceError:
@@ -1241,7 +1296,7 @@ class VoiceWindow:
 
     def recover(self, exc):
         """A failing segment costs only that segment: earlier segments stay and can be transcribed."""
-        if (self.audio is None or not self.audio.segments or self.state not in ('record', 'pause')
+        if (self.audio is None or not self.audio.segments or self.state not in RECORD_OR_PAUSE
                 or not isinstance(exc, (VoiceError, OSError))):
             self.fail(exc)
             return
@@ -1252,7 +1307,7 @@ class VoiceWindow:
             return
         self.record_key = None
         self.pending_action = None
-        self.state = 'pause'
+        self._transition(WindowState.PAUSE)
         reason = str(exc) if isinstance(exc, VoiceError) else t('error.recording')
         self.present_state(t('state.paused'), t('status.segment_lost'), t('detail.kept', reason=reason),
                            'failed', seconds=self.total_seconds())
@@ -1267,7 +1322,7 @@ class VoiceWindow:
 
     def reset(self):
         """Discard all audio (and a running transcription) and return to a fresh, idle window."""
-        if self.state in ('preview', 'closed', 'handed') or self.runtime is None:
+        if self.state in RESET_BLOCKED_STATES or self.runtime is None:
             return
         self.pending_action = None
         self.record_key = None
@@ -1281,7 +1336,7 @@ class VoiceWindow:
         except Exception as exc:  # noqa: BLE001 - any failure must stop audio, never leave the mic on
             self.fail(exc)
             return
-        self.state = 'pause'
+        self._transition(WindowState.PAUSE)
         self.deadline = None
         self.present_state(t('state.ready'), '', '')
 
@@ -1322,7 +1377,7 @@ class VoiceWindow:
         if key == Gdk.KEY_r and self.again_ready():
             self.use_again()
             return True
-        if self.state in ('transcribe', 'error', 'closed') or self.audio is None:
+        if self.state in KEY_IGNORED_STATES or self.audio is None:
             return True
         try:
             if self.pending_action is not None:
@@ -1442,7 +1497,7 @@ class VoiceWindow:
         self.audio.start(self.microphone())
         self.record_key = keycode
         self.close_guard.disarm()
-        self.state = 'record'
+        self._transition(WindowState.RECORD)
         self.quiet_ticks = 0
         self.pacer = FramePacer()
         # The footer shows the keys; the message area only speaks up when something is unusual.
@@ -1456,7 +1511,7 @@ class VoiceWindow:
         recorded = self.audio.stop()
         self.record_key = None
         self.close_guard.disarm()
-        self.state = 'pause'
+        self._transition(WindowState.PAUSE)
         self.deadline = None  # recorded audio is never discarded by a timeout; Esc or Backspace does that
         count = self.audio.segments
         segments = t('detail.segments.1') if count == 1 else t('detail.segments.n', count=count)
@@ -1467,7 +1522,7 @@ class VoiceWindow:
     def transcribe(self):
         self.audio.transcribe(self.args.language, engine_options(load_settings()), dictation_words())
         self.close_guard.disarm()
-        self.state = 'transcribe'
+        self._transition(WindowState.TRANSCRIBE)
         self.present_state(t('state.processing'), t('status.transcribing'), t('detail.local'), 'processing',
                            seconds=self.total_seconds())
         self.progress.set_fraction(0)
@@ -1547,7 +1602,7 @@ class VoiceWindow:
         # The text is out: from here on a failure only costs looks, never a wrong "nothing inserted".
         try:
             self.recorded = self.total_seconds()
-            self.state = 'handed'
+            self._transition(WindowState.HANDED)
             self.deadline = None
             try:
                 self.close_audio()
@@ -1569,7 +1624,8 @@ class VoiceWindow:
             self.window.set_visible(False)
             self.window.set_visible(True)
         except Exception:  # noqa: BLE001
-            self.state, self.deadline = 'handed', None
+            self._transition(WindowState.HANDED)
+            self.deadline = None
         self.show_relay(RelayState.DELIVERING, None)
 
     def show_relay(self, state, reason):
@@ -1663,7 +1719,7 @@ class VoiceWindow:
         return self.state != 'closed'
 
     def show_preview(self, text):
-        self.state = 'preview'
+        self._transition(WindowState.PREVIEW)
         self.deadline = time.monotonic() + 300
         self.present_state(t('state.done'), t('status.ready'), '', 'finished', self.total_seconds())
         self.toggle_view('studio')

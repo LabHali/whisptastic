@@ -5339,6 +5339,59 @@ class ConfirmGuardBaselineTests(unittest.TestCase):
         self.assertEqual(guard.state(10.5), voice.ConfirmState.IDLE)
 
 
+class WindowLifecycleBaselineTests(unittest.TestCase):
+    """Baseline contract for VoiceWindow session state transitions."""
+
+    def setUp(self):
+        KeyStateTests.setUp(self)
+        self.w.runtime = Path('/run/test')
+
+    def test_record_pause_transcribe_preview_and_close_flow(self):
+        self.assertEqual(self.w.state, 'pause')
+        self.w.start_recording(None)
+        self.assertEqual(self.w.state, 'record')
+        self.w.audio.stop.return_value = True
+        self.w.audio.segments = 1
+        self.w.pause()
+        self.assertEqual(self.w.state, 'pause')
+        with patch('voice.dictation_words', return_value=None), \
+                patch('voice.load_settings', return_value={}), \
+                patch('voice.engine_options', return_value={}):
+            self.w.transcribe()
+        self.assertEqual(self.w.state, 'transcribe')
+        self.w.finish(0)
+        self.assertEqual(self.w.state, 'closed')
+        self.assertEqual(self.w.exit_code, 0)
+
+    def test_recover_and_fail_and_reset_transitions(self):
+        self.w.audio.segments = 1
+        self.w.start_recording(None)
+        self.assertEqual(self.w.state, 'record')
+        self.w.recover(voice.VoiceError('mic lost'))
+        self.assertEqual(self.w.state, 'pause')
+        self.w.fail(voice.VoiceError('fatal'))
+        self.assertEqual(self.w.state, 'error')
+        with patch('voice.Audio', return_value=Mock(size=0, segments=0)):
+            self.w.reset()
+        self.assertEqual(self.w.state, 'pause')
+
+    def test_reset_is_ignored_in_terminal_or_handed_states(self):
+        for state in ('preview', 'closed', 'handed'):
+            self.w.state = state
+            with patch('voice.Audio') as audio_cls:
+                self.w.reset()
+                audio_cls.assert_not_called()
+            self.assertEqual(self.w.state, state)
+
+    def test_invalid_window_state_transition_is_rejected(self):
+        self.w.state = voice.WindowState.CLOSED
+        with self.assertRaises(RuntimeError):
+            self.w._transition(voice.WindowState.RECORD)
+        self.w.state = voice.WindowState.PREVIEW
+        with self.assertRaises(RuntimeError):
+            self.w._transition(voice.WindowState.PAUSE)
+
+
 def tearDownModule():
     shutil.rmtree(voice.SETTINGS.parent, ignore_errors=True)  # the private settings folder of this test run
 

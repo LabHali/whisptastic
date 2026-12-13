@@ -5185,6 +5185,98 @@ class RelayProtocolStateBaselineTests(unittest.TestCase):
             self.assertEqual((view.style, view.sound), (style, has_sound), (state, reason))
 
 
+class RelayLifecycleBaselineTests(unittest.TestCase):
+    """Baseline contract for Relay dictation/waiting/delivery/alert lifecycle and Enter blocking."""
+
+    def setUp(self):
+        import bridge
+        self.bridge = bridge
+        self.relay = load_relay()
+        self.runtime = Path(tempfile.mkdtemp())
+        self.runtime.chmod(0o700)
+        self.addCleanup(shutil.rmtree, self.runtime)
+        p = patch.object(bridge, 'runtime_dir', return_value=self.runtime)
+        p.start()
+        self.addCleanup(p.stop)
+        self.r = self.relay.Relay('Claude Code', ['/bin/true'], bridge.AGENTS['claude'].key)
+        self.window = self.r.window = Mock(send=Mock(return_value=True), poll=Mock(return_value=True), child=Mock())
+        p_notify = patch.object(self.relay, 'notify')
+        self.notify = p_notify.start()
+        self.addCleanup(p_notify.stop)
+
+    def pending(self):
+        path = self.bridge.pending_path(self.r.relay_id, create=True)
+        self.bridge.write_pending(path, b'Hallo')
+        return path
+
+    def test_enter_blocking_across_dictating_waiting_delivering_and_done(self):
+        self.assertFalse(self.r.keys.block_enter)
+        # Start dictating: Enter blocked, second press ignored
+        with patch.object(self.relay.threading, 'Thread') as thread:
+            self.r.pressed()
+            self.assertTrue(self.r.dictating)
+            self.assertTrue(self.r.keys.block_enter)
+            self.r.pressed()
+            thread.assert_called_once()
+
+        # Result arrives while blocked by editor -> waiting: Enter unblocked
+        fake_win = Mock(send=Mock(return_value=True), poll=Mock(return_value=True), child=Mock())
+        self.r.results.put((b'Hallo', None, fake_win))
+        with patch.object(self.r, 'blocked', return_value='editor'):
+            self.r.handle_results()
+        self.assertFalse(self.r.dictating)
+        self.assertIsNotNone(self.r.waiting)
+        self.assertFalse(self.r.keys.block_enter)
+
+        # Editor closes -> delivering: Enter blocked again
+        with patch.object(self.r, 'blocked', return_value=None):
+            self.r.check_delivery()
+        self.assertIsNone(self.r.waiting)
+        self.assertIsNotNone(self.r.delivery)
+        self.assertTrue(self.r.keys.block_enter)
+
+        # Delivery finishes -> idle: Enter unblocked
+        self.r.delivery[0].unlink()
+        self.r.check_delivery()
+        self.assertIsNone(self.r.delivery)
+        self.assertFalse(self.r.keys.block_enter)
+
+    def test_alert_allows_escape_and_new_dictation(self):
+        path = self.pending()
+        self.r.deliver(path)
+        start = self.r.delivery[2]
+        # Past deadline -> alert, Enter unblocked
+        with patch.object(self.relay.time, 'monotonic', return_value=start + self.relay.TAKE_SECONDS + 1):
+            self.r.check_delivery()
+        self.assertIsNone(self.r.delivery)
+        self.assertFalse(self.r.keys.block_enter)
+        self.assertTrue(self.r.alert)
+
+        # Plain Esc closes alert window
+        self.r.escaped()
+        self.assertFalse(self.r.alert)
+        self.assertIsNone(self.r.window)
+        self.assertEqual(self.r.phase, self.relay.RelayPhase.IDLE)
+
+    def test_phase_tracks_full_slow_delivery_progression(self):
+        self.assertEqual(self.r.phase, self.relay.RelayPhase.IDLE)
+        path = self.pending()
+        self.r.deliver(path)
+        self.assertEqual(self.r.phase, self.relay.RelayPhase.DELIVERING)
+        start = self.r.delivery[2]
+        with patch.object(self.relay.time, 'monotonic', return_value=start + self.relay.LATE_SECONDS + 0.1):
+            self.r.check_delivery()
+        self.assertEqual(self.r.phase, self.relay.RelayPhase.LATE)
+        with patch.object(self.relay.time, 'monotonic', return_value=start + self.relay.FAIL_SECONDS + 0.1):
+            self.r.check_delivery()
+        self.assertEqual(self.r.phase, self.relay.RelayPhase.NOT_TAKEN)
+        self.assertTrue(self.r.keys.block_enter)
+        with patch.object(self.relay.time, 'monotonic', return_value=start + self.relay.TAKE_SECONDS + 0.1):
+            self.r.check_delivery()
+        self.assertEqual(self.r.phase, self.relay.RelayPhase.ALERT)
+        self.assertFalse(self.r.keys.block_enter)
+
+
 def tearDownModule():
     shutil.rmtree(voice.SETTINGS.parent, ignore_errors=True)  # the private settings folder of this test run
 

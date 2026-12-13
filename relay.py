@@ -15,6 +15,7 @@ answers), the key would only be echoed and wait in the line: the text waits inst
 Usage: relay.py --agent NAME -- PROGRAM [ARGS...]   (NAME from bridge.AGENTS, e.g. claude)
        relay.py HOST -- PROGRAM [ARGS...]           (before 1.11.0: HOST is the name shown, the key is Ctrl+G)
 """
+from enum import StrEnum
 import errno
 import fcntl
 import os
@@ -406,6 +407,25 @@ def keep_session(argv):
         return os.WEXITSTATUS(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status)
 
 
+class RelayPhase(StrEnum):
+    """High-level lifecycle of one dictation/handover in Relay."""
+    IDLE = 'idle'
+    DICTATING = 'dictating'
+    WAITING = 'waiting'
+    DELIVERING = 'delivering'
+    LATE = 'late'
+    NOT_TAKEN = 'not_taken'
+    ALERT = 'alert'
+
+
+# Phases in which Enter must not submit the agent's draft, a second dictation key is ignored,
+# or the main select() loop must poll timers/files.
+ENTER_BLOCKED_PHASES = frozenset({RelayPhase.DICTATING, RelayPhase.DELIVERING, RelayPhase.LATE, RelayPhase.NOT_TAKEN})
+BUSY_PHASES = frozenset({RelayPhase.DICTATING, RelayPhase.WAITING, RelayPhase.DELIVERING,
+                         RelayPhase.LATE, RelayPhase.NOT_TAKEN})
+POLL_PHASES = frozenset({RelayPhase.WAITING, RelayPhase.DELIVERING, RelayPhase.LATE, RelayPhase.NOT_TAKEN})
+
+
 class Relay:
     def __init__(self, host, argv, editor_key=CTRL_G, alone=False, question=None):
         self.host = host
@@ -437,6 +457,26 @@ class Relay:
         self.attrs = None
         self.master = None  # the agent's pseudo terminal, once started
         self.status = None
+
+    @property
+    def phase(self):
+        """Current lifecycle phase derived from the relay's active dictation/delivery state."""
+        if self.dictating:
+            return RelayPhase.DICTATING
+        if self.delivery is not None:
+            if self.reported == RelayState.NOT_TAKEN:
+                return RelayPhase.NOT_TAKEN
+            if self.reported == RelayState.LATE:
+                return RelayPhase.LATE
+            return RelayPhase.DELIVERING
+        if self.waiting is not None:
+            return RelayPhase.WAITING
+        if self.alert:
+            return RelayPhase.ALERT
+        return RelayPhase.IDLE
+
+    def _sync_enter_block(self):
+        self.keys.block_enter = self.phase in ENTER_BLOCKED_PHASES
 
     # terminal state of the user's terminal
     def raw(self):
@@ -489,7 +529,7 @@ class Relay:
         user = [0]  # the user's terminal; dropped after EOF or an error, so select does not spin
         while self.status is None:
             due = self.keys.deadline()
-            busy = self.delivery or self.waiting or self.closing
+            busy = self.phase in POLL_PHASES or bool(self.closing)
             timeout = max(0.0, due - time.monotonic()) if due else (0.25 if busy else None)
             want_write = [self.master] if self.to_agent else []
             try:
@@ -677,7 +717,7 @@ class Relay:
 
     # dictation
     def pressed(self):
-        if self.dictating or self.delivery or self.waiting:
+        if self.phase in BUSY_PHASES:
             return  # one dictation at a time; Whisptastic itself allows only one window as well
         try:
             path = pending_path(self.relay_id, create=True)
@@ -696,7 +736,7 @@ class Relay:
         self.offered_again = False
         self.close_window()  # the error of the last dictation, the new one gets its own window
         self.dictating = True
-        self.keys.block_enter = True
+        self._sync_enter_block()
         self.dictation = Dictation()
         threading.Thread(target=self.dictate, args=(self.dictation,), daemon=True).start()
 
@@ -728,7 +768,7 @@ class Relay:
                 return
             self.dictating = False
             self.dictation = None
-            self.keys.block_enter = bool(self.delivery)
+            self._sync_enter_block()
             if window.child is not None and window.poll():  # not one that Ctrl+Z closed meanwhile
                 self.window = window
             elif window.child is not None:
@@ -826,7 +866,7 @@ class Relay:
                 self.waiting_reason = reason
                 self.report(RelayState.WAITING, reason)
             self.waiting = path
-            self.keys.block_enter = False
+            self._sync_enter_block()
             return
         self.waiting = None
         self.waiting_reason = None
@@ -836,10 +876,10 @@ class Relay:
             self.report(RelayState.FAILED)  # the text is gone (removed meanwhile): say so instead of waiting forever
             return
         self.to_agent += self.editor_key
-        self.keys.block_enter = True
         now = time.monotonic()
         self.delivery = (path, now + TAKE_SECONDS, now)
         self.reported = None
+        self._sync_enter_block()
         self.report(RelayState.DELIVERING)
 
     def check_delivery(self):
@@ -869,13 +909,13 @@ class Relay:
         claim = taking_path(path)  # an editor took it and still writes the draft (bridge.take_pending)
         if not os.path.lexists(path) and not os.path.lexists(claim):
             self.delivery = None
-            self.keys.block_enter = self.dictating
+            self._sync_enter_block()
             self.report(RelayState.DONE)
         elif now > deadline and not os.path.lexists(path) and locked(claim):
             pass  # an editor still writes it (slow machine): done or given back once it lets go, never twice
         elif now > deadline:
             self.delivery = None
-            self.keys.block_enter = self.dictating
+            self._sync_enter_block()
             try:  # an editor that took it but never confirmed (it died): the text comes back, it is never lost
                 if not os.path.lexists(path):
                     os.rename(claim, path)

@@ -14,7 +14,7 @@ import stat
 import sys
 import time
 
-from bridge import AGENTS, KEEP_SECONDS
+from bridge import AGENTS, KEEP_SECONDS, RELAY_REASONS, RELAY_STATES, RelayState, WaitReason
 from i18n import t
 import dictionary
 import i18n
@@ -1445,7 +1445,7 @@ class VoiceWindow:
             if not data:
                 return False
             for state, reason in self.relay_input.feed(data):
-                if state == 'again':
+                if state == RelayState.AGAIN:
                     self.again_offered = True  # the relay holds the last dictation: key R may ask for it
                     self.refresh_again()
                 elif self.handed and self.state == 'handed':
@@ -1506,16 +1506,16 @@ class VoiceWindow:
             self.window.set_visible(True)
         except Exception:  # noqa: BLE001
             self.state, self.deadline = 'handed', None
-        self.show_relay('delivering', None)
+        self.show_relay(RelayState.DELIVERING, None)
 
     def show_relay(self, state, reason):
-        if state == 'done':
+        if state == RelayState.DONE:
             self.finish(0)
             return
         view = relay_view(state, reason, self.args.host)
         self.relay_state = state
         self.present_state(view.kicker, view.title, view.detail, view.style, seconds=self.recorded)
-        if (view.style == 'alert' or state == 'waiting') and self.view == 'pill':
+        if (view.style == 'alert' or state == RelayState.WAITING) and self.view == 'pill':
             self.toggle_view('studio')  # the explanation only fits the studio
         self.deadline = time.monotonic() + ALERT_SECONDS if view.style == 'alert' else None
         if view.sound and self.sounded != state:
@@ -1684,23 +1684,22 @@ class VoiceWindow:
         return self.exit_code
 
 
-RELAY_STATES = ('delivering', 'waiting', 'late', 'not_taken', 'failed', 'done', 'again')  # again: a last text is on offer
-RELAY_REASONS = ('busy', 'editor')  # why a text waits: the agent is busy, or the user's own editor is open
 RelayView = namedtuple('RelayView', 'kicker title detail style sound')
 
 
 def relay_state(line):
-    """(state, reason) of one line from the relay, None for anything else."""
+    """(RelayState, WaitReason | None) of one line from the relay, None for anything else."""
     try:
         data = json.loads(line.decode('utf-8'))
     except (UnicodeDecodeError, ValueError, RecursionError):
         return None
     if not isinstance(data, dict) or not isinstance(data.get('state'), str) or data['state'] not in RELAY_STATES:
         return None
-    if data['state'] != 'waiting':
-        return data['state'], None
+    state = RelayState(data['state'])
+    if state != RelayState.WAITING:
+        return state, None
     reason = data.get('reason')
-    return 'waiting', reason if isinstance(reason, str) and reason in RELAY_REASONS else 'busy'
+    return state, WaitReason(reason) if isinstance(reason, str) and reason in RELAY_REASONS else WaitReason.BUSY
 
 
 class RelayInput:
@@ -1731,18 +1730,18 @@ class RelayInput:
 
 def relay_view(state, reason, host):
     """What the window shows for a relay state. host is the agent name from --host, never from relay data."""
-    if state == 'waiting':
+    if state == RelayState.WAITING:
         return RelayView(t('window.kicker.waiting'), t('window.waiting', agent=host),
                          t(f'window.waiting.{reason}', agent=host), 'processing', False)
-    if state == 'not_taken':
+    if state == RelayState.NOT_TAKEN:
         name = next((name for name, agent in AGENTS.items() if agent.host == host), '')
         key = f'window.not_taken.{name}' if f'window.not_taken.{name}' in i18n.STRINGS else 'window.not_taken.detail'
         detail = t(key, agent=host, minutes=KEEP_SECONDS // 60, keys=keytest.dictation_keys())
         return RelayView(t('state.error'), t('window.not_taken'), f"{detail}\n{t('window.closes')}", 'alert', True)
-    if state == 'failed':
+    if state == RelayState.FAILED:
         return RelayView(t('state.error'), t('window.failed'),
                          f"{t('window.failed.detail')}\n{t('window.closes')}", 'alert', True)
-    detail = t('window.late', agent=host) if state == 'late' else t('window.delivering.detail', agent=host)
+    detail = t('window.late', agent=host) if state == RelayState.LATE else t('window.delivering.detail', agent=host)
     return RelayView(t('window.kicker.handover'), t('window.delivering'), detail, 'processing', False)
 
 

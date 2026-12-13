@@ -5143,6 +5143,48 @@ class CloseConfirmHardeningTests(unittest.TestCase):
         self.assertEqual(out.stdout.strip(), '(0, 0) 0')
 
 
+class RelayProtocolStateBaselineTests(unittest.TestCase):
+    """Baseline contract for the 7 documented relay protocol states and wait reasons."""
+
+    def test_all_seven_relay_states_and_two_wait_reasons_are_defined(self):
+        self.assertEqual(
+            voice.RELAY_STATES,
+            ('delivering', 'waiting', 'late', 'not_taken', 'failed', 'done', 'again'),
+        )
+        self.assertEqual(voice.RELAY_REASONS, ('busy', 'editor'))
+
+    def test_relay_state_parses_every_documented_state(self):
+        for state in ('delivering', 'late', 'not_taken', 'failed', 'done', 'again'):
+            line = json.dumps({'state': state}).encode('ascii')
+            self.assertEqual(voice.relay_state(line), (state, None))
+        for reason in ('busy', 'editor'):
+            line = json.dumps({'state': 'waiting', 'reason': reason}).encode('ascii')
+            self.assertEqual(voice.relay_state(line), ('waiting', reason))
+        # Unknown or missing waiting reason normalizes to 'busy'.
+        self.assertEqual(voice.relay_state(b'{"state":"waiting","reason":"other"}'), ('waiting', 'busy'))
+        self.assertEqual(voice.relay_state(b'{"state":"waiting"}'), ('waiting', 'busy'))
+
+    def test_relay_notices_cover_fallback_desktop_notifications(self):
+        relay = load_relay()
+        self.assertEqual(
+            set(relay.NOTICES),
+            {('waiting', 'editor'), ('waiting', 'busy'), ('not_taken', None), ('failed', None)},
+        )
+
+    def test_relay_view_styles_and_sounds_for_handover_states(self):
+        expected = {
+            ('delivering', None): ('processing', False),
+            ('late', None): ('processing', False),
+            ('waiting', 'busy'): ('processing', False),
+            ('waiting', 'editor'): ('processing', False),
+            ('not_taken', None): ('alert', True),
+            ('failed', None): ('alert', True),
+        }
+        for (state, reason), (style, has_sound) in expected.items():
+            view = voice.relay_view(state, reason, 'Claude Code')
+            self.assertEqual((view.style, view.sound), (style, has_sound), (state, reason))
+
+
 def tearDownModule():
     shutil.rmtree(voice.SETTINGS.parent, ignore_errors=True)  # the private settings folder of this test run
 

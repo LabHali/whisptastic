@@ -33,8 +33,9 @@ import tty
 from backend import VoiceError, disable_core_dumps
 import hotkey
 import keytest
-from bridge import (AGENTS, FAIL_SECONDS, KEEP_SECONDS, LATE_SECONDS, RELAY_ID, TAKE_SECONDS, TAKING, Dictation,
-                    editor_lock, pending_dir, pending_path, taking_path, write_pending)
+from bridge import (AGENTS, ALERT_STATES, FAIL_SECONDS, KEEP_SECONDS, LATE_SECONDS, RELAY_ID, TAKE_SECONDS, TAKING,
+                    Dictation, RelayState, WaitReason, editor_lock, pending_dir, pending_path, taking_path,
+                    write_pending)
 from i18n import t
 
 CTRL_G = AGENTS['claude'].key  # editor key of launchers that still pass a host name instead of --agent
@@ -49,8 +50,10 @@ SHOWN_TAIL = 4096  # bytes of the agent's output kept to read its last line
 # Enter in application mode. Removed from the input while a dictation runs, outside of bracketed pastes.
 ENTER = re.compile(rb'\r|\n|\x1b\[(?:13|57414)(?::[0-9]*)*(?:;[0-9:]*)*u|\x1b\[27;[0-9]+;13~|\x1bOM')
 # Desktop notification for a handover state when no dictation window can show it any more (closed with ×, crashed).
-NOTICES = {('waiting', 'editor'): 'relay.editor_open', ('waiting', 'busy'): 'relay.agent_busy',
-           ('not_taken', None): 'relay.not_taken', ('failed', None): 'relay.failed'}
+NOTICES = {(RelayState.WAITING, WaitReason.EDITOR): 'relay.editor_open',
+           (RelayState.WAITING, WaitReason.BUSY): 'relay.agent_busy',
+           (RelayState.NOT_TAKEN, None): 'relay.not_taken',
+           (RelayState.FAILED, None): 'relay.failed'}
 
 
 def csi_key(params, final, key):
@@ -705,7 +708,7 @@ class Relay:
             try:
                 window.start(self.host)
                 if self.last_text is not None:
-                    window.send('again')  # the window offers the last dictation once more (key R)
+                    window.send(RelayState.AGAIN)  # the window offers the last dictation once more (key R)
                 text = window.read_text(agent)
             finally:
                 os.close(agent)
@@ -731,12 +734,12 @@ class Relay:
             elif window.child is not None:
                 self.closing.append(window)
             if error:
-                self.report('failed')
+                self.report(RelayState.FAILED)
                 continue
             if text is Dictation.AGAIN:
                 text = self.last_text
                 if text is None:
-                    self.report('failed')  # offered by a window that ran before: nothing is left to hand over
+                    self.report(RelayState.FAILED)  # offered by a window that ran before: nothing is left to hand over
                     continue
             if not text or self.status is not None:
                 self.close_window()
@@ -746,7 +749,7 @@ class Relay:
                 path = pending_path(self.relay_id, create=True)
                 write_pending(path, text)
             except (OSError, VoiceError):
-                self.report('failed')
+                self.report(RelayState.FAILED)
                 continue
             self.deliver(path)
 
@@ -754,7 +757,7 @@ class Relay:
         """Show a handover state in the dictation window; a desktop notification if no window can show it."""
         if self.window is not None:
             if self.window.send(state, reason):
-                self.alert = state in ('not_taken', 'failed')
+                self.alert = state in ALERT_STATES
                 return
             self.close_window()  # gone or not reading
         key = NOTICES.get((state, reason))
@@ -804,8 +807,8 @@ class Relay:
         """Why the editor key must not be pressed now: 'editor' (the user's own editor is open, the key would go
         into it, help in nano), 'busy' (see agent_busy) or None."""
         if self.editor_open():
-            return 'editor'
-        return 'busy' if self.agent_busy() else None
+            return WaitReason.EDITOR
+        return WaitReason.BUSY if self.agent_busy() else None
 
     def escaped(self):
         """A plain Esc went to the agent, where it also closes an open dialog. While the window shows a red error it
@@ -821,7 +824,7 @@ class Relay:
                 self.waiting_until = time.monotonic() + KEEP_SECONDS  # an editor that never lets go of the lock
             if reason != self.waiting_reason:
                 self.waiting_reason = reason
-                self.report('waiting', reason)
+                self.report(RelayState.WAITING, reason)
             self.waiting = path
             self.keys.block_enter = False
             return
@@ -830,14 +833,14 @@ class Relay:
         try:
             os.utime(path, follow_symlinks=False)  # opens the short window in which the editor accepts it
         except OSError:
-            self.report('failed')  # the text is gone (removed meanwhile): say so instead of waiting forever
+            self.report(RelayState.FAILED)  # the text is gone (removed meanwhile): say so instead of waiting forever
             return
         self.to_agent += self.editor_key
         self.keys.block_enter = True
         now = time.monotonic()
         self.delivery = (path, now + TAKE_SECONDS, now)
         self.reported = None
-        self.report('delivering')
+        self.report(RelayState.DELIVERING)
 
     def check_delivery(self):
         reason = self.blocked() if self.waiting else None
@@ -846,7 +849,7 @@ class Relay:
         elif self.waiting:
             if reason != self.waiting_reason:  # the user's editor closed, Aider still answers (or the other way)
                 self.waiting_reason = reason
-                self.report('waiting', reason)
+                self.report(RelayState.WAITING, reason)
             path_waiting = self.waiting
             expired = time.monotonic() > self.waiting_until
             if expired:
@@ -858,7 +861,7 @@ class Relay:
             except OSError:
                 pass
             if expired:
-                self.report('not_taken')  # the next dictation key offers it again
+                self.report(RelayState.NOT_TAKEN)  # the next dictation key offers it again
         if not self.delivery:
             return
         path, deadline, start = self.delivery
@@ -867,7 +870,7 @@ class Relay:
         if not os.path.lexists(path) and not os.path.lexists(claim):
             self.delivery = None
             self.keys.block_enter = self.dictating
-            self.report('done')
+            self.report(RelayState.DONE)
         elif now > deadline and not os.path.lexists(path) and locked(claim):
             pass  # an editor still writes it (slow machine): done or given back once it lets go, never twice
         elif now > deadline:
@@ -883,14 +886,14 @@ class Relay:
                 os.utime(path, (old, old), follow_symlinks=False)
             except OSError:
                 pass
-            if self.reported != 'not_taken':
-                self.report('not_taken')
-        elif now - start >= FAIL_SECONDS and self.reported != 'not_taken':
-            self.reported = 'not_taken'
-            self.report('not_taken')  # a late take until the deadline still closes the window
+            if self.reported != RelayState.NOT_TAKEN:
+                self.report(RelayState.NOT_TAKEN)
+        elif now - start >= FAIL_SECONDS and self.reported != RelayState.NOT_TAKEN:
+            self.reported = RelayState.NOT_TAKEN
+            self.report(RelayState.NOT_TAKEN)  # a late take until the deadline still closes the window
         elif now - start >= LATE_SECONDS and self.reported is None:
-            self.reported = 'late'
-            self.report('late')
+            self.reported = RelayState.LATE
+            self.report(RelayState.LATE)
 
     def drop_pending(self):
         self.last_text = None  # the relay ends or the session is over: the last dictation goes with it

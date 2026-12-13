@@ -6,6 +6,7 @@ Every harness in AGENTS calls $VISUAL with a draft file and reads it back after 
 dictates while the conversation stays on screen, stores the finished text as a pending file and presses the
 harness' own editor key. The adapters append that text to the draft and never send anything themselves.
 """
+from enum import StrEnum
 import fcntl
 import json
 import os
@@ -77,6 +78,28 @@ def drop_typeahead():
         pass
     finally:
         os.close(fd)
+
+
+class RelayState(StrEnum):
+    """Handover states sent from relay.py to voice.py --relay on stdin."""
+    DELIVERING = 'delivering'
+    WAITING = 'waiting'
+    LATE = 'late'
+    NOT_TAKEN = 'not_taken'
+    FAILED = 'failed'
+    DONE = 'done'
+    AGAIN = 'again'  # a last dictation is on offer (key R)
+
+
+class WaitReason(StrEnum):
+    """Why a pending dictation waits before the relay presses the editor key."""
+    BUSY = 'busy'
+    EDITOR = 'editor'
+
+
+RELAY_STATES = tuple(state.value for state in RelayState)
+RELAY_REASONS = tuple(reason.value for reason in WaitReason)
+ALERT_STATES = frozenset({RelayState.NOT_TAKEN, RelayState.FAILED})
 
 
 class Dictation:

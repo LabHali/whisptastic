@@ -231,23 +231,33 @@ All keys, views, and settings: [docs/usage.md](docs/usage.md).
 
 ## Recognition and models
 
-Single-machine measurement on a laptop with an AMD APU (integrated Radeon graphics), one speaker, 25 s of German speech with English tech terms:
+Measured on a laptop with an 8-core x86_64 APU (4 CPU threads, `nice -n 19`) and integrated Vulkan graphics (Mesa RADV). The test set uses 56 clips from [google/fleurs](https://huggingface.co/datasets/google/fleurs) (CC-BY-4.0): 26 German clips (5.04 min, 9 with technical terms) and 30 English clips (5.00 min, 12 with technical terms). Every clip runs in a fresh Bubblewrap sandbox, matching how Whisptastic transcribes in daily use. Word error rate (WER) is computed on lowercase text with punctuation removed and numbers kept as written.
 
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/benchmark-en-light.svg">
-    <img alt="Measured recognition speed and word error rate for Parakeet TDT and Whisper models on 25 seconds of speech" src="docs/assets/benchmark-en-dark.svg" width="100%">
+    <img alt="FLEURS benchmark of CPU real-time factor and combined German and English word error rate for Parakeet TDT and Whisper models" src="docs/assets/benchmark-en-dark.svg" width="100%">
   </picture>
 </div>
 
-| Model | Catalog ID | Size | Word error rate | Time for 25 s |
-| --- | --- | --- | --- | --- |
-| **Parakeet TDT 0.6B v3 q4_k** *(default)* | `parakeet-compact` | 416 MB | 9.6 % | 1.1 s CPU · 0.7–1.1 s AMD GPU |
-| Parakeet TDT 0.6B v3 q8_0 | `parakeet-precise` | 669 MB | 9.6 % | 2.0 s CPU |
-| Whisper large-v3-turbo q5_0 | `whisper-turbo` | 574 MB | 11.5 % | 11.2 s CPU · ~2.5 s AMD GPU |
-| Whisper small | `whisper-small` | 488 MB | 19.2 % | 3.1 s CPU |
+| Model | Catalog ID | Size | WER DE | WER EN | RTF CPU | RTF GPU | Peak RAM (CPU) | License |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Parakeet TDT 0.6B v3 q4_k** *(default)* | `parakeet-compact` | 396 MiB | 5.5 % | 3.5 % | 0.13x | 0.18x | 533 MiB | CC-BY-4.0 |
+| Parakeet TDT 0.6B v3 q8_0 | `parakeet-precise` | 638 MiB | 6.2 % | 3.6 % | 0.22x | 0.19x | 765 MiB | CC-BY-4.0 |
+| Parakeet TDT 0.6B v3 f16 | *not in catalog* | 1198 MiB | 6.2 % | 3.6 % | 0.21x | 0.14x | 1326 MiB | CC-BY-4.0 |
+| Whisper medium q5_0 | `whisper-medium` | 514 MiB | 5.7 % | 3.5 % | 1.16x | 0.23x | 1119 MiB | MIT |
+| Whisper large-v3-turbo q5_0 | `whisper-turbo` | 547 MiB | 5.7 % | 3.5 % | 1.27x | 0.43x | 795 MiB | MIT |
+| Whisper large-v3-turbo q8_0 | *not in catalog* | 834 MiB | 5.7 % | 3.6 % | 1.18x | 0.23x | 1081 MiB | MIT |
+| Whisper large-v3 q5_0 | *not in catalog* | 1031 MiB | 5.3 % | 3.3 % | 1.97x | 0.33x | 1979 MiB | MIT |
+| Whisper small f16 | `whisper-small` | 465 MiB | 12.1 % | 4.5 % | 0.43x | 0.20x | 752 MiB | MIT |
+| Whisper base f16 | `whisper-base` | 141 MiB | 20.7 % | 8.3 % | 0.13x | 0.13x | 285 MiB | MIT |
+| Distil-Whisper large-v3.5 f16 *(EN only)* | *not in catalog* | 1449 MiB | n/a | 3.9 % | 2.50x | 0.27x | 1653 MiB | MIT |
 
-Treat this as one directional example, not a general benchmark. Your voice, microphone, and vocabulary will differ. Add or switch verified catalog models with `./install.sh --list-models` and `./install.sh --model <id>`. Models come strictly from `models.json` and are moved into place only after exact byte size and SHA256 match. Details: [docs/models.md](docs/models.md).
+**Why the catalog stays as it is:** `parakeet-compact` (Parakeet TDT 0.6B v3 q4_k) stays the default. On this laptop it reaches 5.5 % WER in German and 3.5 % in English (3.7 % and 2.1 % on the technical sentences) at 0.13x real time on the CPU and 533 MiB peak RAM. `Whisper large-v3 q5_0` is 0.2 percentage points lower overall, yet scores worse on the technical clips (4.7 % DE, 3.8 % EN), runs 15 times slower on the CPU, and uses almost 2 GiB of RAM. `Distil-Whisper large-v3.5` is English-only and trails Parakeet even on English. Other current model families such as NVIDIA Canary, Qwen3-ASR, Moonshine, or Voxtral cannot run on the `whisper.cpp` backend (`whisper-cli` and `parakeet-cli`) and would require building and sandboxing a separate engine.
+
+**Limits of this benchmark:** FLEURS consists of read-aloud sentences rather than spontaneous dictation. The German FLEURS test split contains only male speakers (English includes both female and male speakers). WER and GPU speed cover all 56 clips, while CPU speed and CPU peak RAM were measured on a fixed 10-clip subset (5 German, 5 English). Because Whisptastic starts a fresh sandbox per dictation, short clips include roughly 1 s of Vulkan startup overhead, which makes CPU slightly faster than GPU for short Parakeet clips. On longer continuous audio the GPU pulls ahead.
+
+To reproduce the run locally or inspect the raw numbers, see [tools/bench/benchmark.py](tools/bench/benchmark.py) and [tools/bench/results.csv](tools/bench/results.csv) (no audio is committed to the repo). Add or switch verified catalog models with `./install.sh --list-models` and `./install.sh --model <id>`. Models come strictly from `models.json` and are moved into place only after exact byte size and SHA256 match. Details: [docs/models.md](docs/models.md).
 
 ## Privacy and sandboxing
 

@@ -1,0 +1,743 @@
+{
+  "benchmark_date": "2026-12-13",
+  "hardware": {
+    "cpu": "8-core x86_64 laptop APU",
+    "cores": 8,
+    "threads_available": 16,
+    "threads_used": 4,
+    "gpu": "Integrated Vulkan GPU (Mesa RADV)",
+    "gpu_ready": "Integrated Vulkan GPU (Mesa RADV)"
+  },
+  "dataset": {
+    "name": "google/fleurs",
+    "source_url": "https://huggingface.co/datasets/google/fleurs",
+    "license": "CC-BY-4.0",
+    "split": "test",
+    "de_clips": 26,
+    "de_duration_s": 302.34,
+    "en_clips": 30,
+    "en_duration_s": 300.26,
+    "normalization": "lowercase, strip punctuation (preserving decimal/thousands separators inside digits and turning hyphens into spaces), numbers kept as written, collapse whitespace"
+  },
+  "models": [
+    {
+      "id": "parakeet-compact",
+      "name": "Parakeet TDT 0.6B v3 (q4_k)",
+      "file": "ggml-parakeet-tdt-0.6b-v3-q4_k.bin",
+      "engine": "parakeet",
+      "in_catalog": true,
+      "languages_supported": [
+        "de",
+        "en"
+      ],
+      "license": "CC-BY-4.0",
+      "bytes": 415611879,
+      "size_mb": 396.4,
+      "runs": {
+        "gpu": {
+          "languages": {
+            "de": {
+              "clips": 26,
+              "audio_s": 302.34,
+              "wall_s": 51.7,
+              "rtf": 0.171,
+              "wer_pct": 5.46,
+              "wer_tech_pct": 3.65,
+              "edits": 28,
+              "ref_words": 513
+            },
+            "en": {
+              "clips": 30,
+              "audio_s": 300.26,
+              "wall_s": 54.54,
+              "rtf": 0.1816,
+              "wer_pct": 3.45,
+              "wer_tech_pct": 2.08,
+              "edits": 23,
+              "ref_words": 666
+            }
+          },
+          "total_audio_s": 602.6,
+          "total_wall_s": 106.24,
+          "peak_ram_mb": 129.4,
+          "rtf": 0.1763,
+          "wer_combined_pct": 4.33
+        },
+        "cpu": {
+          "languages": {
+            "de": {
+              "clips": 5,
+              "audio_s": 68.16,
+              "wall_s": 8.35,
+              "rtf": 0.1225,
+              "wer_pct": 3.36,
+              "wer_tech_pct": 3.36,
+              "edits": 4,
+              "ref_words": 119
+            },
+            "en": {
+              "clips": 5,
+              "audio_s": 59.6,
+              "wall_s": 7.84,
+              "rtf": 0.1315,
+              "wer_pct": 2.84,
+              "wer_tech_pct": 2.84,
+              "edits": 4,
+              "ref_words": 141
+            }
+          },
+          "total_audio_s": 127.76,
+          "total_wall_s": 16.19,
+          "peak_ram_mb": 532.7,
+          "rtf": 0.1267,
+          "wer_combined_pct": 3.08
+        }
+      }
+    },
+    {
+      "id": "parakeet-precise",
+      "name": "Parakeet TDT 0.6B v3 (q8_0)",
+      "file": "ggml-parakeet-tdt-0.6b-v3-q8_0.bin",
+      "engine": "parakeet",
+      "in_catalog": true,
+      "languages_supported": [
+        "de",
+        "en"
+      ],
+      "license": "CC-BY-4.0",
+      "bytes": 668757119,
+      "size_mb": 637.8,
+      "runs": {
+        "gpu": {
+          "languages": {
+            "de": {
+              "clips": 26,
+              "audio_s": 302.34,
+              "wall_s": 55.37,
+              "rtf": 0.1832,
+              "wer_pct": 6.24,
+              "wer_tech_pct": 4.17,
+              "edits": 32,
+              "ref_words": 513
+            },
+            "en": {
+              "clips": 30,
+              "audio_s": 300.26,
+              "wall_s": 60.76,
+              "rtf": 0.2024,
+              "wer_pct": 3.6,
+              "wer_tech_pct": 3.12,
+              "edits": 24,
+              "ref_words": 666
+            }
+          },
+          "total_audio_s": 602.6,
+          "total_wall_s": 116.14,
+          "peak_ram_mb": 124.3,
+          "rtf": 0.1927,
+          "wer_combined_pct": 4.75
+        },
+        "cpu": {
+          "languages": {
+            "de": {
+              "clips": 5,
+              "audio_s": 68.16,
+              "wall_s": 15.22,
+              "rtf": 0.2233,
+              "wer_pct": 2.52,
+              "wer_tech_pct": 2.52,
+              "edits": 3,
+              "ref_words": 119
+            },
+            "en": {
+              "clips": 5,
+              "audio_s": 59.6,
+              "wall_s": 12.82,
+              "rtf": 0.2151,
+              "wer_pct": 2.84,
+              "wer_tech_pct": 2.84,
+              "edits": 4,
+              "ref_words": 141
+            }
+          },
+          "total_audio_s": 127.76,
+          "total_wall_s": 28.04,
+          "peak_ram_mb": 764.7,
+          "rtf": 0.2195,
+          "wer_combined_pct": 2.69
+        }
+      }
+    },
+    {
+      "id": "parakeet-f16",
+      "name": "Parakeet TDT 0.6B v3 (f16)",
+      "file": "ggml-parakeet-tdt-0.6b-v3-f16.bin",
+      "engine": "parakeet",
+      "in_catalog": false,
+      "languages_supported": [
+        "de",
+        "en"
+      ],
+      "license": "CC-BY-4.0",
+      "bytes": 1255897319,
+      "size_mb": 1197.7,
+      "runs": {
+        "gpu": {
+          "languages": {
+            "de": {
+              "clips": 26,
+              "audio_s": 302.34,
+              "wall_s": 41.13,
+              "rtf": 0.136,
+              "wer_pct": 6.24,
+              "wer_tech_pct": 4.17,
+              "edits": 32,
+              "ref_words": 513
+            },
+            "en": {
+              "clips": 30,
+              "audio_s": 300.26,
+              "wall_s": 43.61,
+              "rtf": 0.1453,
+              "wer_pct": 3.6,
+              "wer_tech_pct": 3.12,
+              "edits": 24,
+              "ref_words": 666
+            }
+          },
+          "total_audio_s": 602.6,
+          "total_wall_s": 84.74,
+          "peak_ram_mb": 127.3,
+          "rtf": 0.1406,
+          "wer_combined_pct": 4.75
+        },
+        "cpu": {
+          "languages": {
+            "de": {
+              "clips": 5,
+              "audio_s": 68.16,
+              "wall_s": 13.64,
+              "rtf": 0.2001,
+              "wer_pct": 3.36,
+              "wer_tech_pct": 3.36,
+              "edits": 4,
+              "ref_words": 119
+            },
+            "en": {
+              "clips": 5,
+              "audio_s": 59.6,
+              "wall_s": 13.22,
+              "rtf": 0.2217,
+              "wer_pct": 2.84,
+              "wer_tech_pct": 2.84,
+              "edits": 4,
+              "ref_words": 141
+            }
+          },
+          "total_audio_s": 127.76,
+          "total_wall_s": 26.86,
+          "peak_ram_mb": 1325.6,
+          "rtf": 0.2102,
+          "wer_combined_pct": 3.08
+        }
+      }
+    },
+    {
+      "id": "whisper-turbo",
+      "name": "Whisper large-v3-turbo (q5_0)",
+      "file": "ggml-large-v3-turbo-q5_0.bin",
+      "engine": "whisper",
+      "in_catalog": true,
+      "languages_supported": [
+        "de",
+        "en"
+      ],
+      "license": "MIT",
+      "bytes": 574041195,
+      "size_mb": 547.4,
+      "runs": {
+        "gpu": {
+          "languages": {
+            "de": {
+              "clips": 26,
+              "audio_s": 302.34,
+              "wall_s": 126.61,
+              "rtf": 0.4188,
+              "wer_pct": 5.65,
+              "wer_tech_pct": 5.73,
+              "edits": 29,
+              "ref_words": 513
+            },
+            "en": {
+              "clips": 30,
+              "audio_s": 300.26,
+              "wall_s": 132.47,
+              "rtf": 0.4412,
+              "wer_pct": 3.45,
+              "wer_tech_pct": 2.43,
+              "edits": 23,
+              "ref_words": 666
+            }
+          },
+          "total_audio_s": 602.6,
+          "total_wall_s": 259.08,
+          "peak_ram_mb": 138.1,
+          "rtf": 0.4299,
+          "wer_combined_pct": 4.41
+        },
+        "cpu": {
+          "languages": {
+            "de": {
+              "clips": 5,
+              "audio_s": 68.16,
+              "wall_s": 79.9,
+              "rtf": 1.1723,
+              "wer_pct": 5.04,
+              "wer_tech_pct": 5.04,
+              "edits": 6,
+              "ref_words": 119
+            },
+            "en": {
+              "clips": 5,
+              "audio_s": 59.6,
+              "wall_s": 81.87,
+              "rtf": 1.3736,
+              "wer_pct": 2.84,
+              "wer_tech_pct": 2.84,
+              "edits": 4,
+              "ref_words": 141
+            }
+          },
+          "total_audio_s": 127.76,
+          "total_wall_s": 161.77,
+          "peak_ram_mb": 794.8,
+          "rtf": 1.2662,
+          "wer_combined_pct": 3.85
+        }
+      }
+    },
+    {
+      "id": "whisper-turbo-q8",
+      "name": "Whisper large-v3-turbo (q8_0)",
+      "file": "ggml-large-v3-turbo-q8_0.bin",
+      "engine": "whisper",
+      "in_catalog": false,
+      "languages_supported": [
+        "de",
+        "en"
+      ],
+      "license": "MIT",
+      "bytes": 874188075,
+      "size_mb": 833.7,
+      "runs": {
+        "gpu": {
+          "languages": {
+            "de": {
+              "clips": 26,
+              "audio_s": 302.34,
+              "wall_s": 69.59,
+              "rtf": 0.2302,
+              "wer_pct": 5.65,
+              "wer_tech_pct": 6.77,
+              "edits": 29,
+              "ref_words": 513
+            },
+            "en": {
+              "clips": 30,
+              "audio_s": 300.26,
+              "wall_s": 71.96,
+              "rtf": 0.2397,
+              "wer_pct": 3.6,
+              "wer_tech_pct": 2.43,
+              "edits": 24,
+              "ref_words": 666
+            }
+          },
+          "total_audio_s": 602.6,
+          "total_wall_s": 141.55,
+          "peak_ram_mb": 144.2,
+          "rtf": 0.2349,
+          "wer_combined_pct": 4.5
+        },
+        "cpu": {
+          "languages": {
+            "de": {
+              "clips": 5,
+              "audio_s": 68.16,
+              "wall_s": 76.67,
+              "rtf": 1.1249,
+              "wer_pct": 5.04,
+              "wer_tech_pct": 5.04,
+              "edits": 6,
+              "ref_words": 119
+            },
+            "en": {
+              "clips": 5,
+              "audio_s": 59.6,
+              "wall_s": 73.6,
+              "rtf": 1.2349,
+              "wer_pct": 2.84,
+              "wer_tech_pct": 2.84,
+              "edits": 4,
+              "ref_words": 141
+            }
+          },
+          "total_audio_s": 127.76,
+          "total_wall_s": 150.27,
+          "peak_ram_mb": 1080.5,
+          "rtf": 1.1762,
+          "wer_combined_pct": 3.85
+        }
+      }
+    },
+    {
+      "id": "whisper-large-v3-q5",
+      "name": "Whisper large-v3 (q5_0)",
+      "file": "ggml-large-v3-q5_0.bin",
+      "engine": "whisper",
+      "in_catalog": false,
+      "languages_supported": [
+        "de",
+        "en"
+      ],
+      "license": "MIT",
+      "bytes": 1081140203,
+      "size_mb": 1031.1,
+      "runs": {
+        "gpu": {
+          "languages": {
+            "de": {
+              "clips": 26,
+              "audio_s": 302.34,
+              "wall_s": 99.56,
+              "rtf": 0.3293,
+              "wer_pct": 5.26,
+              "wer_tech_pct": 4.69,
+              "edits": 27,
+              "ref_words": 513
+            },
+            "en": {
+              "clips": 30,
+              "audio_s": 300.26,
+              "wall_s": 100.41,
+              "rtf": 0.3344,
+              "wer_pct": 3.3,
+              "wer_tech_pct": 3.82,
+              "edits": 22,
+              "ref_words": 666
+            }
+          },
+          "total_audio_s": 602.6,
+          "total_wall_s": 199.97,
+          "peak_ram_mb": 139.1,
+          "rtf": 0.3318,
+          "wer_combined_pct": 4.16
+        },
+        "cpu": {
+          "languages": {
+            "de": {
+              "clips": 5,
+              "audio_s": 68.16,
+              "wall_s": 128.93,
+              "rtf": 1.8916,
+              "wer_pct": 5.88,
+              "wer_tech_pct": 5.88,
+              "edits": 7,
+              "ref_words": 119
+            },
+            "en": {
+              "clips": 5,
+              "audio_s": 59.6,
+              "wall_s": 122.25,
+              "rtf": 2.0512,
+              "wer_pct": 3.55,
+              "wer_tech_pct": 3.55,
+              "edits": 5,
+              "ref_words": 141
+            }
+          },
+          "total_audio_s": 127.76,
+          "total_wall_s": 251.18,
+          "peak_ram_mb": 1979.1,
+          "rtf": 1.966,
+          "wer_combined_pct": 4.62
+        }
+      }
+    },
+    {
+      "id": "whisper-medium",
+      "name": "Whisper medium (q5_0)",
+      "file": "ggml-medium-q5_0.bin",
+      "engine": "whisper",
+      "in_catalog": true,
+      "languages_supported": [
+        "de",
+        "en"
+      ],
+      "license": "MIT",
+      "bytes": 539212467,
+      "size_mb": 514.2,
+      "runs": {
+        "gpu": {
+          "languages": {
+            "de": {
+              "clips": 26,
+              "audio_s": 302.34,
+              "wall_s": 70.33,
+              "rtf": 0.2326,
+              "wer_pct": 5.65,
+              "wer_tech_pct": 6.25,
+              "edits": 29,
+              "ref_words": 513
+            },
+            "en": {
+              "clips": 30,
+              "audio_s": 300.26,
+              "wall_s": 70.24,
+              "rtf": 0.2339,
+              "wer_pct": 3.45,
+              "wer_tech_pct": 3.12,
+              "edits": 23,
+              "ref_words": 666
+            }
+          },
+          "total_audio_s": 602.6,
+          "total_wall_s": 140.57,
+          "peak_ram_mb": 134.2,
+          "rtf": 0.2333,
+          "wer_combined_pct": 4.41
+        },
+        "cpu": {
+          "languages": {
+            "de": {
+              "clips": 5,
+              "audio_s": 68.16,
+              "wall_s": 77.53,
+              "rtf": 1.1375,
+              "wer_pct": 5.04,
+              "wer_tech_pct": 5.04,
+              "edits": 6,
+              "ref_words": 119
+            },
+            "en": {
+              "clips": 5,
+              "audio_s": 59.6,
+              "wall_s": 70.92,
+              "rtf": 1.1899,
+              "wer_pct": 4.26,
+              "wer_tech_pct": 4.26,
+              "edits": 6,
+              "ref_words": 141
+            }
+          },
+          "total_audio_s": 127.76,
+          "total_wall_s": 148.44,
+          "peak_ram_mb": 1118.5,
+          "rtf": 1.1619,
+          "wer_combined_pct": 4.62
+        }
+      }
+    },
+    {
+      "id": "whisper-small",
+      "name": "Whisper small (f16)",
+      "file": "ggml-small.bin",
+      "engine": "whisper",
+      "in_catalog": true,
+      "languages_supported": [
+        "de",
+        "en"
+      ],
+      "license": "MIT",
+      "bytes": 487601967,
+      "size_mb": 465.0,
+      "runs": {
+        "gpu": {
+          "languages": {
+            "de": {
+              "clips": 26,
+              "audio_s": 302.34,
+              "wall_s": 60.55,
+              "rtf": 0.2003,
+              "wer_pct": 12.09,
+              "wer_tech_pct": 13.54,
+              "edits": 62,
+              "ref_words": 513
+            },
+            "en": {
+              "clips": 30,
+              "audio_s": 300.26,
+              "wall_s": 62.51,
+              "rtf": 0.2082,
+              "wer_pct": 4.5,
+              "wer_tech_pct": 3.12,
+              "edits": 30,
+              "ref_words": 666
+            }
+          },
+          "total_audio_s": 602.6,
+          "total_wall_s": 123.06,
+          "peak_ram_mb": 148.0,
+          "rtf": 0.2042,
+          "wer_combined_pct": 7.8
+        },
+        "cpu": {
+          "languages": {
+            "de": {
+              "clips": 5,
+              "audio_s": 68.16,
+              "wall_s": 29.23,
+              "rtf": 0.4288,
+              "wer_pct": 13.45,
+              "wer_tech_pct": 13.45,
+              "edits": 16,
+              "ref_words": 119
+            },
+            "en": {
+              "clips": 5,
+              "audio_s": 59.6,
+              "wall_s": 25.37,
+              "rtf": 0.4257,
+              "wer_pct": 3.55,
+              "wer_tech_pct": 3.55,
+              "edits": 5,
+              "ref_words": 141
+            }
+          },
+          "total_audio_s": 127.76,
+          "total_wall_s": 54.6,
+          "peak_ram_mb": 751.6,
+          "rtf": 0.4274,
+          "wer_combined_pct": 8.08
+        }
+      }
+    },
+    {
+      "id": "whisper-base",
+      "name": "Whisper base (f16)",
+      "file": "ggml-base.bin",
+      "engine": "whisper",
+      "in_catalog": true,
+      "languages_supported": [
+        "de",
+        "en"
+      ],
+      "license": "MIT",
+      "bytes": 147951465,
+      "size_mb": 141.1,
+      "runs": {
+        "gpu": {
+          "languages": {
+            "de": {
+              "clips": 26,
+              "audio_s": 302.34,
+              "wall_s": 40.04,
+              "rtf": 0.1324,
+              "wer_pct": 20.66,
+              "wer_tech_pct": 20.83,
+              "edits": 106,
+              "ref_words": 513
+            },
+            "en": {
+              "clips": 30,
+              "audio_s": 300.26,
+              "wall_s": 41.26,
+              "rtf": 0.1374,
+              "wer_pct": 8.26,
+              "wer_tech_pct": 8.68,
+              "edits": 55,
+              "ref_words": 666
+            }
+          },
+          "total_audio_s": 602.6,
+          "total_wall_s": 81.3,
+          "peak_ram_mb": 128.6,
+          "rtf": 0.1349,
+          "wer_combined_pct": 13.66
+        },
+        "cpu": {
+          "languages": {
+            "de": {
+              "clips": 5,
+              "audio_s": 68.16,
+              "wall_s": 8.9,
+              "rtf": 0.1305,
+              "wer_pct": 13.45,
+              "wer_tech_pct": 13.45,
+              "edits": 16,
+              "ref_words": 119
+            },
+            "en": {
+              "clips": 5,
+              "audio_s": 59.6,
+              "wall_s": 7.6,
+              "rtf": 0.1275,
+              "wer_pct": 8.51,
+              "wer_tech_pct": 8.51,
+              "edits": 12,
+              "ref_words": 141
+            }
+          },
+          "total_audio_s": 127.76,
+          "total_wall_s": 16.49,
+          "peak_ram_mb": 285.1,
+          "rtf": 0.1291,
+          "wer_combined_pct": 10.77
+        }
+      }
+    },
+    {
+      "id": "distil-large-v3.5",
+      "name": "Distil-Whisper large-v3.5 (f16, EN only)",
+      "file": "ggml-distil-large-v3.5.bin",
+      "engine": "whisper",
+      "in_catalog": false,
+      "languages_supported": [
+        "en"
+      ],
+      "license": "MIT",
+      "bytes": 1519521155,
+      "size_mb": 1449.1,
+      "runs": {
+        "gpu": {
+          "languages": {
+            "en": {
+              "clips": 30,
+              "audio_s": 300.26,
+              "wall_s": 79.97,
+              "rtf": 0.2663,
+              "wer_pct": 3.9,
+              "wer_tech_pct": 3.12,
+              "edits": 26,
+              "ref_words": 666
+            }
+          },
+          "total_audio_s": 300.26,
+          "total_wall_s": 79.97,
+          "peak_ram_mb": 206.8,
+          "rtf": 0.2663,
+          "wer_combined_pct": 3.9
+        },
+        "cpu": {
+          "languages": {
+            "en": {
+              "clips": 5,
+              "audio_s": 59.6,
+              "wall_s": 149.1,
+              "rtf": 2.5017,
+              "wer_pct": 2.13,
+              "wer_tech_pct": 2.13,
+              "edits": 3,
+              "ref_words": 141
+            }
+          },
+          "total_audio_s": 59.6,
+          "total_wall_s": 149.1,
+          "peak_ram_mb": 1652.5,
+          "rtf": 2.5017,
+          "wer_combined_pct": 2.13
+        }
+      }
+    }
+  ]
+}

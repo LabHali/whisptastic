@@ -92,42 +92,34 @@ Voxtral do not run on whisper.cpp and would need a new engine.
 7. Measure (below) and fill in `wer`.
 8. Bump `VERSION` and `CHANGELOG.md`, commit.
 
-## How the catalog numbers are measured
+## Reproducible benchmark
 
-Public leaderboards use read-aloud, clean recordings and strip punctuation and case before counting. For dictation your
-own voice, mic and vocabulary matter more. So the numbers in the catalog come from an own recording:
+The README numbers come from [tools/bench/benchmark.py](../tools/bench/benchmark.py), which downloads 56 clips from [google/fleurs](https://huggingface.co/datasets/google/fleurs) (CC-BY-4.0) by ID into `~/.cache/whisptastic-bench/` and runs each model inside Whisptastic's Bubblewrap sandbox (`nice -n 19`, 4 CPU threads).
 
-- Recording: one speaker, 25 s of German with English tech terms, normal mic.
-- Reference: the correct text, typed by hand.
-- WER: wrong, missing and extra words divided by the words in the reference.
-- Time: once CPU only, once on the GPU.
-- Machine: a laptop with an AMD APU (integrated Radeon graphics).
+- Test set: 26 German clips (5.04 min, 9 with technical terms, male speakers only in the FLEURS `de_de` test split) and 30 English clips (5.00 min, 12 with technical terms, female and male speakers).
+- Normalisation: lowercase, punctuation stripped (decimal and thousands separators inside digits kept, hyphens turned into spaces), numbers kept as written.
+- Hardware: 8-core x86_64 laptop APU with integrated Vulkan GPU (Mesa RADV).
+- Scope: WER and GPU real-time factor cover all 56 clips. CPU real-time factor and CPU peak RAM (Max RSS) were measured on a fixed 10-clip subset (5 German, 5 English).
 
-| Model | WER | Time for the 25 s |
-| --- | --- | --- |
-| Parakeet TDT 0.6B v3 q4_k | 9.6 % | 1.1 s CPU, 0.7 to 1.1 s GPU |
-| Parakeet TDT 0.6B v3 q8_0 | 9.6 % | 2.0 s CPU |
-| Whisper large-v3-turbo q5_0 | 11.5 % | 11.2 s CPU, about 2.5 s GPU |
-| Whisper small | 19.2 % | 3.1 s CPU |
+Run it yourself:
 
-For 5 minutes of speech Parakeet needed 13.7 s on the GPU (4 s of CPU time) and 37 s on the CPU alone (286 s of
-CPU time).
+```sh
+python3 tools/bench/benchmark.py --prepare --download-models --run --cpu-limit-clips 5
+```
 
-One recording of one speaker. A trend, not a verdict. To compare a new model fairly, use the same recording and the same
-reference.
+Full numbers are stored in [tools/bench/results.csv](../tools/bench/results.csv) and [tools/bench/results.json](../tools/bench/results.json).
+
+The older `wer` field inside `models.json` (used for the settings window) still reflects the earlier 25 s single-speaker dictation test.
 
 ## Other models
 
-Public rankings: [Open ASR Leaderboard](https://huggingface.co/spaces/hf-audio/open_asr_leaderboard) on Hugging Face
-(it has a multilingual tab with German). The models there were not measured for this catalog, and numbers for the same model
-differ by source (test set, quantisation, text normalisation).
+Four extra laptop-sized models that already run on `whisper.cpp` were measured alongside the catalog:
 
-Worth a try if you want:
+- **Parakeet TDT 0.6B v3 f16** (1198 MiB, CC-BY-4.0): 6.2 % DE / 3.6 % EN WER, 0.21x CPU, 0.14x GPU, 1326 MiB CPU RAM. No gain over `q4_k`.
+- **Whisper large-v3-turbo q8_0** (834 MiB, MIT): 5.7 % DE / 3.6 % EN WER, 1.18x CPU, 0.23x GPU, 1081 MiB CPU RAM. Faster on Vulkan than `q5_0`, same WER.
+- **Whisper large-v3 q5_0** (1031 MiB, MIT): 5.3 % DE / 3.3 % EN WER, 1.97x CPU, 0.33x GPU, 1979 MiB CPU RAM. Barely lower WER overall, worse on technical clips, 15 times slower on CPU.
+- **Distil-Whisper large-v3.5 f16** (1449 MiB, MIT, English only): 3.9 % EN WER, 2.50x CPU, 0.27x GPU, 1653 MiB CPU RAM. English-only and behind Parakeet on English.
 
-- **Whisper large-v3** (full, not turbo): runs on the existing engine and only needs a catalog entry. Much slower than
-  Parakeet.
-- Models that need another engine (Qwen3-ASR, Canary, Voxtral and others): would mean building the engine, putting it in
-  the sandbox and testing it. Not planned right now.
+Other current families (NVIDIA Canary, Qwen3-ASR, Moonshine, Voxtral) do not run on `whisper-cli` or `parakeet-cli`. Adding any of them means building, sandboxing, and maintaining a new engine.
 
-Parakeet detects the language itself and cannot be pinned to German. In return it handles German and English in the same
-sentence, which helps with tech terms.
+Parakeet detects the language itself and cannot be pinned to German. In return it handles German and English in the same sentence, which helps with tech terms.

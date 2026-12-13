@@ -1,0 +1,477 @@
+{
+  "dataset": "google/fleurs",
+  "source_url": "https://huggingface.co/datasets/google/fleurs",
+  "license": "CC-BY-4.0",
+  "split": "test",
+  "normalization": "lowercase, strip punctuation (preserving decimal/thousands separators inside digits and turning hyphens into spaces), numbers kept as written, collapse whitespace",
+  "languages": {
+    "de": {
+      "fleurs_config": "de_de",
+      "tsv_url": "https://huggingface.co/datasets/google/fleurs/resolve/main/data/de_de/test.tsv",
+      "audio_tar_url": "https://huggingface.co/datasets/google/fleurs/resolve/main/data/de_de/audio/test.tar.gz",
+      "clip_count": 26,
+      "tech_clip_count": 9,
+      "total_duration_s": 302.34,
+      "clips": [
+        {
+          "sentence_id": 1692,
+          "wav": "13785217042026043005.wav",
+          "duration_s": 11.52,
+          "gender": "MALE",
+          "tech": true,
+          "reference": "Der Nuklearbehörde von Japan zufolge wurden radioaktives Cäsium und Jod im Atomkraftwerk festgestellt."
+        },
+        {
+          "sentence_id": 1714,
+          "wav": "10991454026397809707.wav",
+          "duration_s": 16.68,
+          "gender": "MALE",
+          "tech": true,
+          "reference": "Der Satellit wurde von einer Rakete ins Weltall befördert. Wissenschaftler verwenden Teleskope im Weltall, weil die Erdatmosphäre unser Licht und unseren Blick etwas verzerrt."
+        },
+        {
+          "sentence_id": 1729,
+          "wav": "2835934118517986318.wav",
+          "duration_s": 13.32,
+          "gender": "MALE",
+          "tech": true,
+          "reference": "Beispielsweise entwerfen Studenten der Bennet School in North Carolina jedes Jahr eine Webseite über ihre Reise in die Hauptstadt des Bundesstaates. Die Webseite wird jedes Jahr umgebaut, aber die Vorgängerversionen bleiben jedoch online  und dienen als Sammelalbum."
+        },
+        {
+          "sentence_id": 1775,
+          "wav": "1835772318932847100.wav",
+          "duration_s": 13.62,
+          "gender": "MALE",
+          "tech": true,
+          "reference": "Die Verwendung von Videoaufzeichnungen führte zu wichtigen Erkenntnissen für die Deutung von Mikroexpressionen, wenige Millisekunden dauernden Gesichtsbewegungen."
+        },
+        {
+          "sentence_id": 1785,
+          "wav": "908881885657929661.wav",
+          "duration_s": 13.02,
+          "gender": "MALE",
+          "tech": true,
+          "reference": "Scaffolding ist keine Lernmethode, sondern vielmehr eine Hilfe, die Individuen in einer neuartigen Lernsituation unterstützt wie beispielsweise beim Benutzen eines neuen Computerprogramms oder beim Beginn eines neuen Projekts."
+        },
+        {
+          "sentence_id": 1798,
+          "wav": "11955192556101782814.wav",
+          "duration_s": 16.92,
+          "gender": "MALE",
+          "tech": true,
+          "reference": "In ihren frühen Tagen wurde die Show nur auf der altgedienten Internetradioseite TogiNet Radio gezeigt, eine Site, die den Schwerpunkt auf Talkradio legt."
+        },
+        {
+          "sentence_id": 1802,
+          "wav": "4817240756500815815.wav",
+          "duration_s": 13.08,
+          "gender": "MALE",
+          "tech": true,
+          "reference": "Das Internet verbindet sowohl Elemente der Massenkommunikation, als auch der zwischenmenschlichen Kommunikation."
+        },
+        {
+          "sentence_id": 1810,
+          "wav": "12885532246409678941.wav",
+          "duration_s": 10.32,
+          "gender": "MALE",
+          "tech": true,
+          "reference": "Der kalifornische Gouverneur Arnold Schwarzenegger unterzeichnete einen Gesetzentwurf, der den Verkauf oder Verleih von Videospielen, die Gewalt beinhalten, an Minderjährige verbietet."
+        },
+        {
+          "sentence_id": 1814,
+          "wav": "17107064293819566066.wav",
+          "duration_s": 11.52,
+          "gender": "MALE",
+          "tech": true,
+          "reference": "Wasserstoffionen sind Protonen, denen ihre Elektronen entzogen wurden (denn Wasserstoffatome bestehen aus einem Proton und einem Elektron)."
+        },
+        {
+          "sentence_id": 1660,
+          "wav": "1191248392415945452.wav",
+          "duration_s": 10.38,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Die Romantik hatte ein starkes, kulturell deterministisches Element, das sich aus Schriftstellern wie Goethe, Fichte und Schlegel schöpfte."
+        },
+        {
+          "sentence_id": 1661,
+          "wav": "1344636249392808118.wav",
+          "duration_s": 6.66,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Er nannte keine Zahl für die Kürzungen, sondern sagte, sie würden auf der Grundlage der Wirtschaftsleistung Chinas vorgenommen."
+        },
+        {
+          "sentence_id": 1662,
+          "wav": "15175045596108872942.wav",
+          "duration_s": 10.5,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Legierungen sind im Grunde eine Mischung aus zwei oder mehr Metallen. Vergessen Sie nicht, dass es viele Elemente im Periodensystem gibt."
+        },
+        {
+          "sentence_id": 1663,
+          "wav": "7488275135478003184.wav",
+          "duration_s": 9.78,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Das Cochamó-Tal – Chiles wichtigstes Kletterziel, bekannt als der Yosemite-Nationalpark von Südamerika, mit einer Vielzahl von großen Granitwänden und -klippen."
+        },
+        {
+          "sentence_id": 1664,
+          "wav": "3251613536890899752.wav",
+          "duration_s": 8.7,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Mischen Sie die zwei Trockenpulver zusammen und formen Sie sie dann mit sauberen, nassen Händen zu einem Ball."
+        },
+        {
+          "sentence_id": 1665,
+          "wav": "10534115037762380445.wav",
+          "duration_s": 10.68,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Dem Leak zufolge bezieht sich das Dokument auf den Grenzstreit, in dem die Palästinenser ein Zurücksetzen der Grenzen in den Zustand vor dem Sechstagekrieg von 1967 fordern."
+        },
+        {
+          "sentence_id": 1666,
+          "wav": "4807927553917148837.wav",
+          "duration_s": 17.76,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Sie können auch die Ratschläge anderer Regierungen als der Ihren konsultieren. Deren Hinweise sind jedoch auf ihre eigenen Staatsbürger zugeschnitten."
+        },
+        {
+          "sentence_id": 1668,
+          "wav": "13631299328082055159.wav",
+          "duration_s": 14.7,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Es kann sich auch lohnen, eine Wild Card zu kaufen, die Zutritt entweder zu ausgewählten Parks in Südafrika oder zu allen südafrikanischen Nationalparks gewährt."
+        },
+        {
+          "sentence_id": 1669,
+          "wav": "3045631440446403419.wav",
+          "duration_s": 12.78,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Die Polizeipräsidentin Chandra Shekhar Solanki gab an, die Angeklagten seien mit bedeckten Gesichtern vor Gericht erschienen."
+        },
+        {
+          "sentence_id": 1671,
+          "wav": "6711780488686045232.wav",
+          "duration_s": 11.28,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Der Kongress begann im August 2005 mit der Finanzierung der anti-Obszönitätsinitiative und legte fest, dass das FBI 10 Agenten für die Erwachsenenpornographie einsetzen muss."
+        },
+        {
+          "sentence_id": 1672,
+          "wav": "13575465750037228802.wav",
+          "duration_s": 10.5,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Geben Sie acht, dass der Stoff nicht zu heiß wird (das kann ihn schrumpfen lassen oder in extremen Fällen zu Verbrennungen führen)."
+        },
+        {
+          "sentence_id": 1673,
+          "wav": "722187693903532269.wav",
+          "duration_s": 12.6,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Während der Revolutionskämpfe formten die 13 Bundesstaaten auf Basis des Bundesvertrages zuerst eine schwache Zentralregierung, die nur aus dem Kongress bestand."
+        },
+        {
+          "sentence_id": 1674,
+          "wav": "16512809721737584620.wav",
+          "duration_s": 12.06,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "In einigen Gebieten genügt es, Wasser eine Minute lang abzukochen, in anderen müssen es mehrere Minuten sein."
+        },
+        {
+          "sentence_id": 1675,
+          "wav": "14670426878825582922.wav",
+          "duration_s": 15.84,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "\"Alle Substantive beginnen neben dem Wort Sie für \"\"you\"\" immer mit einem Großbuchstaben, auch in der Mitte eines Satzes.\""
+        },
+        {
+          "sentence_id": 1676,
+          "wav": "4615504531997816530.wav",
+          "duration_s": 6.06,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Wie alle südafrikanischen Nationalparks erhebt der Park tägliche Schutz- und Eintrittsgebühren."
+        },
+        {
+          "sentence_id": 1677,
+          "wav": "15103956140943598688.wav",
+          "duration_s": 5.4,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Heute sind Libellen und Eintagsfliegen die einzigen Insekten, die ihre Flügel nicht zurückklappen können."
+        },
+        {
+          "sentence_id": 1679,
+          "wav": "16709463480506731825.wav",
+          "duration_s": 6.66,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Aerosmith haben die noch ausstehenden Konzerte ihrer Tour abgesagt."
+        }
+      ]
+    },
+    "en": {
+      "fleurs_config": "en_us",
+      "tsv_url": "https://huggingface.co/datasets/google/fleurs/resolve/main/data/en_us/test.tsv",
+      "audio_tar_url": "https://huggingface.co/datasets/google/fleurs/resolve/main/data/en_us/audio/test.tar.gz",
+      "clip_count": 30,
+      "tech_clip_count": 12,
+      "total_duration_s": 300.26,
+      "clips": [
+        {
+          "sentence_id": 1692,
+          "wav": "15494714124475485422.wav",
+          "duration_s": 7.38,
+          "gender": "FEMALE",
+          "tech": true,
+          "reference": "According to Japan's nuclear agency, radioactive caesium and iodine has been identified at the plant."
+        },
+        {
+          "sentence_id": 1714,
+          "wav": "3005219570158977238.wav",
+          "duration_s": 12.96,
+          "gender": "MALE",
+          "tech": true,
+          "reference": "The satellite was sent into space by a rocket. Scientists use telescopes in space because the Earth’s atmosphere distorts some of our light and view."
+        },
+        {
+          "sentence_id": 1729,
+          "wav": "10383288285905292158.wav",
+          "duration_s": 11.28,
+          "gender": "FEMALE",
+          "tech": true,
+          "reference": "For example, each year students from Bennet School in North Carolina design a website about their trip to the State Capital, each year the website gets remodeled, but old versions are kept online to serve as a scrapbook."
+        },
+        {
+          "sentence_id": 1743,
+          "wav": "17837018222808398366.wav",
+          "duration_s": 16.44,
+          "gender": "FEMALE",
+          "tech": true,
+          "reference": "Most interpretations of technological determinism share two general ideas: that the development of technology itself follows a path largely beyond cultural or political influence, and that technology in turn has \"effects\" on societies that are inherent, rather than socially conditioned."
+        },
+        {
+          "sentence_id": 1775,
+          "wav": "17477520783262554049.wav",
+          "duration_s": 11.54,
+          "gender": "MALE",
+          "tech": true,
+          "reference": "The use of video recording has led to important discoveries in the interpretation of micro-expressions, facial movements which last a few milliseconds."
+        },
+        {
+          "sentence_id": 1785,
+          "wav": "9833173223298420094.wav",
+          "duration_s": 15.3,
+          "gender": "MALE",
+          "tech": true,
+          "reference": "Scaffolding is not a method of learning but rather an aid that provides support to individuals whom are undergoing a new learning experience such as using a new computer program or beginning a new project."
+        },
+        {
+          "sentence_id": 1798,
+          "wav": "5606750157981126233.wav",
+          "duration_s": 11.22,
+          "gender": "FEMALE",
+          "tech": true,
+          "reference": "In its early days, the show was featured solely at the long-running internet radio site TogiNet Radio, a site focused on talk radio."
+        },
+        {
+          "sentence_id": 1802,
+          "wav": "1042003289011443756.wav",
+          "duration_s": 5.72,
+          "gender": "MALE",
+          "tech": true,
+          "reference": "The Internet combines elements of both mass and interpersonal communication."
+        },
+        {
+          "sentence_id": 1810,
+          "wav": "14328961705663130128.wav",
+          "duration_s": 11.34,
+          "gender": "FEMALE",
+          "tech": true,
+          "reference": "California Governor Arnold Schwarzenegger signed into law a bill that bans the sale or rental of violent video games to minors."
+        },
+        {
+          "sentence_id": 1813,
+          "wav": "16766787285057438836.wav",
+          "duration_s": 11.22,
+          "gender": "FEMALE",
+          "tech": true,
+          "reference": "Barcelona's official languages are Catalan and Spanish. About a half prefer to speak Catalan, a vast majority understands it, and virtually everyone knows Spanish."
+        },
+        {
+          "sentence_id": 1820,
+          "wav": "2786302614981736925.wav",
+          "duration_s": 5.52,
+          "gender": "FEMALE",
+          "tech": true,
+          "reference": "People now write messages on computer screens, never having to come close to a sharpener."
+        },
+        {
+          "sentence_id": 1909,
+          "wav": "10849792007407044602.wav",
+          "duration_s": 5.64,
+          "gender": "FEMALE",
+          "tech": true,
+          "reference": "Virtual teams are held to the same standards of excellence as conventional teams, but there are subtle differences."
+        },
+        {
+          "sentence_id": 1660,
+          "wav": "12742373433258665797.wav",
+          "duration_s": 10.68,
+          "gender": "FEMALE",
+          "tech": false,
+          "reference": "Romanticism had a large element of cultural determinism, drawn from writers such as Goethe, Fichte, and Schlegel."
+        },
+        {
+          "sentence_id": 1661,
+          "wav": "6917907748364342404.wav",
+          "duration_s": 6.36,
+          "gender": "FEMALE",
+          "tech": false,
+          "reference": "He did not set a figure for the cuts, saying they will be made based on China's economic output."
+        },
+        {
+          "sentence_id": 1662,
+          "wav": "10614481583312370701.wav",
+          "duration_s": 8.38,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Alloys are basically a mixture of two or more metals. Don't forget that there are many elements on the periodic table."
+        },
+        {
+          "sentence_id": 1663,
+          "wav": "3156459702070203007.wav",
+          "duration_s": 12.12,
+          "gender": "FEMALE",
+          "tech": false,
+          "reference": "Cochamó Valley - Chile's premier climbing destination, known as the Yosemite of South America, with a variety of granite big walls and crags."
+        },
+        {
+          "sentence_id": 1664,
+          "wav": "13031516147694203229.wav",
+          "duration_s": 8.36,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Swirl the two dry powders together and then, with clean wet hands, squeeze them into a ball."
+        },
+        {
+          "sentence_id": 1665,
+          "wav": "3364947814969998944.wav",
+          "duration_s": 8.28,
+          "gender": "FEMALE",
+          "tech": false,
+          "reference": "The document, according to the leak, will refer to the borders dispute, which Palestine wants based on the borders before the 1967 Mideast War."
+        },
+        {
+          "sentence_id": 1666,
+          "wav": "9100750275960890476.wav",
+          "duration_s": 10.58,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "You may also wish to consult the advice of governments other than your own, but their advice is designed for their citizens."
+        },
+        {
+          "sentence_id": 1667,
+          "wav": "11554335886429174193.wav",
+          "duration_s": 14.22,
+          "gender": "FEMALE",
+          "tech": false,
+          "reference": "Generally speaking, two behaviors can emerge as managers begin to lead their former peers. One end of the spectrum is trying to remain “one of the guys” (or gals)."
+        },
+        {
+          "sentence_id": 1668,
+          "wav": "12519810849995407480.wav",
+          "duration_s": 13.32,
+          "gender": "FEMALE",
+          "tech": false,
+          "reference": "It may also be beneficial for one to buy a Wild Card, which provides entry to either selections of parks in South Africa or all of the South African National Parks."
+        },
+        {
+          "sentence_id": 1669,
+          "wav": "15618717836108767541.wav",
+          "duration_s": 7.2,
+          "gender": "FEMALE",
+          "tech": false,
+          "reference": "Police superintendent Chandra Shekhar Solanki said the accused appeared in court with covered faces."
+        },
+        {
+          "sentence_id": 1671,
+          "wav": "5904418145588789259.wav",
+          "duration_s": 12.42,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Congress began funding the obscenity initiative in fiscal 2005 and specified that the FBI must devote 10 agents to adult pornography."
+        },
+        {
+          "sentence_id": 1672,
+          "wav": "3337787499768294195.wav",
+          "duration_s": 10.16,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "Be careful not to allow fabric to become too hot (which can cause shrinkage, or in extreme cases, scorch)."
+        },
+        {
+          "sentence_id": 1673,
+          "wav": "2637301866626572038.wav",
+          "duration_s": 10.08,
+          "gender": "FEMALE",
+          "tech": false,
+          "reference": "During the Revolutionary War, the thirteen states first formed a weak central government—with the Congress being its only component—under the Articles of Confederation."
+        },
+        {
+          "sentence_id": 1674,
+          "wav": "10492135991603561867.wav",
+          "duration_s": 5.64,
+          "gender": "FEMALE",
+          "tech": false,
+          "reference": "In some areas boiling water for a minute is enough, in others several minutes are needed."
+        },
+        {
+          "sentence_id": 1675,
+          "wav": "10052240106321793346.wav",
+          "duration_s": 8.76,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "All nouns, alongside the word Sie for you, always begin with a capital letter, even in the middle of a sentence."
+        },
+        {
+          "sentence_id": 1676,
+          "wav": "3236057319333367673.wav",
+          "duration_s": 9.42,
+          "gender": "MALE",
+          "tech": false,
+          "reference": "As with all South African National Parks, there are daily conservation and entry fees for the park."
+        },
+        {
+          "sentence_id": 1677,
+          "wav": "1731561740051730459.wav",
+          "duration_s": 5.94,
+          "gender": "FEMALE",
+          "tech": false,
+          "reference": "Today, the only insects that cannot fold back their wings are dragon flies and mayflies."
+        },
+        {
+          "sentence_id": 1678,
+          "wav": "1111475259790805601.wav",
+          "duration_s": 12.78,
+          "gender": "FEMALE",
+          "tech": false,
+          "reference": "Oliver Sacks, in his paper The President's Speech, indicated how people who are unable to understand speech because of brain damage are nevertheless able to assess sincerity accurately."
+        }
+      ]
+    }
+  }
+}

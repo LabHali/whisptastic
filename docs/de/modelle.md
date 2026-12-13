@@ -94,43 +94,34 @@ oder Voxtral laufen nicht mit whisper.cpp und bräuchten eine neue Engine.
 7. Messen (unten) und `wer` eintragen.
 8. `VERSION` und `CHANGELOG.md` hochzählen, committen.
 
-## Wie die Katalog-Zahlen gemessen werden
+## Wiederholbarer Vergleich
 
-Öffentliche Ranglisten nutzen vorgelesene, saubere Aufnahmen und entfernen vor dem Zählen Satzzeichen und
-Groß-/Kleinschreibung. Fürs Diktieren zählen die eigene Stimme, das Mikro und die Fachwörter mehr. Die Zahlen im Katalog
-stammen deshalb aus einer eigenen Aufnahme:
+Die Zahlen in der README stammen aus [tools/bench/benchmark.py](../../tools/bench/benchmark.py). Das Skript lädt 56 Clips aus [google/fleurs](https://huggingface.co/datasets/google/fleurs) (CC-BY-4.0) nach ID in `~/.cache/whisptastic-bench/` und lässt jedes Modell in Whisptastics Bubblewrap-Sandbox laufen (`nice -n 19`, 4 CPU-Threads).
 
-- Aufnahme: ein Sprecher, 25 s Deutsch mit englischen Fachbegriffen, normales Mikro.
-- Referenz: der richtige Text, von Hand getippt.
-- WER: falsche, fehlende und zusätzliche Wörter geteilt durch die Wörter der Referenz.
-- Zeit: einmal nur Prozessor, einmal auf der Grafikkarte.
-- Rechner: ein Laptop mit AMD-APU (integrierte Radeon-Grafik).
+- Testsatz: 26 deutsche Clips (5,04 Min., 9 mit Fachbegriffen, im FLEURS-`de_de`-Testsatz nur männliche Sprecher) und 30 englische Clips (5,00 Min., 12 mit Fachbegriffen, weibliche und männliche Stimmen).
+- Normalisierung: Kleinschreibung, Satzzeichen entfernt (Trennzeichen in Zahlen bleiben erhalten, Bindestriche werden zu Leerzeichen), Zahlen wie geschrieben.
+- Hardware: 8-Kern-x86_64-Laptop-APU mit integrierter Vulkan-GPU (Mesa RADV).
+- Umfang: WER und GPU-Echtzeitfaktor decken alle 56 Clips ab. CPU-Echtzeitfaktor und CPU-RAM-Spitze (Max RSS) wurden an einer festen Teilmenge von 10 Clips gemessen (5 Deutsch, 5 Englisch).
 
-| Modell | WER | Zeit für die 25 s |
-| --- | --- | --- |
-| Parakeet TDT 0.6B v3 q4_k | 9,6 % | 1,1 s Prozessor, 0,7 bis 1,1 s Grafikkarte |
-| Parakeet TDT 0.6B v3 q8_0 | 9,6 % | 2,0 s Prozessor |
-| Whisper large-v3-turbo q5_0 | 11,5 % | 11,2 s Prozessor, etwa 2,5 s Grafikkarte |
-| Whisper small | 19,2 % | 3,1 s Prozessor |
+Selbst ausführen:
 
-Für 5 Minuten Sprache brauchte Parakeet auf der Grafikkarte 13,7 s (4 s Prozessorzeit) und nur auf dem Prozessor 37 s
-(286 s Prozessorzeit).
+```sh
+python3 tools/bench/benchmark.py --prepare --download-models --run --cpu-limit-clips 5
+```
 
-Eine Aufnahme eines Sprechers. Ein Trend, kein Urteil. Für einen fairen Vergleich neuer Modelle dieselbe Aufnahme mit
-derselben Referenz nehmen.
+Alle Messwerte stehen in [tools/bench/results.csv](../../tools/bench/results.csv) und [tools/bench/results.json](../../tools/bench/results.json).
+
+Das ältere Feld `wer` in `models.json` (für das Einstellungsfenster) stammt noch aus der früheren 25-s-Einzelmessung.
 
 ## Andere Modelle
 
-Öffentliche Rangliste: [Open ASR Leaderboard](https://huggingface.co/spaces/hf-audio/open_asr_leaderboard) auf Hugging
-Face (mit einem mehrsprachigen Reiter inklusive Deutsch). Die Modelle dort wurden für diesen Katalog nicht gemessen, und Werte für
-dasselbe Modell weichen je nach Quelle ab (Testsätze, Quantisierung, Textnormalisierung).
+Vier weitere laptop-taugliche Modelle, die direkt mit `whisper.cpp` laufen, wurden neben dem Katalog gemessen:
 
-Einen Versuch wert, wenn du magst:
+- **Parakeet TDT 0.6B v3 f16** (1198 MiB, CC-BY-4.0): 6,2 % DE / 3,6 % EN WER, 0,21x CPU, 0,14x GPU, 1326 MiB CPU-RAM. Kein Vorteil gegenüber `q4_k`.
+- **Whisper large-v3-turbo q8_0** (834 MiB, MIT): 5,7 % DE / 3,6 % EN WER, 1,18x CPU, 0,23x GPU, 1081 MiB CPU-RAM. Auf Vulkan schneller als `q5_0`, gleiche WER.
+- **Whisper large-v3 q5_0** (1031 MiB, MIT): 5,3 % DE / 3,3 % EN WER, 1,97x CPU, 0,33x GPU, 1979 MiB CPU-RAM. Kaum niedrigere WER insgesamt, schlechter bei Fachbegriffen, 15-mal langsamer auf der CPU.
+- **Distil-Whisper large-v3.5 f16** (1449 MiB, MIT, nur Englisch): 3,9 % EN WER, 2,50x CPU, 0,27x GPU, 1653 MiB CPU-RAM. Nur Englisch und dort hinter Parakeet.
 
-- **Whisper large-v3** (voll, nicht Turbo): läuft mit der vorhandenen Engine und braucht nur einen Katalogeintrag. Viel
-  langsamer als Parakeet.
-- Modelle, die eine andere Engine brauchen (Qwen3-ASR, Canary, Voxtral und andere): hieße Engine bauen, in die Sandbox
-  setzen und testen. Gerade nicht geplant.
+Andere aktuelle Familien (NVIDIA Canary, Qwen3-ASR, Moonshine, Voxtral) laufen nicht mit `whisper-cli` oder `parakeet-cli`. Jede davon bräuchte eine neue, separat gesandboxte und gepflegte Engine.
 
-Parakeet erkennt die Sprache selbst und lässt sich nicht auf Deutsch festlegen. Dafür kann es Deutsch und Englisch im
-selben Satz, was bei Fachbegriffen hilft.
+Parakeet erkennt die Sprache selbst und lässt sich nicht auf Deutsch festlegen. Dafür kann es Deutsch und Englisch im selben Satz, was bei Fachbegriffen hilft.

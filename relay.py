@@ -15,7 +15,6 @@ answers), the key would only be echoed and wait in the line: the text waits inst
 Usage: relay.py --agent NAME -- PROGRAM [ARGS...]   (NAME from bridge.AGENTS, e.g. claude)
        relay.py HOST -- PROGRAM [ARGS...]           (before 1.11.0: HOST is the name shown, the key is Ctrl+G)
 """
-from enum import StrEnum
 import errno
 import fcntl
 import os
@@ -35,7 +34,7 @@ from backend import VoiceError, disable_core_dumps
 import hotkey
 import keytest
 from bridge import (AGENTS, ALERT_STATES, FAIL_SECONDS, KEEP_SECONDS, LATE_SECONDS, RELAY_ID, TAKE_SECONDS, TAKING,
-                    Dictation, RelayState, WaitReason, editor_lock, pending_dir, pending_path, taking_path,
+                    Dictation, RelayState, TextEnum, WaitReason, editor_lock, pending_dir, pending_path, taking_path,
                     write_pending)
 from i18n import t
 
@@ -407,7 +406,7 @@ def keep_session(argv):
         return os.WEXITSTATUS(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status)
 
 
-class RelayPhase(StrEnum):
+class RelayPhase(TextEnum):
     """High-level lifecycle of one dictation/handover in Relay."""
     IDLE = 'idle'
     DICTATING = 'dictating'

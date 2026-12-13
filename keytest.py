@@ -16,7 +16,7 @@ layers instead of guessing:
 Terminals and multiplexers are recognised by the environment variables they set themselves. Inside a multiplexer those
 can come from the terminal the multiplexer was started in, so the advice says "probably" there.
 """
-from enum import StrEnum
+from enum import Enum
 import os
 from pathlib import Path
 import re
@@ -127,7 +127,14 @@ def needs_protocol(name):
     return 'super' in mods or hotkey.legacy(mods, key) is None
 
 
-class KeyTestOutcome(StrEnum):
+class _TextEnum(str, Enum):
+    """String-valued enum compatible with Python 3.8+."""
+
+    def __str__(self):
+        return self.value
+
+
+class KeyTestOutcome(_TextEnum):
     """Result of an interactive `whisptastic --key-test` run."""
     OK = 'ok'
     PLAIN = 'plain'
@@ -136,14 +143,14 @@ class KeyTestOutcome(StrEnum):
     ABORTED = 'aborted'
 
 
-class WatchState(StrEnum):
+class WatchState(_TextEnum):
     """Lifecycle of ProtocolWatch while snooping the agent's protocol query."""
     IDLE = 'idle'
     ASKED = 'asked'
     DONE = 'done'
 
 
-class ProtocolVerdict(StrEnum):
+class ProtocolVerdict(_TextEnum):
     """Decision reported by ProtocolWatch once the terminal answers."""
     SUPPORTED = 'supported'
     UNSUPPORTED = 'unsupported'

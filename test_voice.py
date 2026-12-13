@@ -5338,6 +5338,15 @@ class ConfirmGuardBaselineTests(unittest.TestCase):
         guard.disarm()
         self.assertEqual(guard.state(10.5), voice.ConfirmState.IDLE)
 
+    def test_confirm_guard_at_zero_time_confirms_on_second_press(self):
+        guard = voice.ConfirmGuard(window=2.5)
+        self.assertEqual(guard.state(0.0), voice.ConfirmState.IDLE)
+        self.assertFalse(guard.step(0.0, required=True))
+        self.assertEqual(guard.state(0.0), voice.ConfirmState.ARMED)
+        self.assertEqual(guard.state(1.0), voice.ConfirmState.ARMED)
+        self.assertTrue(guard.step(1.0, required=True))
+        self.assertEqual(guard.state(1.0), voice.ConfirmState.IDLE)
+
 
 class WindowLifecycleBaselineTests(unittest.TestCase):
     """Baseline contract for VoiceWindow session state transitions."""
@@ -5425,6 +5434,29 @@ class KeyTestStateBaselineTests(unittest.TestCase):
         w = keytest.ProtocolWatch()
         with self.assertRaises(RuntimeError):
             w._transition(keytest.WatchState.DONE)
+
+    def test_state_enums_avoid_python311_strenum_and_format_as_plain_strings(self):
+        import bridge
+        import keytest
+        relay = load_relay()
+        root = Path(__file__).parent
+        for name in ('bridge.py', 'relay.py', 'voice.py', 'keytest.py'):
+            source = (root / name).read_text(encoding='utf-8')
+            self.assertNotIn('StrEnum', source, name)
+        for member in (
+            bridge.RelayState.DELIVERING,
+            bridge.WaitReason.EDITOR,
+            relay.RelayPhase.WAITING,
+            voice.WindowState.RECORD,
+            voice.DotMode.LIVE,
+            voice.ConfirmState.ARMED,
+            keytest.WatchState.ASKED,
+            keytest.ProtocolVerdict.SUPPORTED,
+            keytest.KeyTestOutcome.OK,
+        ):
+            self.assertIsInstance(member, str)
+            self.assertEqual(str(member), member.value)
+            self.assertEqual(f'{member}', member.value)
 
 
 def tearDownModule():

@@ -3,7 +3,6 @@
 """Whisptastic: Wayland dictation. A bound harness receives a draft via a private pipe."""
 import argparse
 import cairo
-from enum import StrEnum
 import math
 from collections import deque, namedtuple
 import json
@@ -15,7 +14,7 @@ import stat
 import sys
 import time
 
-from bridge import AGENTS, KEEP_SECONDS, RELAY_REASONS, RELAY_STATES, RelayState, WaitReason
+from bridge import AGENTS, KEEP_SECONDS, RELAY_REASONS, RELAY_STATES, RelayState, TextEnum, WaitReason
 from i18n import t
 import dictionary
 import i18n
@@ -123,7 +122,7 @@ DOT = {
     }
     for mode, p in PALETTE.items()
 }
-class WindowState(StrEnum):
+class WindowState(TextEnum):
     """Lifecycle states of VoiceWindow."""
     PAUSE = 'pause'
     RECORD = 'record'
@@ -134,7 +133,7 @@ class WindowState(StrEnum):
     CLOSED = 'closed'
 
 
-class DotMode(StrEnum):
+class DotMode(TextEnum):
     """Visual modes of the live indicator dot."""
     IDLE = 'idle'
     PAUSED = 'paused'
@@ -536,7 +535,7 @@ class LevelMeter:
         return GLib.SOURCE_CONTINUE
 
 
-class ConfirmState(StrEnum):
+class ConfirmState(TextEnum):
     """Two-step confirmation guard for destructive actions (Esc/close, Backspace/reset)."""
     IDLE = 'idle'
     ARMED = 'armed'
@@ -552,23 +551,31 @@ class ConfirmGuard:
 
     def __init__(self, window=RESET_CONFIRM_WINDOW):
         self.window = window
-        self.armed_at = 0.0
+        self._armed_at = None
+
+    @property
+    def armed_at(self):
+        return 0.0 if self._armed_at is None else self._armed_at
+
+    @armed_at.setter
+    def armed_at(self, value):
+        self._armed_at = None if not value else value
 
     def is_armed(self, now):
-        return bool(self.armed_at) and now - self.armed_at <= self.window
+        return self._armed_at is not None and now - self._armed_at <= self.window
 
     def state(self, now):
         return ConfirmState.ARMED if self.is_armed(now) else ConfirmState.IDLE
 
     def disarm(self):
-        self.armed_at = 0.0
+        self._armed_at = None
 
     def step(self, now, required):
         """Return True when the action may proceed, False when the first press just armed the guard."""
         if required and not self.is_armed(now):
-            self.armed_at = now
+            self._armed_at = now
             return False
-        self.armed_at = 0.0
+        self._armed_at = None
         return True
 
 

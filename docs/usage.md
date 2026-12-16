@@ -28,7 +28,7 @@ view by itself. Light and dark follow the system, also while the window is open 
 | Key | Does |
 | --- | --- |
 | **Space** | depends on the Space mode (below), reacts on key down |
-| **Right Ctrl** | in the ready window without earlier segments: a short tap (< 250 ms) starts hands-free and the next single press finishes and transcribes; holding from 250 ms on records until release and transcribes once locally (can be turned off in Settings) |
+| **Right Ctrl** | in the ready window without earlier segments: a short tap (< 250 ms) starts hands-free and the next single tap finishes and transcribes on release; shortcuts such as Ctrl+C leave it recording; holding from 250 ms on records until release and transcribes once locally (can be turned off in Settings) |
 | **Enter** | starts hands-free, or finishes and transcribes |
 | **Backspace** | discards the recording, also during transcription. From 30 s of audio: press twice within 2.5 s |
 | **M** | next Space mode |

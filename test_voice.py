@@ -5562,12 +5562,31 @@ class RightCtrlDictationTests(unittest.TestCase):
 
         self.w.audio.segments = 1
         self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.w.audio.stop.assert_not_called()
+        self.w.audio.transcribe.assert_not_called()
+        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
         self.w.audio.stop.assert_called_once()
         self.w.audio.transcribe.assert_called_once_with('de', voice.engine_options({}), ())
         self.assertEqual(self.w.state, voice.WindowState.TRANSCRIBE)
-        # Release of the stopping press must not start another recording.
-        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
         self.w.audio.start.assert_called_once()
+
+    def test_hands_free_ctrl_c_keeps_recording_until_a_later_unmodified_tap(self):
+        # The requested shortcut must neither stop recording nor transfer a partial draft.
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.now += 0.090
+        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.w.audio.segments = 1
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.w.press(None, voice.Gdk.KEY_c, 54, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.w.release(None, voice.Gdk.KEY_c, 54, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.assertEqual(self.w.state, voice.WindowState.RECORD)
+        self.w.audio.stop.assert_not_called()
+        self.w.audio.transcribe.assert_not_called()
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.w.audio.stop.assert_called_once()
+        self.w.audio.transcribe.assert_called_once_with('de', voice.engine_options({}), ())
 
     def test_250ms_hold_starts_recording_live_dot_waits_for_pcm_and_release_transcribes(self):
         self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)

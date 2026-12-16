@@ -1557,11 +1557,7 @@ class VoiceWindow:
                     self.right_ctrl.limit_stopped = False
                     self.right_ctrl.begin_stop(code)
                 elif self.right_ctrl.tapped_recording and self.state == WindowState.RECORD:
-                    self.right_ctrl.tapped_recording = False
                     self.right_ctrl.begin_stop(code)
-                    self.pause()
-                    if self.state == WindowState.PAUSE and self.audio is not None and self.audio.segments:
-                        self.transcribe()
                 elif self.state == WindowState.PAUSE and self.audio.segments == 0:
                     token = self.right_ctrl.begin_hold(code, time.monotonic())
                     self.right_ctrl.timer_id = GLib.timeout_add(
@@ -1614,6 +1610,11 @@ class VoiceWindow:
                 pressed_at = self.right_ctrl.pressed_at
                 self.right_ctrl.clear_press()
                 if stopping_toggle:
+                    if self.right_ctrl.tapped_recording and self.state == WindowState.RECORD:
+                        self.right_ctrl.tapped_recording = False
+                        self.pause()
+                        if self.state == WindowState.PAUSE and self.audio is not None and self.audio.segments:
+                            self.transcribe()
                     return
                 if ended_hold:
                     if self.state == WindowState.RECORD and self.record_key == code:

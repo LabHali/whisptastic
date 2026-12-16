@@ -29,7 +29,7 @@ Leisten.
 | Taste | Macht |
 | --- | --- |
 | **Space** | hängt vom Space-Modus ab (unten), reagiert beim Drücken |
-| **Rechte Strg** | im bereiten Fenster ohne vorherige Abschnitte: kurzes Tippen (< 250 ms) startet freihändig, der nächste Einzeldruck beendet und erkennt; Halten ab 250 ms nimmt bis zum Loslassen auf und erkennt einmal lokal (in den Einstellungen abschaltbar) |
+| **Rechte Strg** | im bereiten Fenster ohne vorherige Abschnitte: kurzes Tippen (< 250 ms) startet freihändig, der nächste einzelne Tipp beendet und erkennt beim Loslassen; Kürzel wie Strg+C lassen die Aufnahme weiterlaufen; Halten ab 250 ms nimmt bis zum Loslassen auf und erkennt einmal lokal (in den Einstellungen abschaltbar) |
 | **Enter** | startet freihändig, oder beendet und erkennt den Text |
 | **Rücktaste** | verwirft die Aufnahme, auch während der Erkennung. Ab 30 s Audio: zweimal innerhalb von 2,5 s drücken |
 | **M** | nächster Space-Modus |

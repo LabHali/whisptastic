@@ -16,7 +16,7 @@ Use the issue forms. Please do not paste code, patches, scripts or long logs. Sh
 `./install.sh --check` are fine.
 
 Before you post, remove anything private: user names, paths in your home folder, device names, serial numbers,
-Bluetooth addresses.
+Bluetooth addresses, recordings, transcripts, and other personal raw data. Share only the shortest relevant error excerpt; do not paste full logs.
 
 Security issues go privately through **Security › Report a vulnerability**, never as a public issue. See
 [SECURITY.md](SECURITY.md).
@@ -38,9 +38,10 @@ Sehr willkommen, in eigenen Worten:
   auf eigene Art und im eigenen Tempo, ohne Zusage.
 - **Testberichte** von Distributionen, Desktops, Grafikkarten und Agenten, die noch nicht getestet sind.
 
-Bitte die Issue-Formulare nutzen und keinen Code, keine Patches, Skripte oder langen Logs einfügen. Kurze
-Fehlermeldungen und die Ausgabe von `./install.sh --check` sind in Ordnung. Vorher Privates entfernen: Benutzernamen,
-Pfade im Home-Ordner, Gerätenamen, Seriennummern, Bluetooth-Adressen.
+Bitte die Issue-Formulare nutzen und keinen Code, keine Patches, Skripte oder langen Logs einfügen. Nur den kürzesten
+relevanten Fehlerauszug teilen, keine vollständigen Logs, Aufnahmen, Transkripte oder sonstigen persönlichen Rohdaten.
+Vorher Privates entfernen: Benutzernamen, Pfade im Home-Ordner, Gerätenamen, Seriennummern und Bluetooth-Adressen.
+Kurze Fehlermeldungen und die Ausgabe von `./install.sh --check` sind in Ordnung.
 
 Sicherheitslücken nur privat über **Security › Report a vulnerability** melden, siehe [SECURITY.md](SECURITY.md).
 

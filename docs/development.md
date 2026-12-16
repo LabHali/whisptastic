@@ -10,9 +10,10 @@ VOICE_INTEGRATION=1 /usr/bin/python3 -B -m unittest -v  # plus real recognition 
 ./install.sh --check                                    # check the installation
 ```
 
-GitHub runs the unit tests on every push ([tests.yml](../.github/workflows/tests.yml)): Fedora 44, Debian 13,
+GitHub runs the unit tests only on pushes ([tests.yml](../.github/workflows/tests.yml)): Fedora 44, Debian 13,
 Ubuntu 24.04 and Arch Linux, each in a container, GTK on a headless Wayland compositor (weston), no mic, no models, no
-network from the tests. The same job checks the shell scripts and the model catalog.
+network from the tests. The same job runs `bash -n` on `install.sh` and all eight launchers in `bin/`, checks the
+JavaScript harness, and validates the model catalog; a syntax error in any launcher fails the job.
 
 Covered: Space modes, start on key down, discard with confirmation, start-up guard, focus loss, failed segments, signal
 loss, the 15 minute limit, GPU to CPU fallback, file size limits, level meter and mute detection, the device list

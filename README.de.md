@@ -5,7 +5,7 @@
 <div align="center">
   <p><strong>Lokales Diktat für Linux mit Wayland und PipeWire.</strong></p>
   <p>
-    Kopiere Text aus dem eigenen Fenster oder füge ihn als bearbeitbaren Entwurf in eines von sechs Coding-Tools im Terminal ein.<br>
+    Kopiere Text aus dem eigenen Fenster oder füge ihn als bearbeitbaren Entwurf in eines von sieben Coding-Tools im Terminal ein.<br>
     PipeWire-Aufnahme in der Sandbox und NVIDIA Parakeet / Whisper über whisper.cpp auf AMD-GPU oder Prozessor.
   </p>
 
@@ -22,7 +22,7 @@
     &nbsp;&nbsp;|&nbsp;&nbsp;
     <a href="#installieren">Installieren</a> ·
     <a href="#ansichten-und-funktionen">Ansichten</a> ·
-    <a href="#sechs-coding-tools-im-terminal">Coding-Tools</a> ·
+    <a href="#sieben-coding-tools-im-terminal">Coding-Tools</a> ·
     <a href="#datenschutz-und-sandboxen">Datenschutz</a> ·
     <a href="#fehlerhilfe">Fehlerhilfe</a>
   </p>
@@ -74,9 +74,9 @@ Wenn `./install.sh --check` fehlende Pakete meldet, installiere sie mit dem ange
 
 Whisptastic ist ein **lokales Diktat-Werkzeug für Linux**. Es nimmt deine Stimme auf und macht daraus **auf deinem eigenen Rechner** Text, ohne Cloud-Transkription und ohne Netzwerkzugriff beim Diktieren.
 
-Whisptastic nimmt lokal auf und sendet den Entwurf nicht ab. Nutze es eigenständig als Diktatfenster mit Kopieren-Knopf oder verbunden mit einem von sechs Coding-Tools im Terminal, in denen der Text als bearbeitbarer Entwurf im Eingabefeld landet. Du liest, korrigierst und drückst selbst Enter. Das Zielprogramm, in das du einfügst, kann den Text nach dem Einfügen oder Abschicken speichern, protokollieren oder versenden.
+Whisptastic nimmt lokal auf und sendet den Entwurf nicht ab. Nutze es eigenständig als Diktatfenster mit Kopieren-Knopf oder verbunden mit einem von sieben Coding-Tools im Terminal, in denen der Text als bearbeitbarer Entwurf im Eingabefeld landet. Du liest, korrigierst und drückst selbst Enter. Das Zielprogramm, in das du einfügst, kann den Text nach dem Einfügen oder Abschicken speichern, protokollieren oder versenden.
 
-„Coding-Tools im Terminal“ meint hier gezielt die Eingabefelder von **OpenCode**, **Aider**, **Pi**, **OMP**, **Claude Code** und **Codex**, also keine allgemeine Agenten-Schnittstelle, keine Sprachsteuerung für Befehle und keinen eigenen Modell-Client. Weil Whisptastic nur den Entwurf schreibt, kann die gesamte Kette auf Wunsch lokal bleiben: **OpenCode** und **Aider** lassen sich mit einem lokalen Modell betreiben (zum Beispiel über Ollama, siehe [Lokale Modelle](docs/de/einrichtung.md#lokale-modelle)), und das eigenständige Fenster arbeitet mit jeder lokalen Anwendung zusammen. Weitere Integrationen sind geplant, siehe [Roadmap](#roadmap).
+„Coding-Tools im Terminal“ meint hier gezielt die Eingabefelder von **OpenCode**, **Aider**, **Pi**, **OMP**, **Claude Code**, **Codex** und **Antigravity CLI**, also keine allgemeine Agenten-Schnittstelle, keine Sprachsteuerung für Befehle und keinen eigenen Modell-Client. Weil Whisptastic nur den Entwurf schreibt, kann die gesamte Kette auf Wunsch lokal bleiben: **OpenCode** und **Aider** lassen sich mit einem lokalen Modell betreiben (zum Beispiel über Ollama, siehe [Lokale Modelle](docs/de/einrichtung.md#lokale-modelle)), und das eigenständige Fenster arbeitet mit jeder lokalen Anwendung zusammen. Weitere Integrationen sind geplant, siehe [Roadmap](#roadmap).
 
 ## Ansichten und Funktionen
 
@@ -147,7 +147,7 @@ Whisptastic nimmt lokal auf und sendet den Entwurf nicht ab. Nutze es eigenstän
 - **Eigenes Wörterbuch & gesprochene Zeichen:** Schreibhinweise für Whisper oder Ersetzungen `gehört -> Wort` für alle Modelle (`~/.config/whisptastic/dictionary.txt`). Eingebaute gesprochene Zeichen (`Schrägstrich` → `/`, `umgekehrter Schrägstrich` → `\`, `Prozentzeichen` → `%`) lassen sich abschalten.
 - **Hardware & Fehlertöne:** Unter *Hardware* zwischen AMD-Vulkan-GPU und CPU-Threads umschalten und die mitgelieferten KDE-Ocean-Fehlertöne wählen oder stumm schalten.
 
-## Sechs Coding-Tools im Terminal
+## Sieben Coding-Tools im Terminal
 
 Jedes unterstützte Coding-Tool erhält den Text über seinen eigenen offiziellen Entwurfsweg. Whisptastic tippt nie Zeichen ins Terminal und drückt nie Enter.
 
@@ -206,7 +206,7 @@ Jedes unterstützte Coding-Tool erhält den Text über seinen eigenen offizielle
 | **OMP** | `omp` (nach Neustart) | `/voice-local`, <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Erweiterung → `setEditorText()` |
 | **Claude Code** | `whisptastic-agent claude` | <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Relay → `Strg+G` externer Editor |
 | **Codex** | `codex-voice` | <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Relay → `Strg+G` externer Editor |
-| **Antigravity CLI** | `agy-voice` | <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Relay → `Strg+G` externer Editor |
+| **Antigravity CLI** | `agy-voice` (Übergabe noch nicht live getestet) | <kbd>Strg+Alt+V</kbd> oder <kbd>Meta+Leertaste</kbd> | Relay → `Strg+G` externer Editor |
 
 **Zu den Diktatkürzeln (mit `whisptastic --key-test` prüfen):**
 
@@ -219,6 +219,7 @@ Jedes unterstützte Coding-Tool erhält den Text über seinen eigenen offizielle
 | Taste | Aktion |
 | --- | --- |
 | <kbd>Space</kbd> | Aufnehmen, pausieren, weiter (je nach gewähltem Space-Modus) |
+| <kbd>Rechte Strg</kbd> | Im bereiten Fenster ohne vorherige Abschnitte: kurz tippen startet freihändig, der nächste Einzeldruck beendet; ab 250 ms halten nimmt bis zum Loslassen auf und erkennt einmal |
 | <kbd>Enter</kbd> | Freihändig starten oder beenden und Text erkennen |
 | <kbd>Rücktaste</kbd> | Aufnahme verwerfen (ab 30 s Audio zweimal binnen 2,5 s drücken) |
 | <kbd>M</kbd> | Space-Modus wechseln |
@@ -309,7 +310,7 @@ Danach in Pi `/reload` ausführen, OMP neu starten und Sitzungen mit `*-voice`-S
 
 1. Whisptastic schließen.
 2. `~/.local/share/whisptastic/` (enthält auch Whisptastics Engine-Build und Modelle), `~/.config/whisptastic/` und `~/.local/state/whisptastic/` entfernen.
-3. `~/.local/bin/whisptastic`, `~/.local/bin/whisptastic-agent`, `~/.local/bin/codex-voice`, `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`, `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`, `~/.pi/agent/extensions/whisptastic.ts` und `~/.omp/agent/extensions/whisptastic.ts` entfernen.
+3. `~/.local/bin/whisptastic`, `~/.local/bin/whisptastic-agent`, `~/.local/bin/codex-voice`, `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`, `~/.local/bin/agy-voice`, `~/.local/bin/pi-voice`, `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`, `~/.pi/agent/extensions/whisptastic.ts` und `~/.omp/agent/extensions/whisptastic.ts` entfernen.
 4. Optional: Falls eine ältere Version `~/.local/src/whisper.cpp/` angelegt hat, nur entfernen, wenn darin keine eigenen Daten liegen.
 5. In Pi `/reload` ausführen sowie OMP und alle `*-voice`-Sitzungen neu starten.
 

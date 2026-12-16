@@ -146,7 +146,7 @@ it (Konsole). Check with `whisptastic --key-test`; `Ctrl+Alt+V` is the default s
 
 ### Antigravity CLI
 
-Start Antigravity CLI with `agy-voice` instead of `agy`. All arguments pass through. Press **Meta+Space** or
+Start Antigravity CLI with `agy-voice` instead of `agy`. All arguments pass through. The handover has not yet been live-tested. Press **Meta+Space** or
 **Ctrl+Alt+V** in the input field. The relay presses **Ctrl+G**, Antigravity's own key for its external editor
 (`$VISUAL`), and `draft-editor` appends the dictation to the draft file in the session's private `$TMPDIR`. Ctrl+G
 pressed by you keeps opening your normal editor.
@@ -284,7 +284,7 @@ list installed on your machine):
 2. Delete `~/.local/share/whisptastic/` (this holds the program, its own whisper.cpp engine under `engine/`, and its
    models under `models/`), `~/.config/whisptastic/` and `~/.local/state/whisptastic/`.
 3. Delete the Whisptastic-owned launchers and entries you installed: `~/.local/bin/whisptastic`,
-   `~/.local/bin/whisptastic-agent`, `~/.local/bin/codex-voice`, `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`,
+   `~/.local/bin/whisptastic-agent`, `~/.local/bin/codex-voice`, `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`, `~/.local/bin/agy-voice`, `~/.local/bin/pi-voice`,
    `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`,
    `~/.pi/agent/extensions/whisptastic.ts`, `~/.omp/agent/extensions/whisptastic.ts`.
 4. If you previously installed an older version that used `~/.local/src/whisper.cpp/`: check first that no other tool

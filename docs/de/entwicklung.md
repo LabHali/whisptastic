@@ -10,9 +10,10 @@ VOICE_INTEGRATION=1 /usr/bin/python3 -B -m unittest -v  # plus echte Erkennung m
 ./install.sh --check                                    # Installation prüfen
 ```
 
-GitHub lässt die Unit-Tests bei jedem Push laufen ([tests.yml](../../.github/workflows/tests.yml)): Fedora 44,
+GitHub lässt die Unit-Tests nur bei einem Push laufen ([tests.yml](../../.github/workflows/tests.yml)): Fedora 44,
 Debian 13, Ubuntu 24.04 und Arch Linux, jeweils im Container, GTK auf einem Wayland-Compositor ohne Bildschirm
-(weston), ohne Mikro, ohne Modelle, ohne Netzwerk aus den Tests. Derselbe Job prüft die Shell-Skripte und den Modellkatalog.
+(weston), ohne Mikro, ohne Modelle, ohne Netzwerk aus den Tests. Derselbe Job prüft `install.sh`, alle acht Starter
+in `bin/`, das JavaScript-Harness und den Modellkatalog; ein Syntaxfehler in einem Starter lässt den Job fehlschlagen.
 
 Abgedeckt: Space-Modi, Start beim Drücken, Verwerfen mit Rückfrage, Startschutz, Fokusverlust, ausgefallene Abschnitte,
 Signalverlust, das 15-Minuten-Limit, Rückfall von Grafikkarte auf Prozessor, Dateigrößen-Limits, Pegelanzeige und

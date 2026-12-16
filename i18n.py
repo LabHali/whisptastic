@@ -29,6 +29,8 @@ STRINGS = {
     'view.pill': {'en': 'Mini', 'de': 'Mini'},
     'tip.settings': {'en': 'Settings (S)', 'de': 'Einstellungen (S)'},
     'tip.record': {'en': 'Record / pause (Space)', 'de': 'Aufnahme / Pause (Space)'},
+    'tip.record_rctrl': {'en': 'Record / pause (Space · Right Ctrl: tap or hold)',
+                         'de': 'Aufnahme / Pause (Space · Rechte Strg: tippen oder halten)'},
     'tip.done': {'en': 'Done (Enter)', 'de': 'Fertig (Enter)'},
     'tip.studio': {'en': 'Standard view (P) · Esc discards', 'de': 'Standardansicht (P) · Esc verwirft'},
     'tip.modes': {'en': 'What the Space key does · M switches', 'de': 'Was die Leertaste tut · M wechselt'},
@@ -46,6 +48,8 @@ STRINGS = {
     'key.new': {'en': 'New', 'de': 'Neu'},
     'tip.again': {'en': 'Insert the last dictation again (R)', 'de': 'Letztes Diktat erneut einfügen (R)'},
     'key.discard': {'en': 'Discard', 'de': 'Verwerfen'},
+    'key.right_ctrl': {'en': 'Right Ctrl', 'de': 'Rechte Strg'},
+    'hint.right_ctrl': {'en': 'Tap or hold to talk', 'de': 'Tippen oder halten zum Sprechen'},
     # Space key modes: named after what Space does, so they explain themselves
     'mode.pause': {'en': 'Space pauses', 'de': 'Space pausiert'},
     'mode.tap': {'en': 'Space finishes', 'de': 'Space beendet'},
@@ -141,6 +145,28 @@ STRINGS = {
     'row.model': {'en': 'Model', 'de': 'Modell'},
     'row.gpu': {'en': 'Use graphics card', 'de': 'Grafikkarte verwenden'},
     'row.space': {'en': 'Space key', 'de': 'Leertaste'},
+    'row.right_ctrl': {'en': 'Right Ctrl in window', 'de': 'Rechte Strg im Fenster'},
+    'sub.right_ctrl': {'en': 'Tap starts hands-free · hold (250 ms) transcribes on release',
+                       'de': 'Tippen startet freihändig · Halten (250 ms) erkennt beim Loslassen'},
+    'info.right_ctrl.tip': {'en': 'How does Right Ctrl work?', 'de': 'Wie funktioniert die rechte Strg?'},
+    'info.right_ctrl.note': {'en': 'Works only in the active Whisptastic window, independent of the terminal dictation key '
+                                   'and Space modes. Never sends automatically.',
+                             'de': 'Gilt nur im aktiven Whisptastic-Fenster, unabhängig von der Diktiertaste im Terminal '
+                                   'und den Space-Modi. Schickt nichts automatisch ab.'},
+    'info.right_ctrl.tap': {'en': 'Tap', 'de': 'Tippen'},
+    'info.right_ctrl.tap.text': {'en': 'A short tap under 250 ms starts hands-free recording; the next single press stops '
+                                       'and transcribes.',
+                                 'de': 'Kurzes Antippen unter 250 ms startet freihändig; der nächste Einzeldruck beendet '
+                                       'und erkennt.'},
+    'info.right_ctrl.hold': {'en': 'Hold', 'de': 'Halten'},
+    'info.right_ctrl.hold.text': {'en': 'Holding for 250 ms records until release, then transcribes once locally.',
+                                  'de': 'Ab 250 ms Halten nimmt Whisptastic bis zum Loslassen auf und erkennt dann einmal '
+                                        'lokal.'},
+    'info.right_ctrl.guard': {'en': 'Safety', 'de': 'Schutz'},
+    'info.right_ctrl.guard.text': {'en': 'Shortcuts like Ctrl+C, left Ctrl, open menus and focus loss start nothing and '
+                                         'never hand over automatically.',
+                                   'de': 'Kombinationen wie Strg+C, linke Strg, offene Menüs und Fokusverlust starten '
+                                         'nichts und übergeben nichts automatisch.'},
     'row.view': {'en': 'View on open', 'de': 'Ansicht beim Öffnen'},
     'sub.view': {'en': 'Standard shows details, Mini stays small', 'de': 'Standard mit Details, Mini ganz klein'},
     'row.position': {'en': 'Position', 'de': 'Position'},

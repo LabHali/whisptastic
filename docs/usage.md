@@ -28,6 +28,7 @@ view by itself. Light and dark follow the system, also while the window is open 
 | Key | Does |
 | --- | --- |
 | **Space** | depends on the Space mode (below), reacts on key down |
+| **Right Ctrl** | in the ready window without earlier segments: a short tap (< 250 ms) starts hands-free and the next single press finishes and transcribes; holding from 250 ms on records until release and transcribes once locally (can be turned off in Settings) |
 | **Enter** | starts hands-free, or finishes and transcribes |
 | **Backspace** | discards the recording, also during transcription. From 30 s of audio: press twice within 2.5 s |
 | **M** | next Space mode |
@@ -51,7 +52,7 @@ Shown at the top of the window, saved for next time.
 - The live dot pulses once sound really arrives, about 0.2 s after the start. Talk from then on.
 - Keys are ignored for 0.4 s after the window opens, so a Space still being typed into the terminal does not start the mic.
 - Switching to another window: recording and transcription go on and the draft still arrives. In **Hold Space** mode
-  switching windows pauses, because releasing means stop.
+  and during **Right Ctrl** dictation (hold and hands-free tap), switching windows pauses without auto-transcribing so the microphone never stays open unseen.
 - Max **15 minutes** per dictation. A hint shows 1 minute before. At 15:00 Whisptastic pauses and Enter transcribes.
   Paused recordings do not expire.
 - If one segment fails (device unplugged, signal lost) only that segment is lost.
@@ -94,6 +95,7 @@ Invalid values are ignored, the default applies.
 | `gpu` | `true`, `false` | `true`, falls back to the CPU without a suitable card |
 | `threads` | 1 to 64, capped at the usable CPU threads | `4`, only used without GPU |
 | `space_mode` | `"pause"`, `"tap"`, `"hold"` | `"pause"` |
+| `right_ctrl_dictation` | `true`, `false` | `true`, Right Ctrl in the active dictation window (tap or hold from 250 ms) |
 | `start_view` | `"studio"` (standard), `"pill"` (mini) | `"studio"` |
 | `placement` | `"top"`, `"center"`, `"bottom"`, `"last"` | `"last"`, where you dragged it last |
 | `position` | 0 to 1, horizontal centre as share of the screen width | `0.5` |

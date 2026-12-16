@@ -29,6 +29,7 @@ Leisten.
 | Taste | Macht |
 | --- | --- |
 | **Space** | hängt vom Space-Modus ab (unten), reagiert beim Drücken |
+| **Rechte Strg** | im bereiten Fenster ohne vorherige Abschnitte: kurzes Tippen (< 250 ms) startet freihändig, der nächste Einzeldruck beendet und erkennt; Halten ab 250 ms nimmt bis zum Loslassen auf und erkennt einmal lokal (in den Einstellungen abschaltbar) |
 | **Enter** | startet freihändig, oder beendet und erkennt den Text |
 | **Rücktaste** | verwirft die Aufnahme, auch während der Erkennung. Ab 30 s Audio: zweimal innerhalb von 2,5 s drücken |
 | **M** | nächster Space-Modus |
@@ -52,7 +53,7 @@ Oben im Fenster, werden gespeichert.
 - Der Live-Punkt pulsiert, sobald wirklich Ton ankommt, etwa 0,2 s nach dem Start. Ab dann sprechen.
 - 0,4 s nach dem Öffnen werden Tasten ignoriert, damit ein Space, das noch ins Terminal getippt wird, nicht das Mikro startet.
 - Wechsel in ein anderes Fenster: Aufnahme und Erkennung laufen weiter, der Entwurf kommt trotzdem an. Im Modus
-  **Space halten** pausiert der Fensterwechsel, weil Loslassen Stopp heißt.
+  **Space halten** sowie bei **Rechter Strg** (Halten und Freihand) pausiert der Fensterwechsel ohne automatische Übergabe, damit das Mikrofon nicht unbemerkt offen bleibt.
 - Höchstens **15 Minuten** pro Diktat. 1 Minute vorher kommt ein Hinweis. Bei 15:00 pausiert Whisptastic, Enter erkennt den
   Text. Pausierte Aufnahmen laufen nicht ab.
 - Fällt ein Abschnitt aus (Gerät abgezogen, Signal weg), geht nur dieser Abschnitt verloren.
@@ -96,6 +97,7 @@ Oben im Fenster, werden gespeichert.
 | `gpu` | `true`, `false` | `true`, ohne passende Karte Rückfall auf den Prozessor |
 | `threads` | 1 bis 64, begrenzt auf die nutzbaren Prozessor-Threads | `4`, nur ohne Grafikkarte genutzt |
 | `space_mode` | `"pause"`, `"tap"`, `"hold"` | `"pause"` |
+| `right_ctrl_dictation` | `true`, `false` | `true`, rechte Strg im aktiven Diktierfenster (Tippen oder Halten ab 250 ms) |
 | `start_view` | `"studio"` (Standard), `"pill"` (Mini) | `"studio"` |
 | `placement` | `"top"`, `"center"`, `"bottom"`, `"last"` | `"last"`, wo du es zuletzt hingezogen hast |
 | `position` | 0 bis 1, waagerechte Mitte als Anteil der Bildschirmbreite | `0.5` |

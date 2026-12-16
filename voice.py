@@ -62,6 +62,8 @@ MODIFIERS = (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK |
              Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.SHIFT_MASK)
 RESET = (Gdk.KEY_BackSpace,)
 ACTIVATION_GRACE = 0.4  # s after the window first gets focus in which keys are ignored
+RIGHT_CTRL_HOLD_MS = 250  # < 250 ms is a tap (hands-free toggle), >= 250 ms is hold-to-talk
+RIGHT_CTRL_HOLD_SECONDS = RIGHT_CTRL_HOLD_MS / 1000.0
 RESET_CONFIRM_SECONDS = 30  # from this much audio on, Backspace must be pressed twice
 RESET_CONFIRM_WINDOW = 2.5  # s to press Backspace the second time
 LIMIT_WARNING = 60  # s before the total limit a warning appears
@@ -188,6 +190,12 @@ def load_settings():
 def spoken_symbols(settings):
     """Spoken symbols on or off. Only true/false count, as for gpu: another type, written by hand, keeps the default."""
     value = settings.get('spoken_symbols')
+    return value if isinstance(value, bool) else True
+
+
+def right_ctrl_dictation(settings):
+    """Right Ctrl dictation in the active window. Only true/false count; anything else keeps the default."""
+    value = settings.get('right_ctrl_dictation')
     return value if isinstance(value, bool) else True
 
 
@@ -579,8 +587,76 @@ class ConfirmGuard:
         return True
 
 
+class RightCtrlGesture:
+    """Window-local Right Ctrl dictation state: tap (<250 ms) toggles hands-free; hold (>=250 ms) transcribes on release."""
+
+    def __init__(self):
+        self.keycode = None
+        self.token = 0
+        self.pressed_at = 0.0
+        self.hold_started = False
+        self.stopping_toggle = False
+        self.timer_id = None
+        self.tapped_recording = False
+        self.limit_stopped = False
+
+    @property
+    def active(self):
+        return self.keycode is not None
+
+    def matches(self, token):
+        return self.keycode is not None and self.token == token
+
+    def cancel_timer(self):
+        if self.timer_id is not None:
+            timer_id, self.timer_id = self.timer_id, None
+            try:
+                GLib.source_remove(timer_id)
+            except (ValueError, GLib.Error):
+                pass
+
+    def begin_hold(self, keycode, now):
+        self.cancel_timer()
+        self.token += 1
+        self.keycode = keycode
+        self.pressed_at = now
+        self.hold_started = False
+        self.stopping_toggle = False
+        return self.token
+
+    def begin_stop(self, keycode):
+        self.cancel_timer()
+        self.token += 1
+        self.keycode = keycode
+        self.pressed_at = 0.0
+        self.hold_started = False
+        self.stopping_toggle = True
+
+    def clear_press(self):
+        self.cancel_timer()
+        self.token += 1
+        self.keycode = None
+        self.pressed_at = 0.0
+        self.hold_started = False
+        self.stopping_toggle = False
+
+    def reset_all(self):
+        self.clear_press()
+        self.tapped_recording = False
+        self.limit_stopped = False
+
+
 class VoiceWindow:
     again_offered = False  # the relay holds a last dictation that this window may ask for (key R)
+    right_ctrl_enabled = True
+
+    @property
+    def right_ctrl(self):
+        gesture = self.__dict__.get('_right_ctrl')
+        if gesture is None:
+            gesture = RightCtrlGesture()
+            self._right_ctrl = gesture
+        return gesture
 
     @property
     def close_guard(self):
@@ -626,6 +702,7 @@ class VoiceWindow:
         self.activated_at = 0.0
         self._close_guard = ConfirmGuard()
         self._reset_guard = ConfirmGuard()
+        self._right_ctrl = RightCtrlGesture()
         self.held = set()
         self.pending_action = None
         self.space_mode = 'tap'
@@ -670,6 +747,7 @@ class VoiceWindow:
         self.drag_start = None
         self.drag_offset = None
         settings = load_settings()
+        self.right_ctrl_enabled = right_ctrl_dictation(settings)
         self.position = share(settings.get('position'), DEFAULT_POSITION)
         self.lift = share(settings.get('lift'), None)  # bottom margin as share of the free height
         self.placement = settings.get('placement', DEFAULT_PLACEMENT)
@@ -787,7 +865,7 @@ class VoiceWindow:
         more.connect('clicked', self.mic_settings_clicked)
         menu.append(more)
         self.mic_popover = Gtk.Popover(child=menu, has_arrow=False, css_classes=['voice-mic-popover'])
-        self.mic_popover.connect('show', lambda *_: self.fill_mic_menu())
+        self.mic_popover.connect('show', self._on_mic_menu_show)
         self.mic_chip = Gtk.MenuButton(child=chip, popover=self.mic_popover, focusable=False,
                                        valign=Gtk.Align.CENTER, css_classes=['voice-chip'])
         header.append(self.mic_chip)
@@ -863,12 +941,19 @@ class VoiceWindow:
         studio.append(self.box)
 
         self.controls = Gtk.Box(spacing=16, css_classes=['voice-footer'])
+        hints = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER)
+        primary_hints = Gtk.Box(spacing=16)
         space, self.space_hint = key_hint('Space', '')
-        self.controls.append(space)
+        primary_hints.append(space)
         new, self.new_hint = key_hint('⌫', t('key.new'))
-        self.controls.append(new)
+        primary_hints.append(new)
         discard, self.discard_hint = key_hint('Esc', t('key.discard'))
-        self.controls.append(discard)
+        primary_hints.append(discard)
+        hints.append(primary_hints)
+        self.right_ctrl_hint_box, self.right_ctrl_hint = key_hint(t('key.right_ctrl'), t('hint.right_ctrl'))
+        self.right_ctrl_key_label = self.right_ctrl_hint_box.get_first_child()
+        hints.append(self.right_ctrl_hint_box)
+        self.controls.append(hints)
         self.controls.append(Gtk.Box(hexpand=True))
         # Same two round actions as the pill: record/pause and the accent check mark for "Fertig".
         actions = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
@@ -1155,11 +1240,31 @@ class VoiceWindow:
         for wave in (self.wave, self.pill_wave):
             wave.update_property([Gtk.AccessibleProperty.LABEL], [t('a11y.level')])
         for button, key in ((self.compact_button, 'tip.compact'), (self.settings_button, 'tip.settings'),
-                            (self.studio_record, 'tip.record'), (self.record_button, 'tip.record'),
                             (self.done_button, 'tip.done'), (self.pill_done, 'tip.done'),
                             (self.studio_button, 'tip.studio'), (self.close_button, 'tip.close')):
             button.set_tooltip_text(t(key))
             button.update_property([Gtk.AccessibleProperty.LABEL], [t(key).split(' (')[0]])
+        self.refresh_right_ctrl_hints()
+
+    def refresh_right_ctrl_hints(self):
+        """Show or hide the Right Ctrl hints in Standard and Mini views."""
+        if hasattr(self, 'right_ctrl_key_label'):
+            self.right_ctrl_key_label.set_text(t('key.right_ctrl'))
+            self.right_ctrl_hint.set_text(t('hint.right_ctrl'))
+            self.right_ctrl_hint_box.set_visible(self.right_ctrl_enabled)
+        record_tip = t('tip.record_rctrl' if self.right_ctrl_enabled else 'tip.record')
+        for button in (getattr(self, 'studio_record', None), getattr(self, 'record_button', None)):
+            if button is not None:
+                button.set_tooltip_text(record_tip)
+                button.update_property([Gtk.AccessibleProperty.LABEL], [record_tip.split(' (')[0]])
+
+    def set_right_ctrl_enabled(self, enabled):
+        self.right_ctrl_enabled = bool(enabled)
+        if not self.right_ctrl_enabled:
+            self._cancel_right_ctrl_press(pause_hold=False)
+            self.right_ctrl.tapped_recording = False
+            self.right_ctrl.limit_stopped = False
+        self.refresh_right_ctrl_hints()
 
     def set_language(self, code):
         """Settings changed the interface language: switch now, without restarting."""
@@ -1201,6 +1306,8 @@ class VoiceWindow:
         """Pill button: same as Space in the pause mode (start, pause, continue)."""
         if self.pending_action is not None or self.audio is None or not self.input_ready():
             return
+        self.right_ctrl.clear_press()
+        self.right_ctrl.tapped_recording = False
         try:
             if self.state == 'record':
                 self.pause()
@@ -1213,6 +1320,8 @@ class VoiceWindow:
         """Fertig button: same as Enter (stop if needed, then transcribe)."""
         if self.pending_action is not None or self.audio is None or not self.input_ready():
             return
+        self.right_ctrl.clear_press()
+        self.right_ctrl.tapped_recording = False
         try:
             if self.state == 'record':
                 self.pause()
@@ -1235,6 +1344,7 @@ class VoiceWindow:
             audio.close()
 
     def finish(self, code=1):
+        self.right_ctrl.reset_all()
         self.exit_code = code
         self._transition(WindowState.CLOSED)
         self.loop.quit()
@@ -1262,16 +1372,48 @@ class VoiceWindow:
         self.finish()
         return True
 
+    def _cancel_right_ctrl_press(self, pause_hold=False):
+        was_hold = (self.right_ctrl.active and self.right_ctrl.hold_started
+                    and not self.right_ctrl.stopping_toggle)
+        self.right_ctrl.clear_press()
+        if pause_hold and was_hold and self.state == WindowState.RECORD:
+            self.pause()
+        elif self.state == WindowState.PAUSE and self.pending_action is None:
+            self.mode_selector.set_sensitive(True)
+
+    def _right_ctrl_hold_timeout(self, token):
+        gesture = self.right_ctrl
+        if not gesture.matches(token) or gesture.hold_started or gesture.stopping_toggle:
+            return False
+        gesture.timer_id = None
+        if (not self.right_ctrl_enabled or gesture.keycode not in self.held
+                or not self.window.is_active() or not self.window.get_visible()
+                or self.menu_open() or self.pending_action is not None
+                or self.state != WindowState.PAUSE or self.audio is None or self.audio.segments != 0):
+            gesture.clear_press()
+            if self.state == WindowState.PAUSE and self.pending_action is None:
+                self.mode_selector.set_sensitive(True)
+            return False
+        gesture.hold_started = True
+        try:
+            self.start_recording(gesture.keycode, Gdk.KEY_Control_R)
+        except Exception as exc:  # noqa: BLE001 - any failure must stop audio, never leave the mic on
+            gesture.clear_press()
+            self.recover(exc)
+        return False
+
     def focus_changed(self, *_):
         if self.window.is_active():
             if not self.active_once:
                 self.activated_at = time.monotonic()
             self.active_once = True
             return
-        # Push-to-talk means "release = microphone off". The release now goes to another window,
-        # so pause right away instead of recording unseen. Tap/pause modes keep recording on purpose.
+        # Push-to-talk and Right Ctrl dictation stop on focus loss without auto-transcribing,
+        # so the microphone never stays open unseen. Space tap/pause modes keep recording on purpose.
+        was_rctrl_tap = self.right_ctrl.tapped_recording
+        self.right_ctrl.reset_all()
         try:
-            if self.state == 'record' and (self.record_key is not None or self.space_mode == 'hold'):
+            if self.state == 'record' and (self.record_key is not None or self.space_mode == 'hold' or was_rctrl_tap):
                 self.pause()
         except Exception as exc:  # noqa: BLE001 - any failure must stop audio, never leave the mic on
             self.fail(exc)
@@ -1281,8 +1423,11 @@ class VoiceWindow:
         if self.pending_action is not None:
             self.pending_action = None
             self.mode_selector.set_sensitive(self.state == 'pause')
+        elif self.state == 'pause':
+            self.mode_selector.set_sensitive(True)
 
     def fail(self, exc):
+        self.right_ctrl.reset_all()
         self._transition(WindowState.ERROR)
         try:
             self.close_audio()
@@ -1314,6 +1459,7 @@ class VoiceWindow:
             return
         self.record_key = None
         self.pending_action = None
+        self.right_ctrl.reset_all()
         self._transition(WindowState.PAUSE)
         reason = str(exc) if isinstance(exc, VoiceError) else t('error.recording')
         self.present_state(t('state.paused'), t('status.segment_lost'), t('detail.kept', reason=reason),
@@ -1333,6 +1479,7 @@ class VoiceWindow:
             return
         self.pending_action = None
         self.record_key = None
+        self.right_ctrl.reset_all()
         self.close_guard.disarm()
         self.payload = None
         self.last_progress = None
@@ -1353,6 +1500,11 @@ class VoiceWindow:
 
     def press(self, _keys, key, code, mods):
         if self.menu_open():
+            if self.right_ctrl.active:
+                try:
+                    self._cancel_right_ctrl_press(pause_hold=True)
+                except Exception as exc:  # noqa: BLE001 - any failure must stop audio, never leave the mic on
+                    self.recover(exc)
             # The window controller runs in the capture phase, before the menu. Keys belong to the open
             # menu: Esc only closes it, Space/Enter must never start or finish a recording behind it.
             if key == Gdk.KEY_Escape:
@@ -1363,6 +1515,8 @@ class VoiceWindow:
         if key == Gdk.KEY_Escape:
             if code in self.held:
                 return True  # held Esc never confirms its own discard question
+            if self.right_ctrl.active:
+                self._cancel_right_ctrl_press(pause_hold=False)
             self.held.add(code)
             self.request_close()
             return True
@@ -1372,6 +1526,12 @@ class VoiceWindow:
             return True  # autorepeat never starts/stops another segment
         if time.monotonic() - self.activated_at < ACTIVATION_GRACE or not self.input_ready():
             return True  # keys still typed into the terminal while the window appeared
+        if self.right_ctrl.active and code != self.right_ctrl.keycode:
+            # Another key pressed with Right Ctrl (e.g. Ctrl+C/V) ends the gesture without auto-transcribing.
+            try:
+                self._cancel_right_ctrl_press(pause_hold=True)
+            except Exception as exc:  # noqa: BLE001 - any failure must stop audio, never leave the mic on
+                self.recover(exc)
         self.held.add(code)
         if not self.window.is_active() or mods & MODIFIERS:
             return True
@@ -1388,6 +1548,25 @@ class VoiceWindow:
             return True
         try:
             if self.pending_action is not None:
+                return True
+            if key == Gdk.KEY_Control_R:
+                if (not self.right_ctrl_enabled or not self.window.get_visible()
+                        or self.right_ctrl.active or len(self.held) != 1):
+                    return True
+                if self.right_ctrl.limit_stopped:
+                    self.right_ctrl.limit_stopped = False
+                    self.right_ctrl.begin_stop(code)
+                elif self.right_ctrl.tapped_recording and self.state == WindowState.RECORD:
+                    self.right_ctrl.tapped_recording = False
+                    self.right_ctrl.begin_stop(code)
+                    self.pause()
+                    if self.state == WindowState.PAUSE and self.audio is not None and self.audio.segments:
+                        self.transcribe()
+                elif self.state == WindowState.PAUSE and self.audio.segments == 0:
+                    token = self.right_ctrl.begin_hold(code, time.monotonic())
+                    self.right_ctrl.timer_id = GLib.timeout_add(
+                        RIGHT_CTRL_HOLD_MS, self._right_ctrl_hold_timeout, token)
+                    self.mode_selector.set_sensitive(False)
                 return True
             if key == Gdk.KEY_m and self.state == 'pause':
                 self.next_mode()
@@ -1429,7 +1608,31 @@ class VoiceWindow:
         if not self.window.is_active() or not down:
             return
         try:
-            if code == self.record_key and self.state == 'record':
+            if self.right_ctrl.active and code == self.right_ctrl.keycode:
+                ended_hold = self.right_ctrl.hold_started
+                stopping_toggle = self.right_ctrl.stopping_toggle
+                pressed_at = self.right_ctrl.pressed_at
+                self.right_ctrl.clear_press()
+                if stopping_toggle:
+                    return
+                if ended_hold:
+                    if self.state == WindowState.RECORD and self.record_key == code:
+                        self.pause()
+                        if self.state == WindowState.PAUSE and self.audio is not None and self.audio.segments:
+                            self.transcribe()
+                    elif self.state == WindowState.PAUSE and self.pending_action is None:
+                        self.mode_selector.set_sensitive(True)
+                else:
+                    elapsed = time.monotonic() - pressed_at
+                    if (elapsed < RIGHT_CTRL_HOLD_SECONDS and self.right_ctrl_enabled
+                            and self.window.get_visible() and not self.menu_open()
+                            and self.pending_action is None and self.state == WindowState.PAUSE
+                            and self.audio is not None and self.audio.segments == 0):
+                        self.right_ctrl.tapped_recording = True
+                        self.start_recording(None, Gdk.KEY_Control_R)
+                    elif self.state == WindowState.PAUSE and self.pending_action is None:
+                        self.mode_selector.set_sensitive(True)
+            elif code == self.record_key and self.state == 'record':
                 self.pause()
             elif self.pending_action is not None and code == self.pending_action[0]:
                 _, action, key = self.pending_action
@@ -1452,6 +1655,14 @@ class VoiceWindow:
                                                   t('tip.microphone_pick')]))
         self.microphone_note = f'{note}: {mic.title}' if note else None
         return mic.name
+
+    def _on_mic_menu_show(self, *_):
+        if self.right_ctrl.active:
+            try:
+                self._cancel_right_ctrl_press(pause_hold=True)
+            except Exception as exc:  # noqa: BLE001 - any failure must stop audio, never leave the mic on
+                self.recover(exc)
+        self.fill_mic_menu()
 
     def fill_mic_menu(self):
         """Fresh device list each time the menu opens; the saved choice carries a check mark."""
@@ -1494,6 +1705,7 @@ class VoiceWindow:
     def open_settings(self):
         if self.state != 'pause' or self.pending_action is not None or self.runtime is None:
             return
+        self.right_ctrl.clear_press()
         from settings_window import SettingsWindow
         SettingsWindow(self).present()
         if self.layered:
@@ -1517,6 +1729,7 @@ class VoiceWindow:
     def pause(self):
         recorded = self.audio.stop()
         self.record_key = None
+        self.right_ctrl.tapped_recording = False
         self.close_guard.disarm()
         self._transition(WindowState.PAUSE)
         self.deadline = None  # recorded audio is never discarded by a timeout; Esc or Backspace does that
@@ -1663,7 +1876,11 @@ class VoiceWindow:
                 total = self.total_seconds()
                 if total >= HOLD_SECONDS - 0.5:
                     # Limit reached: stop the microphone but keep everything for transcription.
+                    was_rctrl_tap = self.right_ctrl.tapped_recording
+                    self.right_ctrl.clear_press()
                     self.pause()
+                    if was_rctrl_tap:
+                        self.right_ctrl.limit_stopped = True
                     self.present_state(t('state.paused'), t('status.limit'),
                                        t('detail.limit', minutes=HOLD_SECONDS // 60),
                                        seconds=self.total_seconds())

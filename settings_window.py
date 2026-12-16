@@ -551,6 +551,13 @@ class SettingsWindow:
         self.mode.set_selected(self.mode_keys.index(main.space_mode))
         self.mode.connect('notify::selected', self.mode_changed)
         _line, self.mode_sub = row(rows, t('row.space'), t(SPACE_SUB[main.space_mode]), self.mode)
+        self.right_ctrl = Gtk.Switch(active=voice.right_ctrl_dictation(self.settings))
+        self.right_ctrl.update_property([Gtk.AccessibleProperty.LABEL], [t('row.right_ctrl')])
+        self.right_ctrl.connect('notify::active', self.right_ctrl_changed)
+        self.right_ctrl_info, self.right_ctrl_card = info_button(t('info.right_ctrl.tip'))
+        fill_info(self.right_ctrl_card, t('row.right_ctrl'), t('info.right_ctrl.note'),
+                  [(t(f'info.right_ctrl.{k}'), t(f'info.right_ctrl.{k}.text')) for k in ('tap', 'hold', 'guard')])
+        row(rows, t('row.right_ctrl'), t('sub.right_ctrl'), self.right_ctrl, self.right_ctrl_info)
         self.view = Gtk.DropDown.new_from_strings([t(f'view.{view}') for view in voice.VIEWS])
         start = self.settings.get('start_view')
         self.view.set_selected(voice.VIEWS.index(start if start in voice.VIEWS else voice.VIEWS[0]))
@@ -700,6 +707,11 @@ class SettingsWindow:
         mode = self.mode_keys[self.mode.get_selected()]
         self.main.mode_buttons[mode].set_active(True)
         self.mode_sub.set_text(t(SPACE_SUB[mode]))
+
+    def right_ctrl_changed(self, switch, _param):
+        active = switch.get_active()
+        self.save(right_ctrl_dictation=active)
+        self.main.set_right_ctrl_enabled(active)
 
     def view_changed(self, *_):
         self.save(start_view=voice.VIEWS[self.view.get_selected()])

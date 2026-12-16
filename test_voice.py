@@ -5463,6 +5463,393 @@ def tearDownModule():
     shutil.rmtree(voice.SETTINGS.parent, ignore_errors=True)  # the private settings folder of this test run
 
 
+class RightCtrlDictationTests(unittest.TestCase):
+    """Window-local Right Ctrl dictation logic (Infinitary 0.8.19 tap=toggle / >=250 ms hold)."""
+
+    RCTRL = voice.Gdk.KEY_Control_R
+    RCTRL_CODE = 105
+    LCTRL = voice.Gdk.KEY_Control_L
+    LCTRL_CODE = 37
+
+    def setUp(self):
+        self.now = 10.0
+        self.next_timer_id = 1
+        self.timers = {}
+        self.w = voice.VoiceWindow.__new__(voice.VoiceWindow)
+        self.w.args = SimpleNamespace(host='Pi', language='de', relay=False)
+        self.w.held = set()
+        self.w.player, self.w.in_fd = Mock(), 0
+        self.w.pending_action = None
+        self.w.space_mode = 'pause'
+        self.w.mode_selector = Mock()
+        self.w.record_key = None
+        self.w.payload = None
+        self.w.ready_at = None
+        self.w.deadline = None
+        self.w.state = voice.WindowState.PAUSE
+        self.w.active_once = True
+        self.w.activated_at = 0.0
+        self.w.shown_at = 0.0
+        self.w.window, self.w.audio, self.w.status, self.w.loop = (Mock() for _ in range(4))
+        self.w.window.is_active.return_value = True
+        self.w.window.get_visible.return_value = True
+        self.w.audio.segments = 0
+        self.w.audio.size = 0
+        self.w.audio.size_since_start = 0
+        self.w.audio.started = 0.0
+        self.w.audio.stop.return_value = True
+        self.w.audio.frames.return_value = None
+        self.w.audio.transcript.return_value = None
+        self.w.progress, self.w.detail, self.w.elapsed = Mock(), Mock(), Mock()
+        self.w.detail.get_text.return_value = ''
+        self.w.present_state = Mock()
+        self.w.meter = voice.LevelMeter()
+        self.w.wave = Mock()
+        self.w.pacer = voice.FramePacer()
+        self.w.settings_button, self.w.hint = Mock(), Mock()
+        self.w.microphone = Mock(return_value='test-mic')
+        self.w.quiet_ticks, self.w.recording_hint, self.w.capture_live = 0, '', False
+        self.w.microphone_note = None
+        self.w.update_progress = Mock()
+        self.w.parent_alive = Mock(return_value=True)
+        self.w.dots, self.w.dot_mode = [], voice.DotMode.IDLE
+        self.w.layered, self.w.margin, self.w.drag_offset = False, None, None
+        self.w.studio_record = Mock()
+        self.w.view, self.w.warned, self.w.dot_ticks = 'studio', set(), set()
+        self.w.handed = False
+        self.w.exit_code = 1
+        self.w.right_ctrl_enabled = True
+
+        self._patches = [
+            patch('voice.time.monotonic', side_effect=lambda: self.now),
+            patch('voice.GLib.timeout_add', side_effect=self._add_timer),
+            patch('voice.GLib.source_remove', side_effect=self._remove_timer),
+            patch('voice.load_settings', return_value={}),
+            patch('voice.dictation_words', return_value=()),
+        ]
+        for p in self._patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _add_timer(self, delay_ms, callback, *args):
+        tid = self.next_timer_id
+        self.next_timer_id += 1
+        self.timers[tid] = (delay_ms, callback, args)
+        return tid
+
+    def _remove_timer(self, tid):
+        self.timers.pop(tid, None)
+        return True
+
+    def fire_timers(self):
+        for tid in list(self.timers):
+            item = self.timers.pop(tid, None)
+            if item is not None:
+                _delay, cb, args = item
+                cb(*args)
+
+    def test_249ms_tap_starts_hands_free_and_next_press_finishes_once(self):
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.w.audio.start.assert_not_called()  # no microphone before 250 ms or release
+        self.assertEqual(len(self.timers), 1)
+        self.now += 0.249
+        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.assertEqual(self.timers, {})
+        self.w.audio.start.assert_called_once()
+        self.assertEqual(self.w.state, voice.WindowState.RECORD)
+        self.assertTrue(self.w.right_ctrl.tapped_recording)
+        self.assertIsNone(self.w.record_key)
+
+        self.w.audio.segments = 1
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.w.audio.stop.assert_called_once()
+        self.w.audio.transcribe.assert_called_once_with('de', voice.engine_options({}), ())
+        self.assertEqual(self.w.state, voice.WindowState.TRANSCRIBE)
+        # Release of the stopping press must not start another recording.
+        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.w.audio.start.assert_called_once()
+
+    def test_250ms_hold_starts_recording_live_dot_waits_for_pcm_and_release_transcribes(self):
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.w.audio.start.assert_not_called()
+        self.now += 0.250
+        self.fire_timers()
+        self.w.audio.start.assert_called_once()
+        self.assertEqual(self.w.state, voice.WindowState.RECORD)
+        self.assertEqual(self.w.record_key, self.RCTRL_CODE)
+        self.assertFalse(self.w.capture_live)
+        self.assertEqual(self.w.dot_mode, voice.DotMode.IDLE)  # present_state is mocked; capture_live stays False
+
+        # First real PCM audio turns capture_live on.
+        self.w.audio.started = self.now
+        self.w.audio.size_since_start = 1600
+        self.assertTrue(self.w.tick())
+        self.assertTrue(self.w.capture_live)
+        self.assertEqual(self.w.dot_mode, voice.DotMode.LIVE)
+
+        self.w.audio.segments = 1
+        self.now += 0.400
+        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.w.audio.stop.assert_called_once()
+        self.w.audio.transcribe.assert_called_once_with('de', voice.engine_options({}), ())
+        self.assertEqual(self.w.state, voice.WindowState.TRANSCRIBE)
+
+        # Bound session receives the draft once, never auto-sends.
+        self.w.audio.transcript.return_value = 'Lokaler Entwurf'
+        self.assertFalse(self.w.tick())
+        self.assertEqual((self.w.exit_code, self.w.payload), (0, 'Lokaler Entwurf'))
+
+    def test_short_or_empty_hold_audio_does_not_transcribe(self):
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.now += 0.250
+        self.fire_timers()
+        self.w.audio.start.assert_called_once()
+        self.w.audio.stop.return_value = False
+        self.w.audio.segments = 0
+        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.w.audio.stop.assert_called_once()
+        self.w.audio.transcribe.assert_not_called()
+        self.assertEqual(self.w.state, voice.WindowState.PAUSE)
+
+    def test_left_ctrl_repeat_shortcuts_menu_and_disabled_start_nothing(self):
+        # Left Ctrl never starts.
+        self.w.press(None, self.LCTRL, self.LCTRL_CODE, 0)
+        self.w.release(None, self.LCTRL, self.LCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.assertEqual(self.timers, {})
+        self.w.audio.start.assert_not_called()
+
+        # Right Ctrl + C before 250 ms cancels gesture and never opens mic.
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.w.press(None, voice.Gdk.KEY_c, 54, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.assertEqual(self.timers, {})
+        self.w.release(None, voice.Gdk.KEY_c, 54, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.w.audio.start.assert_not_called()
+
+        # Right Ctrl + V after hold began stops mic without auto-transcribing; valid audio stays paused.
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.now += 0.250
+        self.fire_timers()
+        self.w.audio.segments = 1
+        self.w.press(None, voice.Gdk.KEY_v, 55, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.w.audio.stop.assert_called_once()
+        self.w.audio.transcribe.assert_not_called()
+        self.assertEqual(self.w.state, voice.WindowState.PAUSE)
+        self.w.release(None, voice.Gdk.KEY_v, 55, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.w.audio.transcribe.assert_not_called()
+
+        # Older paused segments are not started or finished by Right Ctrl.
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.assertEqual(self.timers, {})
+        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.w.audio.transcribe.assert_not_called()
+
+        # Autorepeat starts nothing extra.
+        self.w.audio.segments = 0
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        first_timer = next(iter(self.timers))
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.assertEqual(list(self.timers), [first_timer])
+        self.w.right_ctrl.reset_all()
+        self.w.held.clear()
+
+        # Disabled setting, open menu, and start grace all block Right Ctrl.
+        self.w.right_ctrl_enabled = False
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.assertEqual(self.timers, {})
+        self.w.held.clear()
+
+        self.w.right_ctrl_enabled = True
+        self.w.mic_popover = Mock()
+        self.w.mic_popover.get_visible.return_value = True
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.assertEqual(self.timers, {})
+        self.w.mic_popover.get_visible.return_value = False
+
+        self.w.activated_at = self.now - 0.1
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.assertEqual(self.timers, {})
+
+    def test_focus_loss_stops_hold_and_tap_without_transcribing_or_restarting(self):
+        # Focus loss during hold stops mic, keeps audio paused, never transcribes.
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.now += 0.250
+        self.fire_timers()
+        self.w.audio.segments = 1
+        self.w.window.is_active.return_value = False
+        self.w.focus_changed()
+        self.w.audio.stop.assert_called_once()
+        self.w.audio.transcribe.assert_not_called()
+        self.assertEqual(self.w.state, voice.WindowState.PAUSE)
+        # Returning focus does not restart recording.
+        self.w.window.is_active.return_value = True
+        self.w.focus_changed()
+        self.w.audio.start.assert_called_once()
+
+        # Focus loss during hands-free tap also stops mic without transcribing.
+        self.w.audio.segments = 0
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.now += 0.100
+        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.assertEqual(self.w.state, voice.WindowState.RECORD)
+        self.w.window.is_active.return_value = False
+        self.w.focus_changed()
+        self.assertEqual(self.w.audio.stop.call_count, 2)
+        self.w.audio.transcribe.assert_not_called()
+        self.assertEqual(self.w.state, voice.WindowState.PAUSE)
+        self.assertFalse(self.w.right_ctrl.tapped_recording)
+
+    def test_stale_timer_and_stale_release_never_affect_later_recording(self):
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        stale_token = self.w.right_ctrl.token
+        self.w.window.is_active.return_value = False
+        self.w.focus_changed()
+        self.w.window.is_active.return_value = True
+        self.w.focus_changed()
+        # Stale timer callback from cancelled press must be ignored.
+        self.assertFalse(self.w._right_ctrl_hold_timeout(stale_token))
+        self.w.audio.start.assert_not_called()
+
+        # Start a new tap recording, then send an orphaned/mismatched release: must not stop it.
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.now += 0.100
+        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.assertEqual(self.w.state, voice.WindowState.RECORD)
+        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.assertEqual(self.w.state, voice.WindowState.RECORD)
+        self.w.audio.stop.assert_not_called()
+
+    def test_esc_discard_guard_at_30s_and_15_minute_limit_preserved(self):
+        # Hold recording >= 30 s: first Esc cancels Right Ctrl gesture and arms 30 s guard instead of closing.
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.now += 0.250
+        self.fire_timers()
+        self.w.audio.size = int(31 * voice.RATE * 2)
+        self.w.press(None, voice.Gdk.KEY_Escape, 9, 0)
+        self.assertEqual(self.w.state, voice.WindowState.RECORD)
+        self.assertTrue(self.w.close_pending())
+        # Releasing Right Ctrl now must not transcribe.
+        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.w.audio.transcribe.assert_not_called()
+
+        # 15-minute limit during tap recording pauses cleanly; next Right Ctrl press does not start or transcribe.
+        self.w.audio.size = 0
+        self.w.audio.segments = 0
+        self.w.close_guard.disarm()
+        self.w.state = voice.WindowState.PAUSE
+        self.w.right_ctrl.reset_all()
+        self.w.held.clear()
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.now += 0.100
+        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.assertTrue(self.w.right_ctrl.tapped_recording)
+        self.w.audio.segments = 1
+        self.w.audio.size = int(voice.HOLD_SECONDS * voice.RATE * 2)
+        self.assertTrue(self.w.tick())
+        self.assertEqual(self.w.state, voice.WindowState.PAUSE)
+        self.assertTrue(self.w.right_ctrl.limit_stopped)
+        self.w.press(None, self.RCTRL, self.RCTRL_CODE, 0)
+        self.w.release(None, self.RCTRL, self.RCTRL_CODE, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.w.audio.transcribe.assert_not_called()
+        self.assertEqual(self.w.state, voice.WindowState.PAUSE)
+
+
+class RightCtrlUiTests(unittest.TestCase):
+    """Real GTK4 tests for Standard/Mini hints, DE/EN settings toggle + info, existing clicks, and standalone preview."""
+
+    def setUp(self):
+        i18n.set_language('de')
+        with patch('voice.load_settings', return_value={}):
+            self.w = voice.VoiceWindow(SimpleNamespace(host=None, language='de', relay=False))
+        self.w.audio = Mock()
+        self.w.audio.segments = 0
+        self.w.audio.size = 0
+        self.w.audio.stop.return_value = True
+        self.w.audio.progress.return_value = None
+        self.w.audio.transcript.return_value = None
+        self.w.microphone = Mock(return_value='test-mic')
+        self.w.shown_at = 0.0
+        self.w.activated_at = 0.0
+        self.addCleanup(self.w.window.destroy)
+
+    def test_standard_mini_hints_and_de_en_toggle_in_settings(self):
+        import settings_window
+        self.assertTrue(self.w.right_ctrl_hint_box.get_visible())
+        self.assertEqual(self.w.right_ctrl_key_label.get_text(), 'Rechte Strg')
+        self.assertIn('Rechte Strg', self.w.record_button.get_tooltip_text())
+        self.assertIn('Rechte Strg', self.w.studio_record.get_tooltip_text())
+
+        # Language switch updates hints in both Standard and Mini.
+        self.w.set_language('en')
+        self.assertEqual(self.w.right_ctrl_key_label.get_text(), 'Right Ctrl')
+        self.assertIn('Right Ctrl', self.w.record_button.get_tooltip_text())
+        self.w.set_language('de')
+
+        example = backend.Hardware('Example CPU', 4, 8, 8, ['Example GPU'], 'Example GPU', True)
+        with patch('settings_window.audio_inventory', return_value=backend.AudioInventory()), \
+                patch('settings_window.hardware', return_value=example), \
+                patch('voice.load_settings', return_value={}):
+            s = settings_window.SettingsWindow(self.w)
+        self.addCleanup(lambda: s.close(show_main=False))
+        self.assertTrue(s.right_ctrl.get_active())
+        with patch('voice.save_settings') as save:
+            s.right_ctrl.set_active(False)
+        save.assert_called_with(right_ctrl_dictation=False)
+        self.assertFalse(self.w.right_ctrl_enabled)
+        self.assertFalse(self.w.right_ctrl_hint_box.get_visible())
+        self.assertEqual(self.w.record_button.get_tooltip_text(), i18n.t('tip.record'))
+
+        # Info popover carries title and explanation.
+        card_texts = []
+        child = s.right_ctrl_card.get_first_child()
+        while child is not None:
+            if hasattr(child, 'get_text'):
+                card_texts.append(child.get_text())
+            child = child.get_next_sibling()
+        self.assertIn('Rechte Strg im Fenster', card_texts)
+
+        # Invalid hand-edited settings fall back to default True.
+        self.assertTrue(voice.right_ctrl_dictation({}))
+        self.assertTrue(voice.right_ctrl_dictation({'right_ctrl_dictation': 'nope'}))
+        self.assertFalse(voice.right_ctrl_dictation({'right_ctrl_dictation': False}))
+
+    def test_existing_clicks_and_standalone_copy_preview_work(self):
+        # Existing clicks on studio_record / record_button stay intact.
+        self.w.studio_record.emit('clicked')
+        self.assertEqual(self.w.state, voice.WindowState.RECORD)
+        self.w.audio.segments = 1
+        self.w.record_button.emit('clicked')
+        self.assertEqual(self.w.state, voice.WindowState.PAUSE)
+
+        # Standalone Right Ctrl tap -> next press -> local transcribe -> copy preview (no auto-send).
+        self.w.audio.segments = 0
+        self.w.window.is_active = Mock(return_value=True)
+        # Hidden window must ignore Right Ctrl.
+        self.w.window.get_visible = Mock(return_value=False)
+        self.w.press(None, voice.Gdk.KEY_Control_R, 105, 0)
+        self.w.release(None, voice.Gdk.KEY_Control_R, 105, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.assertEqual(self.w.state, voice.WindowState.PAUSE)
+        self.w.window.get_visible = Mock(return_value=True)
+        now = [10.0]
+        with patch('voice.time.monotonic', side_effect=lambda: now[0]), \
+                patch('voice.GLib.timeout_add', return_value=1), \
+                patch('voice.GLib.source_remove', return_value=True), \
+                patch('voice.load_settings', return_value={}), \
+                patch('voice.dictation_words', return_value=()):
+            self.w.press(None, voice.Gdk.KEY_Control_R, 105, 0)
+            now[0] += 0.120
+            self.w.release(None, voice.Gdk.KEY_Control_R, 105, voice.Gdk.ModifierType.CONTROL_MASK)
+            self.assertEqual(self.w.state, voice.WindowState.RECORD)
+            self.w.audio.segments = 1
+            self.w.press(None, voice.Gdk.KEY_Control_R, 105, 0)
+            self.w.release(None, voice.Gdk.KEY_Control_R, 105, voice.Gdk.ModifierType.CONTROL_MASK)
+        self.assertEqual(self.w.state, voice.WindowState.TRANSCRIBE)
+        self.w.audio.transcript.return_value = 'Eigenständiger Entwurf'
+        self.assertTrue(self.w.tick())
+        self.assertEqual(self.w.state, voice.WindowState.PREVIEW)
+
+
 class WhisptasticAgentUsageTests(unittest.TestCase):
     def test_without_a_known_agent_it_prints_usage_and_starts_nothing(self):
         launcher = Path(__file__).resolve().parent / 'bin/whisptastic-agent'

@@ -13,6 +13,7 @@ from pathlib import Path
 import shutil
 import stat
 import subprocess
+import tarfile
 import tempfile
 import unittest
 
@@ -94,6 +95,9 @@ class InstallerSandbox:
             'sounds/dialog-error-serious.oga', 'sounds/dialog-error-serious.oga.license',
             'LICENSE', 'LICENSES/CC-BY-SA-4.0.txt', 'THIRD_PARTY.md', 'SECURITY.md',
             'install.sh', 'VERSION', 'CHANGELOG.md',
+            'tests/fixtures/herdr-voice-v1.6.2.tar.gz',
+            'tests/fixtures/v1.4.0/whisptastic-pill-symbolic.svg',
+            'tests/fixtures/v1.4.0/whisptastic-studio-symbolic.svg',
             'bin/whisptastic', 'bin/whisptastic-agent', 'bin/codex-voice',
             'bin/agent-voice', 'bin/opencode-voice', 'bin/aider-voice',
             'bin/agy-voice', 'bin/pi-voice',
@@ -310,6 +314,160 @@ class InstallerLegacyDataSafetyTests(unittest.TestCase):
     def setUp(self):
         self.sb = InstallerSandbox()
         self.addCleanup(self.sb.cleanup)
+
+    def _old_release(self):
+        old = self.sb.home / '.local/share/herdr-voice'
+        old.mkdir(parents=True)
+        with tarfile.open(REPO / 'tests/fixtures/herdr-voice-v1.6.2.tar.gz', 'r:gz') as archive:
+            archive.extractall(old, filter='data')
+        return old
+
+    def test_pre_17_release_preserves_custom_data_and_repeats_safely(self):
+        old = self._old_release()
+        voice = old / 'voice.py'
+        voice.write_bytes(voice.read_bytes() + b'\n# local customization\n')
+        foreign = old / 'private-notes.txt'
+        foreign.write_bytes(b'Private notes\n')
+        cache = old / '__pycache__'
+        cache.mkdir()
+        (cache / 'private.dat').write_bytes(b'Private cache\n')
+        outside = self.sb.home / 'outside'
+        outside.write_bytes(b'Outside data\n')
+        link = old / 'icons/whisptastic-mini-symbolic.svg'
+        link.unlink()
+        link.symlink_to(outside)
+        before = {p: p.read_bytes() for p in (voice, foreign, cache / 'private.dat', outside)}
+        release_files = {p.relative_to(old): p.read_bytes() for p in old.rglob('*')
+                         if p.is_file() and not p.is_symlink()}
+        check = self.sb.run_install('--check')
+        self.assertNotEqual(check.returncode, 0)
+        self.assertIn('6. Launchers, icon, menu entry', check.stdout)
+        self.assertIn(f'kept {voice}', check.stdout)
+        self.assertIn(f'{old} still holds other files', check.stdout)
+        self.assertEqual(before, {p: p.read_bytes() for p in before})
+        self.assertEqual(release_files, {p.relative_to(old): p.read_bytes() for p in old.rglob('*')
+                                         if p.is_file() and not p.is_symlink()})
+        self.assertTrue(link.is_symlink())
+        self.assertTrue((old / 'harness.mjs').is_file())
+        for _ in range(2):
+            res = self.sb.run_install()
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertEqual(before, {p: p.read_bytes() for p in before})
+            self.assertTrue(link.is_symlink())
+            self.assertIn(f'kept {voice}', res.stdout)
+            self.assertIn(f'{old} still holds other files', res.stdout)
+        for rel in release_files.keys() - {Path('voice.py'), Path('private-notes.txt'),
+                                           Path('__pycache__/private.dat'), Path('claude-editor')}:
+            self.assertFalse((old / rel).exists(), str(rel))
+        editor = old / 'claude-editor'
+        target_editor = self.sb.home / '.local/share/whisptastic/agent-editor'
+        _write_exec(target_editor, '#!/bin/sh\nprintf "%s\\n" "$@"\n')
+        forwarded = subprocess.run([str(editor), 'example argument'], capture_output=True, text=True, check=True)
+        self.assertEqual(forwarded.stdout, 'example argument\n')
+
+    def test_pre_17_modified_editor_is_preserved(self):
+        old = self._old_release()
+        editor = old / 'claude-editor'
+        editor.write_bytes(editor.read_bytes() + b'\n# local editor customization\n')
+        expected = editor.read_bytes()
+        res = self.sb.run_install()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(editor.read_bytes(), expected)
+        self.assertIn('kept ' + str(editor), res.stdout)
+
+    def test_pre_17_check_does_not_report_recognized_files_as_leftovers(self):
+        old = self._old_release()
+        check = self.sb.run_install('--check')
+        self.assertIn('6. Launchers, icon, menu entry', check.stdout)
+        self.assertNotIn(f'{old} still holds other files', check.stdout)
+        self.assertIn(f'{old / "voice.py"} (old program folder, removed on install)', check.stdout)
+
+    def test_pre_17_modified_editor_alone_is_reported_on_repeat(self):
+        old = self._old_release()
+        editor = old / 'claude-editor'
+        editor.write_bytes(editor.read_bytes() + b'\n# local edit\n')
+        first = self.sb.run_install()
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        self.assertIn(f'{old} still holds other files', first.stdout)
+        second = self.sb.run_install()
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        self.assertIn(f'kept {old} (not recognized', second.stdout)
+        self.assertNotIn(f'{old} still holds other files', second.stdout)
+        self.assertTrue(editor.read_bytes().endswith(b'\n# local edit\n'))
+
+    def test_unrecognized_old_folder_keeps_check_clean(self):
+        installed = self.sb.run_install()
+        self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
+        old = self.sb.home / '.local/share/herdr-voice'
+        old.mkdir(parents=True)
+        for content in (None, b'#!/bin/sh\nexec "$HOME/.local/share/whisptastic/claude-editor" "$@"\n'):
+            with self.subTest(forwarder=content is not None):
+                if content is not None:
+                    (old / 'claude-editor').write_bytes(content)
+                check = self.sb.run_install('--check')
+                self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+                self.assertIn(f'kept {old} (not recognized', check.stdout)
+                self.assertNotIn(f'{old} still holds other files', check.stdout)
+                if content is not None:
+                    self.assertEqual((old / 'claude-editor').read_bytes(), content)
+
+    def test_unrecognized_old_path_keeps_fresh_install_summary(self):
+        old = self.sb.home / '.local/share/herdr-voice'
+        old.parent.mkdir(parents=True)
+        for kind in ('directory', 'file', 'symlink'):
+            with self.subTest(kind=kind):
+                if kind == 'directory':
+                    old.mkdir()
+                elif kind == 'file':
+                    old.write_bytes(b'foreign data\n')
+                else:
+                    old.symlink_to(self.sb.home / 'outside')
+                try:
+                    check = self.sb.run_install('--check')
+                    self.assertNotEqual(check.returncode, 0)
+                    self.assertIn('fresh first install', check.stdout)
+                finally:
+                    if old.is_dir() and not old.is_symlink():
+                        old.rmdir()
+                    else:
+                        old.unlink()
+
+    def test_pre_17_original_symbolic_icons_retired(self):
+        old = self._old_release()
+        for name in ('whisptastic-pill-symbolic.svg', 'whisptastic-studio-symbolic.svg'):
+            shutil.copyfile(REPO / 'tests/fixtures/v1.4.0' / name, old / name)
+        result = self.sb.run_install()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for name in ('whisptastic-pill-symbolic.svg', 'whisptastic-studio-symbolic.svg'):
+            self.assertFalse((old / name).exists())
+
+    def test_pre_17_fixture_is_available_to_installed_self_tests(self):
+        result = self.sb.run_install()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        installed = self.sb.home / '.local/share/whisptastic/tests/fixtures'
+        for rel in ('herdr-voice-v1.6.2.tar.gz', 'v1.4.0/whisptastic-pill-symbolic.svg',
+                    'v1.4.0/whisptastic-studio-symbolic.svg'):
+            self.assertEqual((installed / rel).read_bytes(), (REPO / 'tests/fixtures' / rel).read_bytes())
+        target = self.sb.home / '.local/share/whisptastic'
+        shutil.copyfile(REPO / 'test_install.py', target / 'test_install.py')
+        env = os.environ.copy()
+        env.update(HOME=str(self.sb.home), XDG_RUNTIME_DIR=str(self.sb.runtime))
+        nested = subprocess.run(['/usr/bin/python3', '-B', '-m', 'unittest',
+                                 'test_install.InstallerLegacyDataSafetyTests.test_pre_17_modified_editor_is_preserved'],
+                                cwd=target, env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(nested.returncode, 0, nested.stdout + nested.stderr)
+
+    def test_pre_17_release_does_not_follow_linked_subdirectories(self):
+        old = self._old_release()
+        external = self.sb.home / 'external-bin'
+        (old / 'bin').rename(external)
+        (old / 'bin').symlink_to(external, target_is_directory=True)
+        files = {p.name: p.read_bytes() for p in external.iterdir()}
+        res = self.sb.run_install()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertTrue((old / 'bin').is_symlink())
+        self.assertEqual(files, {p.name: p.read_bytes() for p in external.iterdir()})
+        self.assertIn('kept', res.stdout)
 
     def test_foreign_vox_svg_preserved(self):
         vox = self.sb.home / '.local/share/icons/hicolor/scalable/apps/vox.svg'

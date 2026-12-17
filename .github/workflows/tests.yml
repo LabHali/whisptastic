@@ -5,7 +5,6 @@ name: Tests
 
 on:
   push:
-  pull_request:
 
 permissions:
   contents: read
@@ -46,7 +45,7 @@ jobs:
           persist-credentials: false
 
       - name: Shell scripts and harness parse
-        run: bash -n install.sh && bash -n bin/whisptastic && bash -n bin/whisptastic-agent && bash -n bin/codex-voice && bash -n bin/agent-voice && bash -n bin/opencode-voice && bash -n bin/aider-voice && node --check harness.mjs
+        run: for script in install.sh bin/*; do bash -n "$script" || exit; done; node --check harness.mjs
 
       - name: Model catalog is valid (same strict check as install.sh)
         run: python3 -B -c "import backend; backend.load_catalog(strict=True)"

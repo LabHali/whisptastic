@@ -5,7 +5,7 @@
 <div align="center">
   <p><strong>Local voice dictation for Linux with Wayland and PipeWire.</strong></p>
   <p>
-    Copy text from the standalone window or insert an editable draft into six terminal coding tools.<br>
+    Copy text from the standalone window or insert an editable draft into seven terminal coding tools.<br>
     Sandboxed PipeWire recording and NVIDIA Parakeet / Whisper recognition via whisper.cpp on AMD GPU or CPU.
   </p>
 
@@ -22,7 +22,7 @@
     &nbsp;&nbsp;|&nbsp;&nbsp;
     <a href="#install">Install</a> ·
     <a href="#views-and-features">Views</a> ·
-    <a href="#six-terminal-coding-tools">Coding tools</a> ·
+    <a href="#seven-terminal-coding-tools">Coding tools</a> ·
     <a href="#privacy-and-sandboxing">Privacy</a> ·
     <a href="#troubleshooting">Troubleshooting</a>
   </p>
@@ -74,9 +74,9 @@ If `./install.sh --check` lists missing packages, install them with the command 
 
 Whisptastic is a **local voice dictation tool for Linux**. It records your voice and turns it into text **on your own machine**, with no cloud transcription and no network access during dictation.
 
-Whisptastic records locally and never sends the draft. Use it on its own as a dictation window with a copy button, or connect it to one of six terminal coding tools where the text lands as an editable draft in the input field. You review it, edit it, and press Enter yourself. The target program you paste or insert into may store, log, or send the text once you submit it.
+Whisptastic records locally and never sends the draft. Use it on its own as a dictation window with a copy button, or connect it to one of seven terminal coding tools where the text lands as an editable draft in the input field. You review it, edit it, and press Enter yourself. The target program you paste or insert into may store, log, or send the text once you submit it.
 
-Here, "terminal coding tools" means the input fields of **OpenCode**, **Aider**, **Pi**, **OMP**, **Claude Code**, and **Codex**, rather than a general agent API, voice-controlled command runner, or built-in model client. Because Whisptastic only writes the draft, **OpenCode** and **Aider** can keep the entire workflow local with a local model (for example via Ollama, see [Local models](docs/setup.md#local-models)), and the standalone window works with any local desktop app. More integrations are planned, see [Roadmap](#roadmap).
+Here, "terminal coding tools" means the input fields of **OpenCode**, **Aider**, **Pi**, **OMP**, **Claude Code**, **Codex**, and **Antigravity CLI**, rather than a general agent API, voice-controlled command runner, or built-in model client. Because Whisptastic only writes the draft, **OpenCode** and **Aider** can keep the entire workflow local with a local model (for example via Ollama, see [Local models](docs/setup.md#local-models)), and the standalone window works with any local desktop app. More integrations are planned, see [Roadmap](#roadmap).
 
 ## Views and features
 
@@ -147,13 +147,13 @@ Here, "terminal coding tools" means the input fields of **OpenCode**, **Aider**,
 - **Personal dictionary & spoken symbols:** Add spelling hints for Whisper or `heard -> Word` replacements for all models (`~/.config/whisptastic/dictionary.txt`). Built-in spoken symbols (`slash` → `/`, `backslash` → `\`, `percent sign` → `%`) can be turned off in Settings.
 - **Hardware & error sounds:** Toggle AMD Vulkan GPU vs. CPU thread count under *Hardware*, and pick or mute the bundled KDE Ocean error sounds.
 
-## Six terminal coding tools
+## Seven terminal coding tools
 
 Every supported coding tool receives text through its own official draft path. Whisptastic never synthesizes typed characters into your terminal and never presses Enter.
 
 **Honest handover limits:**
 
-- **Claude Code, Codex, OpenCode, and Aider (PTY relay + external editor):** On a floating Wayland layer (`gtk4-layer-shell`), the window stays open after Enter until the external-editor adapter confirms that the **draft file was written** (this confirms the file write, not that the target TUI finished rendering it afterwards). If a dialog blocks the editor key or Aider is busy running a command or yes/no prompt, Whisptastic warns (with your chosen error sound) and keeps the text ready for 10 minutes on the next dictation key. Press <kbd>R</kbd> in a fresh window to offer the relay's last dictation again. Without layer-shell (for example on GNOME), the window closes right after Enter and desktop notifications report handover errors.
+- **Claude Code, Codex, OpenCode, Aider, and Antigravity CLI (PTY relay + external editor):** On a floating Wayland layer (`gtk4-layer-shell`), the window stays open after Enter until the external-editor adapter confirms that the **draft file was written** (this confirms the file write, not that the target TUI finished rendering it afterwards). If a dialog blocks the editor key or Aider is busy running a command or yes/no prompt, Whisptastic warns (with your chosen error sound) and keeps the text ready for 10 minutes on the next dictation key. Press <kbd>R</kbd> in a fresh window to offer the relay's last dictation again. Without layer-shell (for example on GNOME), the window closes right after Enter and desktop notifications report handover errors.
 - **Pi and OMP (extensions via `setEditorText()`):** The Whisptastic window closes right after Enter. Once the process exits, the extension checks that the session is still idle and the draft unchanged. If anything changed in between, it **aborts the insert** and shows a chat notice instead of overwriting your text. On success it shows a confirmation notice in the chat (*"Dictation inserted. Not sent."*).
 
 <table>
@@ -206,7 +206,7 @@ Every supported coding tool receives text through its own official draft path. W
 | **OMP** | `omp` (after restart) | `/voice-local`, <kbd>Ctrl+Alt+V</kbd>, or <kbd>Meta+Space</kbd> | Extension → `setEditorText()` |
 | **Claude Code** | `whisptastic-agent claude` | <kbd>Ctrl+Alt+V</kbd> or <kbd>Meta+Space</kbd> | Relay → `Ctrl+G` external editor |
 | **Codex** | `codex-voice` | <kbd>Ctrl+Alt+V</kbd> or <kbd>Meta+Space</kbd> | Relay → `Ctrl+G` external editor |
-| **Antigravity CLI** | `agy-voice` | <kbd>Ctrl+Alt+V</kbd> or <kbd>Meta+Space</kbd> | Relay → `Ctrl+G` external editor |
+| **Antigravity CLI** | `agy-voice` (handover not yet live-tested) | <kbd>Ctrl+Alt+V</kbd> or <kbd>Meta+Space</kbd> | Relay → `Ctrl+G` external editor |
 
 **About dictation shortcuts (verify with `whisptastic --key-test`):**
 
@@ -219,6 +219,7 @@ Every supported coding tool receives text through its own official draft path. W
 | Key | Action |
 | --- | --- |
 | <kbd>Space</kbd> | Record, pause, continue (depends on selected Space mode) |
+| <kbd>Right Ctrl</kbd> | In the ready window with no earlier segments, tap to start hands-free and tap again to finish; hold for 250 ms or longer to record until release and transcribe once |
 | <kbd>Enter</kbd> | Start hands-free, or finish and transcribe |
 | <kbd>Backspace</kbd> | Discard recording (press twice within 2.5 s from 30 s of audio) |
 | <kbd>M</kbd> | Switch Space mode |
@@ -309,7 +310,7 @@ Then run `/reload` in Pi, restart OMP, and restart any sessions started with a `
 
 1. Close Whisptastic.
 2. Remove `~/.local/share/whisptastic/` (also holds Whisptastic's engine build and models), `~/.config/whisptastic/`, and `~/.local/state/whisptastic/`.
-3. Remove `~/.local/bin/whisptastic`, `~/.local/bin/whisptastic-agent`, `~/.local/bin/codex-voice`, `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`, `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`, `~/.pi/agent/extensions/whisptastic.ts`, and `~/.omp/agent/extensions/whisptastic.ts`.
+3. Remove `~/.local/bin/whisptastic`, `~/.local/bin/whisptastic-agent`, `~/.local/bin/codex-voice`, `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`, `~/.local/bin/agy-voice`, `~/.local/bin/pi-voice`, `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`, `~/.pi/agent/extensions/whisptastic.ts`, and `~/.omp/agent/extensions/whisptastic.ts`.
 4. Optional: if an older version created `~/.local/src/whisper.cpp/`, remove it only if it contains no other files you want to keep.
 5. Run `/reload` in Pi and restart OMP and any `*-voice` sessions.
 

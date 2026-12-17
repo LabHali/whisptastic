@@ -154,7 +154,7 @@ braucht `metaSendsEscape: true`).
 
 ### Antigravity CLI
 
-Antigravity CLI mit `agy-voice` statt `agy` starten. Alle Argumente gehen durch. Im Eingabefeld **Meta+Leertaste**
+Antigravity CLI mit `agy-voice` statt `agy` starten. Alle Argumente gehen durch. Die Übergabe über den externen Editor ist noch nicht live getestet. Im Eingabefeld **Meta+Leertaste**
 oder **Strg+Alt+V** drücken. Das Relay drückt **Strg+G**, Antigravitys eigene Taste für den externen Editor
 (`$VISUAL`), und `draft-editor` hängt das Diktat an die Entwurfsdatei im privaten `$TMPDIR` der Sitzung an. Strg+G
 von dir gedrückt öffnet weiter deinen normalen Editor.
@@ -296,7 +296,7 @@ in `~/.local/share/whisptastic/.install-manifest.sha256`):
 2. `~/.local/share/whisptastic/` (enthält das Programm, die eigene whisper.cpp-Engine unter `engine/` und die Modelle
    unter `models/`), `~/.config/whisptastic/` und `~/.local/state/whisptastic/` löschen.
 3. Die eigenen installierten Starter und Einträge löschen: `~/.local/bin/whisptastic`, `~/.local/bin/whisptastic-agent`,
-   `~/.local/bin/codex-voice`, `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`,
+   `~/.local/bin/codex-voice`, `~/.local/bin/opencode-voice`, `~/.local/bin/aider-voice`, `~/.local/bin/agy-voice`, `~/.local/bin/pi-voice`,
    `~/.local/share/applications/whisptastic.desktop`, `~/.local/share/icons/hicolor/scalable/apps/whisptastic.svg`,
    `~/.pi/agent/extensions/whisptastic.ts`, `~/.omp/agent/extensions/whisptastic.ts`.
 4. Falls früher eine ältere Version mit `~/.local/src/whisper.cpp/` genutzt wurde: vor dem Löschen prüfen, dass kein

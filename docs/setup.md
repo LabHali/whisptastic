@@ -272,8 +272,9 @@ sessions again with `whisptastic-agent claude` or `codex-voice`. `install.sh` re
 
 **Coming from a version before 1.7.0** (installed under the old name `herdr-voice`): `install.sh` moves
 `~/.config/herdr-voice/` to `~/.config/whisptastic/`, removes the old launcher and the old Pi/OMP extensions. Launcher and extensions are only removed if their content shows they
-are Whisptastic's. In the old program folder only Whisptastic's own file names are removed. The folder stays if anything
-else is left in it, and is never touched if it is a git checkout.
+are Whisptastic's. In the old program folder, files are removed or the old editor replaced only when their path and
+content match a known pre-1.7 release. Modified and unrecognized files, links and caches are left for you to inspect.
+The folder is never cleaned if it is a git checkout.
 
 ## Uninstall
 

@@ -284,8 +284,9 @@ Versionen (Sicherung neben der Konfiguration), sie wird nicht mehr gebraucht. De
 
 **Von einer Version vor 1.7.0** (installiert unter dem alten Namen `herdr-voice`): `install.sh` verschiebt
 `~/.config/herdr-voice/` nach `~/.config/whisptastic/`, entfernt den alten Starter und die alten Pi/OMP-Erweiterungen. Starter und Erweiterungen werden nur entfernt, wenn ihr
-Inhalt zeigt, dass sie von Whisptastic sind. Im alten Programmordner werden nur Whisptastics eigene Dateinamen entfernt.
-Der Ordner bleibt, wenn sonst noch etwas darin liegt, und wird nie angefasst, wenn er ein Git-Checkout ist.
+Inhalt zeigt, dass sie von Whisptastic sind. Im alten Programmordner werden Dateien nur entfernt oder der alte Editor
+ersetzt, wenn Pfad und Inhalt zu einer bekannten Version vor 1.7 passen. Geänderte und unbekannte Dateien, Links und
+Caches bleiben zur eigenen Prüfung erhalten. Ein Git-Checkout wird nicht bereinigt.
 
 ## Deinstallieren
 

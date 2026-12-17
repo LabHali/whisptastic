@@ -120,7 +120,9 @@ PROGRAM_FILES=(
   sounds/bell-window-system.oga sounds/bell-window-system.oga.license
   sounds/dialog-error.oga sounds/dialog-error.oga.license
   sounds/dialog-error-serious.oga sounds/dialog-error-serious.oga.license
-  test_voice.py test_install.py LICENSE LICENSES/CC-BY-SA-4.0.txt THIRD_PARTY.md SECURITY.md
+  test_voice.py test_install.py tests/fixtures/herdr-voice-v1.6.2.tar.gz
+  tests/fixtures/v1.4.0/whisptastic-pill-symbolic.svg tests/fixtures/v1.4.0/whisptastic-studio-symbolic.svg
+  LICENSE LICENSES/CC-BY-SA-4.0.txt THIRD_PARTY.md SECURITY.md
   install.sh models.json VERSION CHANGELOG.md
 )
 PROGRAM_BINS=(whisptastic whisptastic-agent codex-voice agent-voice opencode-voice aider-voice agy-voice pi-voice)
@@ -355,6 +357,7 @@ is_owned_put_target() {
     pi_ext)    is_known_extension pi "$path" && return 0 ;;
     omp_ext)   is_known_extension omp "$path" && return 0 ;;
     old_ed)    is_known_old_claude_editor "$path" && return 0 ;;
+    legacy_ed) is_known_pre17_file claude-editor "$path" && return 0 ;;
   esac
   return 1
 }
@@ -592,11 +595,19 @@ esac
 if ((ON_PATH)); then ok "$HOME/.local/bin is on PATH"
 else info "$HOME/.local/bin is not on PATH; add it or start directly with: $HOME/.local/bin/whisptastic"; fi
 
+is_recognized_old_target() {
+  [[ ! -L $HOME/.local && ! -L $HOME/.local/share && -d $OLD_TARGET && ! -L $OLD_TARGET \
+     && $(realpath -- "$OLD_TARGET") != "$HERE" && ! -e $OLD_TARGET/.git && ! -L $OLD_TARGET/.git ]] || return 1
+  { [[ -f $OLD_TARGET/install.sh && ! -L $OLD_TARGET/install.sh ]] && grep -qF 'Whisptastic' "$OLD_TARGET/install.sh"; } \
+    || manifest_matches "$OLD_TARGET/claude-editor"
+}
+
 # Fresh first install detection (before modifying anything).
 FRESH_INSTALL=0
 if [[ ! -e $TARGET && ! -L $TARGET && ! -e $ENGINE_CURRENT && ! -L $ENGINE_CURRENT \
       && ! -e $MODELS_DIR && ! -L $MODELS_DIR \
-      && ! -e "$HOME/.local/bin/whisptastic" && ! -L "$HOME/.local/bin/whisptastic" ]]; then
+      && ! -e "$HOME/.local/bin/whisptastic" && ! -L "$HOME/.local/bin/whisptastic" ]] \
+   && ! is_recognized_old_target; then
   FRESH_INSTALL=1
 fi
 
@@ -845,6 +856,99 @@ if [[ -e $old || -L $old ]]; then
   fi
 fi
 
+# Hashes are tied to both path and bytes from tagged releases before 1.7.0.
+is_known_pre17_file() {
+  local rel=$1 path=$2
+  [[ -f $path && ! -L $path ]] || return 1
+  case "$rel:$(file_sha256 "$path")" in
+    CHANGELOG.md:0d78ffd5e3b7866d86d0f91b5e84fd08f2634bc8be3a48d0e1b9b9993db5d0a9) return 0 ;;
+    CHANGELOG.md:486fca899358640e51dce09ae7a27a85572d4e4a2068379cc08aec471770458c) return 0 ;;
+    CHANGELOG.md:7db2db416175a0c9fe89353c695e3ad56402fb5c8e5de05b0e9f1c786d02f6af) return 0 ;;
+    CHANGELOG.md:a1801b1cac1cac386647f1280f9923f25e003757af26fa698a157e16bf690a3b) return 0 ;;
+    CHANGELOG.md:bb6bb9480a0cd7568e80c5762f580a56766a1d195738dbb1f8526bf144161a5b) return 0 ;;
+    LICENSE:508e9dfff8c9ae173151add5be33d8aee1ba5d1742e4b2f4a5461c4bbc8fb3d7) return 0 ;;
+    MODELLE.md:46695127e68f588a57987c963eb9fd6e3ce61126aae6db16860e383d3866c11b) return 0 ;;
+    MODELLE.md:7c3d2cd9a827e4720e8c04dd658326e783c8bede844a80a2e22d63e3c40ec6dc) return 0 ;;
+    MODELS.md:17b76e8134f51302c64bce561171037b866acad007fe8204c1bed58932634bd2) return 0 ;;
+    README.de.md:ace073b13c19446f21ef872b4a9868a0a5723169483f749ccd44a1b60774ca38) return 0 ;;
+    README.md:114d78268e79356be80301404d992023c0abca08fe0021eb6684da8ec2134a5a) return 0 ;;
+    README.md:39d0ae5eb2cab10974643e8f576fe78cd401e60462e224e14324f064ecb45a22) return 0 ;;
+    README.md:3fa6ef182825222261c359a74824684815dac504da81852ba8e3b1e27a63081a) return 0 ;;
+    README.md:5ed4d78fd92457708f9763c15f5936d4f101fccd3504a2d0461ae3ca12d88f56) return 0 ;;
+    README.md:725f832a1888962eade149e8283ec7846d867cbdc571a500ea9579ab25caa2cc) return 0 ;;
+    README.md:9460230723f16a555d29b47be288cfbd9293452748851973f40fa58e2a23f5e3) return 0 ;;
+    README.md:c77499c4822ad2327453786008b357265297302ef9d50253cd69fc94c2797827) return 0 ;;
+    README.md:cec0f92f86674b131e3e7836b38e81d4a1dd4342b4d575f390022d85323350dc) return 0 ;;
+    README.md:d2cf9ec39964b4e7368bf676b897bbb68af4664ebd617384ffe9e2376c4e0e4b) return 0 ;;
+    SECURITY.md:3619a4e51e297649ddd0e26d7f11d7131d64293638da2e0285c3aaa198483043) return 0 ;;
+    THIRD_PARTY.md:63e9f1eff084743a7687f9237e2118c17bd1f7f5aeaa91f02813e57293b1d0a7) return 0 ;;
+    VERSION:10e2e117b01523891ca271a615ae36e9d5e52348fd7d642f66727602c1b8dcbe) return 0 ;;
+    VERSION:1575e1af4a95f12f70b4ee6a6adce8160953d93ea17dc2611b90883ccc3ad3b8) return 0 ;;
+    VERSION:1e5b51cde515396a9fa762909cf8ca6584ccc564b325d2eebeea76175fe95c4d) return 0 ;;
+    VERSION:44e161e4495cac2cf7858043e9e6418e9579f0ddcfae826f9a372622968ce066) return 0 ;;
+    VERSION:59854984853104df5c353e2f681a15fc7924742f9a2e468c29af248dce45ce03) return 0 ;;
+    VERSION:6430a242e9486093ef6f71d9086d48f61ba102f0d2fb0f5b95334c6007a46db3) return 0 ;;
+    VERSION:64d23f858ef51b0f996e4966d4e27c0371b437e2d2787890b1f7ad22d4ec5663) return 0 ;;
+    VERSION:78b591400c56b7b67b8cb3b2b8a8e65e9093897f02ce0878e6b5405c68620fa7) return 0 ;;
+    VERSION:a2d5e268fe70979caccd895156b3d33bd61a3cc7e660ab7a5b07066849b3e248) return 0 ;;
+    VERSION:acb57a7135b2d7d6e665f67f056e21353023b93835f54def1ae523bf76f1bfb3) return 0 ;;
+    VERSION:cb1d9a30bc4ab8a397f39b7d786bb82aca0b816077eefc35d7c822017d75f6a5) return 0 ;;
+    VERSION:cc52f678848b814373757b460383bf61960e4943c203735adde0a350b3e50989) return 0 ;;
+    backend.py:4068b8a9710117e8b093070e6aea613e3dddc80d242561a8da6c4c1184e76d10) return 0 ;;
+    backend.py:6bc3e7ad1a8e047e5c54255ff9c91643f8b4d1c094b8bc4b114ae00261776812) return 0 ;;
+    backend.py:9b4e0dcf559e37003047cf74e64e94806bb9b8439764c3fe14a0b8c3ad4b6a2d) return 0 ;;
+    backend.py:f2c966e71a999bed8368c22f22ac5029fd9e8f05d3b7ee39f6ac4c7d2d217460) return 0 ;;
+    bin/claude-voice:1b1618db0d7866f5b64d7e4ecef03888d9975aaf1e0290bd8c406fa967dd4e18) return 0 ;;
+    bin/herdr-voice:0fa68eaf10418a10308a193d343bacb1aed0ef85e459a855fcf46955d2db4860) return 0 ;;
+    claude-editor:30cc589256b56b998f54e1c9dbd20a6f94590973f5d82395c3516ed7d738395f) return 0 ;;
+    claude-editor:e324d17a80ce39543befb2e2d0e1a494e277792009d4adab7ace529c41980e77) return 0 ;;
+    harness.mjs:0cec36a6597bdb55fa2b781e66859f252cb3ab6854cb83e3c0bf692932b17c44) return 0 ;;
+    i18n.py:0fd744ec9a3ef9027f2d94d4e04498ad01324e9156d64f22fa2fbe27b18cccf4) return 0 ;;
+    i18n.py:455eb6454a9d1e8a77a9aaa2b811360bf4f66ff20f6621e5b723705cd76bce5f) return 0 ;;
+    i18n.py:45703d44648450ba6b1430c20420f2bfdfb9eb777c1079675f2dbbb6004e0869) return 0 ;;
+    i18n.py:5533977ace11c8e9197d10aaf8e556e45c3dfa5c3cd890702940e3375dace0f3) return 0 ;;
+    i18n.py:91ee39c9a38760652d8c9b2f7db643046357700dc1c056733072f931783dc516) return 0 ;;
+    i18n.py:ab0a4b3f38f5e9ad74b71fd4c053136d7cf22fb8a1fced6e9d4fa74c3e26412c) return 0 ;;
+    i18n.py:dbd8c719ca52a286ed78749f1aef5305026edd50b567c6a3d48affe91ecd4d2e) return 0 ;;
+    i18n.py:df145a8776fbee4230730ee9e0882c94f4d42f2f2cf9845362eb16fbf0832de6) return 0 ;;
+    icons/whisptastic-expand-symbolic.svg:893bd80333b20653ad7de1caeee39490ed95160f33136287fa31b8e6e74b58df) return 0 ;;
+    icons/whisptastic-mini-symbolic.svg:e9568724f1d4df04de91881379c1b4a79e9256805722284ca236cd4b423e4739) return 0 ;;
+    install.sh:8009f3c7f56256605d66e519122390b1b3aebd694c320ff005a4ddf996661668) return 0 ;;
+    install.sh:8959c8cb7d4ac8fa0922349d5039e91a9e71f9a8c823e940a6de812298a15d57) return 0 ;;
+    install.sh:9e78803223a9995bcf9653a7827bac0801ba8fe1b5de92ae04d1d501da47eb6d) return 0 ;;
+    install.sh:adae9eb1193740a08ec4ffdb169d2840b50cff5cc42c1b7bf86b062507ca3476) return 0 ;;
+    install.sh:bcfed3ada1370920f1200eb86e95e4f69f26f25bbb90bb7238c6b61cba1e7a03) return 0 ;;
+    install.sh:cb5ec2e50f3dd4b8ada2bc0ef7c25393a759d5327eb73c9f908bf4e90b183e9c) return 0 ;;
+    install.sh:d5ce5db7467d60822818bcc2e40b5a46d6ad28d14c922c9401514c748d2ddb50) return 0 ;;
+    models.json:3ee09066c36cba107442bc767b50d744bd101f04e0ac247077dc4bedb75993f2) return 0 ;;
+    models.json:8462e6131871bbfd06674991f042d7d431d34ef725258c5190c0e3404c8c1fb7) return 0 ;;
+    settings_window.py:022f4114ada9b132528944df80f5d1bb812f334d6d81bf6f375886b5e950c898) return 0 ;;
+    settings_window.py:2ae849d7f8a86a7070b696cdab17941443957afe78f3c4538eca224c36f31fd3) return 0 ;;
+    settings_window.py:59c27a36b08637a2269890ed6150bf53169ea500d9787cb706df8c639f809e59) return 0 ;;
+    settings_window.py:d7cd7841ee052fb10dee9e690ac21c76395a579d36a6128a0ea76834826a1680) return 0 ;;
+    voice.css:25a66726575a58488f1cebd913964e6cc44678f566d1eeb12fdf9af144fe62d2) return 0 ;;
+    voice.css:43a816cc308c77920d62fb9520ca5d2ab85f682c18054a3dc0fa4ea87b1b71e6) return 0 ;;
+    voice.css:552b21bd36fd1a0754242b35378d6759728f248d1f8ca2768de70dba98b443d9) return 0 ;;
+    voice.css:645559d2bd1a14e497f5808ca8b5acb722f11fc4bde0d87a3bee28d3944715ae) return 0 ;;
+    voice.css:e40304eb3f7ecb7b6a10074311760089c0b67eaebc5b02cb5dab4ac08e026f22) return 0 ;;
+    voice.css:ef13f004500d65fea81e342e4a5ad66f8ffc64782c88482f48a74749dbe2ae0b) return 0 ;;
+    voice.py:235cff0bf07b39f4b01e9893b56b67df6df9407e587cb95780de3891c4cacd57) return 0 ;;
+    voice.py:2787c069f5cc9a21cf4c15b2fb79c71da52595a76914863ac0d9f22367658fcb) return 0 ;;
+    voice.py:68182a7c557c6fa06dd39c53dee82d11a9d61c456c6255c83cf3b0c7d0d39426) return 0 ;;
+    voice.py:790c6bde86cf0654280d0b40c584b36aec178a2f427aa9b7fdab78410fcfd1dd) return 0 ;;
+    voice.py:8169cf8941987e520b520bcfb6e5cbae75a93f8def74e5765b21c2f0f43f5106) return 0 ;;
+    voice.py:a90d6026711a8636e4207478eec6cc39c8a555a8a4ecd47502d0e97aa1b9d3bf) return 0 ;;
+    voice.py:bc0c20bbf6cdffda34b5be73cdeac67ae8827be0c3c299ecae0982415d904f97) return 0 ;;
+    voice.py:d20794c630cd908d2dab86ec1507005ff0aec3bb3442ec2449c0818a0f2666c3) return 0 ;;
+    voice.py:f66b3e18aad77a36924522cc88a960d9452445d2d40f52981cc24ebe90327fa9) return 0 ;;
+    whisptastic-pill-symbolic.svg:f2f600597914abb4d5eef9c6124f33fac226bcddc3aa1e900b7945e50f086480) return 0 ;;
+    whisptastic-studio-symbolic.svg:73682b17885f4c243e0f8417ff4bbd8c2c704393a1b3ba066d813a817eeb87f4) return 0 ;;
+    whisptastic-mark.svg:b59f1cfa2cc998dbd62f2a558b9b385a2bac39712c44df659dd67f591ca4a8b8) return 0 ;;
+    whisptastic.svg:e947f8676418e9c5a08bc3ef1657d75ae6063530eebf2516fc0c4948400aa2d4) return 0 ;;
+  esac
+  return 1
+}
+
 # Before 1.7.0 Whisptastic lived under the name herdr-voice. Settings move over once; old files are removed
 # only if their content is proven to be Whisptastic's own, the old folder only file by file and never if it
 # is a git checkout, so nothing foreign is ever deleted.
@@ -894,33 +998,62 @@ for old in "$HOME/.pi/agent/extensions/herdr-voice.ts" "$HOME/.omp/agent/extensi
     info "kept $old (not recognized as a Whisptastic extension)"
   fi
 done
-if [[ -d $OLD_TARGET && ! -L $OLD_TARGET && $(realpath -- "$OLD_TARGET") != "$HERE" && ! -e $OLD_TARGET/.git ]]; then
+if [[ ! -L $HOME/.local && ! -L $HOME/.local/share && -d $OLD_TARGET && ! -L $OLD_TARGET \
+      && $(realpath -- "$OLD_TARGET") != "$HERE" && ! -e $OLD_TARGET/.git && ! -L $OLD_TARGET/.git ]]; then
   # Only migrate if OLD_TARGET itself is proven to be an old Whisptastic/herdr-voice install.
-  if [[ -f "$OLD_TARGET/install.sh" && ! -L "$OLD_TARGET/install.sh" ]] && grep -qF 'Whisptastic' "$OLD_TARGET/install.sh"; then
+  if is_recognized_old_target; then
     for f in backend.py i18n.py voice.py settings_window.py voice.css harness.mjs whisptastic.svg \
-             whisptastic-mark.svg icons/whisptastic-mini-symbolic.svg icons/whisptastic-expand-symbolic.svg test_voice.py \
+             whisptastic-mark.svg whisptastic-pill-symbolic.svg whisptastic-studio-symbolic.svg \
+             icons/whisptastic-mini-symbolic.svg icons/whisptastic-expand-symbolic.svg test_voice.py \
              README.md README.de.md MODELLE.md MODELS.md LICENSE THIRD_PARTY.md SECURITY.md install.sh models.json \
              VERSION CHANGELOG.md bin/herdr-voice bin/claude-voice; do
-      [[ -f $OLD_TARGET/$f && ! -L $OLD_TARGET/$f ]] && retire "$OLD_TARGET/$f" "old program folder"
+      old="$OLD_TARGET/$f"
+      if [[ $f == */* && -L $OLD_TARGET/${f%%/*} ]]; then
+        info "kept $old (parent directory is a symlink)"
+      elif [[ -e $old || -L $old ]]; then
+        if is_known_pre17_file "$f" "$old"; then
+          retire "$old" "old program folder"
+        else
+          info "kept $old (not a recognized original)"
+        fi
+      fi
     done
     # Claude sessions started before 1.7.0 still call this editor (their $VISUAL). It stays as a two-line forwarder
     # to the new one, so Ctrl+G in those sessions still opens an editor until they are restarted.
     old="$OLD_TARGET/claude-editor"
-    if [[ -f $old && ! -L $old ]] && is_known_old_claude_editor "$old"; then
-      put old_ed 755 "$old" <<EOF
+    if is_known_pre17_file claude-editor "$old"; then
+      put legacy_ed 755 "$old" <<EOF
 #!/bin/sh
 exec "$TARGET/agent-editor" "\$@"
 EOF
+    elif manifest_matches "$old"; then
+      ok "$old (legacy editor forwarder)"
+    elif [[ -e $old || -L $old ]]; then
+      info "kept $old (not a recognized original editor)"
     fi
     if ! ((CHECK)); then
-      rm -rf -- "$OLD_TARGET/__pycache__"
-      rmdir -- "$OLD_TARGET/icons" "$OLD_TARGET/bin" 2>/dev/null || true
-      left=$(find "$OLD_TARGET" -mindepth 1 -maxdepth 1 ! -name claude-editor -printf . 2>/dev/null)
-      [[ -n $left ]] && todo "$OLD_TARGET still holds other files, please check it yourself"
+      [[ -L $OLD_TARGET/icons ]] || rmdir -- "$OLD_TARGET/icons" 2>/dev/null || true
+      [[ -L $OLD_TARGET/bin ]] || rmdir -- "$OLD_TARGET/bin" 2>/dev/null || true
     fi
+    left=0
+    while IFS= read -r -d '' entry; do
+      rel=${entry#"$OLD_TARGET/"}
+      if [[ -d $entry && ! -L $entry ]]; then
+        [[ $rel == bin || $rel == icons ]] || left=1
+      elif [[ $rel == claude-editor ]] && manifest_matches "$entry"; then
+        :
+      elif ((CHECK)) && is_known_pre17_file "$rel" "$entry"; then
+        :
+      else
+        left=1
+      fi
+    done < <(find -P "$OLD_TARGET" -mindepth 1 -print0 2>/dev/null)
+    ((left)) && todo "$OLD_TARGET still holds other files, please check it yourself"
   else
     info "kept $OLD_TARGET (not recognized as an old Whisptastic folder)"
   fi
+elif [[ -e $OLD_TARGET || -L $OLD_TARGET ]]; then
+  info "kept $OLD_TARGET (linked, a checkout, or the current source folder)"
 fi
 if ! ((CHECK)); then
   gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true

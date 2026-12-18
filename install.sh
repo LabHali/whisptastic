@@ -257,6 +257,21 @@ StartupWMClass=whisptastic
 EOF
 }
 
+emit_pre17_desktop_entry() {
+  cat <<EOF
+[Desktop Entry]
+Type=Application
+Name=Whisptastic
+GenericName=Lokales Diktat
+Comment=Lokales Diktat mit Parakeet, Audio bleibt auf dem Rechner
+Exec=$HOME/.local/bin/herdr-voice
+Icon=whisptastic
+Terminal=false
+Categories=Utility;
+StartupWMClass=whisptastic
+EOF
+}
+
 emit_pi_extension() {
   cat <<EOF
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -295,6 +310,14 @@ is_known_whisptastic_desktop() {
     [[ $line =~ ^(\[Desktop\ Entry\]|(Type|Name|GenericName(\[de\])?|Comment(\[de\])?|Exec|Icon|Terminal|Categories|StartupWMClass)=) ]] || return 1
   done < "$path"
   return 0
+}
+
+# Exact desktop entry written by v1.0.0..v1.6.2 (before the herdr-voice -> whisptastic rename);
+# byte-exact matching keeps any user-edited copy a conflict.
+is_known_pre17_whisptastic_desktop() {
+  local path=$1
+  [[ -f $path && ! -L $path ]] || return 1
+  [[ $(file_sha256 "$path") == "$(emit_pre17_desktop_entry | sha256sum | cut -d' ' -f1)" ]]
 }
 
 is_known_herdr_desktop() {
@@ -376,7 +399,7 @@ is_owned_put_target() {
     target)    ((PRE_MANIFEST_TARGET)) && return 0 ;;
     launcher)  is_known_launcher_hash "${path##*/}" "$(file_sha256 "$path")" && return 0 ;;
     icon)      is_known_svg_hash "$(file_sha256 "$path")" && return 0 ;;
-    desktop)   is_known_whisptastic_desktop "$path" && return 0 ;;
+    desktop)   { is_known_whisptastic_desktop "$path" || is_known_pre17_whisptastic_desktop "$path"; } && return 0 ;;
     pi_ext)    is_known_extension pi "$path" && return 0 ;;
     omp_ext)   is_known_extension omp "$path" && return 0 ;;
     old_ed)    is_known_old_claude_editor "$path" && return 0 ;;

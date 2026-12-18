@@ -601,6 +601,59 @@ class InstallerPutDataSafetyTests(unittest.TestCase):
         self.assertNotEqual(res2.returncode, 0)
         self.assertEqual(icon.read_text(encoding='utf-8'), '<svg>foreign</svg>')
 
+    def test_pre_17_whisptastic_desktop_upgrades_and_modified_copy_aborts(self):
+        # v1.0.0..v1.6.2 wrote whisptastic.desktop with Exec=$HOME/.local/bin/herdr-voice;
+        # the exact old entry must upgrade cleanly, while any modified copy stays a conflict.
+        exact_old = (
+            '[Desktop Entry]\n'
+            'Type=Application\n'
+            'Name=Whisptastic\n'
+            'GenericName=Lokales Diktat\n'
+            'Comment=Lokales Diktat mit Parakeet, Audio bleibt auf dem Rechner\n'
+            f'Exec={self.sb.home}/.local/bin/herdr-voice\n'
+            'Icon=whisptastic\n'
+            'Terminal=false\n'
+            'Categories=Utility;\n'
+            'StartupWMClass=whisptastic\n'
+        )
+        desk = self.sb.home / '.local/share/applications/whisptastic.desktop'
+        desk.parent.mkdir(parents=True, exist_ok=True)
+        desk.write_text(exact_old, encoding='utf-8')
+
+        check = self.sb.run_install('--check')
+        self.assertNotIn('CONFLICT', check.stdout + check.stderr, check.stdout + check.stderr)
+
+        res = self.sb.run_install()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        updated = desk.read_text(encoding='utf-8')
+        self.assertIn(f'Exec={self.sb.home}/.local/bin/whisptastic\n', updated)
+        self.assertNotIn('herdr-voice', updated)
+
+        # A modified copy that keeps the same Exec/Name/Icon/StartupWMClass must still conflict.
+        sb2 = InstallerSandbox()
+        self.addCleanup(sb2.cleanup)
+        modified_old = (
+            '[Desktop Entry]\n'
+            'Type=Application\n'
+            'Name=Whisptastic\n'
+            'GenericName=Lokales Diktat\n'
+            'Comment=My custom dictation launcher\n'
+            f'Exec={sb2.home}/.local/bin/herdr-voice\n'
+            'Icon=whisptastic\n'
+            'Terminal=false\n'
+            'Categories=Utility;\n'
+            'StartupWMClass=whisptastic\n'
+        )
+        desk2 = sb2.home / '.local/share/applications/whisptastic.desktop'
+        desk2.parent.mkdir(parents=True, exist_ok=True)
+        desk2.write_text(modified_old, encoding='utf-8')
+
+        res2 = sb2.run_install()
+        self.assertNotEqual(res2.returncode, 0, 'modified pre-1.7 desktop entry must abort as a conflict')
+        self.assertIn('CONFLICT', res2.stdout + res2.stderr)
+        self.assertEqual(desk2.read_text(encoding='utf-8'), modified_old)
+        self.assertFalse((sb2.home / '.local/share/whisptastic/voice.py').exists())
+
     def test_foreign_pi_and_omp_extensions_abort_without_overwriting(self):
         for folder in ('.pi/agent', '.omp/agent'):
             with self.subTest(folder=folder):

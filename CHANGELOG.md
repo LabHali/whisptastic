@@ -9,6 +9,22 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-18
+
+### Added
+
+- **Right Ctrl dictates in the active Whisptastic window.** A short tap starts hands-free recording, and the next single
+  press stops it. Holding the key for 250 ms records until release and then transcribes once, locally. It works only
+  while a Whisptastic window has focus, is on by default, and can be switched off with **Right Ctrl in window** in the
+  settings.
+
+### Fixed
+
+- **Hands-free dictation keeps recording through shortcuts.** A shortcut such as Ctrl+C no longer ends a recording that
+  was started with Right Ctrl.
+- **Installer protects your own files when you move from the folder before 1.7.** A changed `claude-editor` stays as it
+  is, with a note, and only files proven to be Whisptastic's own are replaced or removed.
+
 ### Changed
 
 - **The Claude launcher `claude-voice` is now `whisptastic-agent claude`, and its editor adapter `claude-editor` is now
@@ -576,8 +592,12 @@ First release.
 - Settings: microphone with live test, model, GPU (AMD/Vulkan), threads, Space mode, language (English/German).
 - `install.sh` with `--check` and `--herdr`.
 
-[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.14.0...HEAD
-[1.14.0]: https://github.com/LabHali/whisptastic/compare/v1.13.2...v1.14.0
+[Unreleased]: https://github.com/LabHali/whisptastic/compare/v1.16.0...HEAD
+[1.16.0]: https://github.com/LabHali/whisptastic/compare/v1.13.2...v1.16.0
+[1.15.0]: https://github.com/LabHali/whisptastic/compare/v1.13.2...v1.16.0
+[1.14.2]: https://github.com/LabHali/whisptastic/compare/v1.13.2...v1.16.0
+[1.14.1]: https://github.com/LabHali/whisptastic/compare/v1.13.2...v1.16.0
+[1.14.0]: https://github.com/LabHali/whisptastic/compare/v1.13.2...v1.16.0
 [1.13.2]: https://github.com/LabHali/whisptastic/compare/v1.13.1...v1.13.2
 [1.13.1]: https://github.com/LabHali/whisptastic/compare/v1.13.0...v1.13.1
 [1.13.0]: https://github.com/LabHali/whisptastic/compare/v1.12.1...v1.13.0

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Reproducible speech-recognition benchmark for Whisptastic.
 
 Downloads selected FLEURS (CC-BY-4.0) clips by ID into a cache directory,

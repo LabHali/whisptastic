@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 LabHali
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Render light and dark benchmark SVG charts (EN and DE) from tools/bench/results.json."""
 
 import json

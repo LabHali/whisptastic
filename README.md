@@ -10,7 +10,7 @@
   </p>
 
   <p>
-    <a href="CHANGELOG.md"><img alt="Version 1.15.0" src="https://img.shields.io/badge/version-1.15.0-0096d6?style=flat"></a>
+    <a href="CHANGELOG.md"><img alt="Version 1.16.0" src="https://img.shields.io/badge/version-1.16.0-0096d6?style=flat"></a>
     <a href="docs/setup.md"><img alt="Docs" src="https://img.shields.io/badge/docs-setup%20%26%20usage-2ea44f?style=flat&logo=readthedocs&logoColor=white"></a>
     <a href="https://github.com/LabHali/whisptastic/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/LabHali/whisptastic/actions/workflows/tests.yml/badge.svg?branch=main"></a>
     <img alt="Platform Linux (Wayland & PipeWire)" src="https://img.shields.io/badge/platform-Linux%20(Wayland)-2563eb?style=flat&logo=linux&logoColor=white">

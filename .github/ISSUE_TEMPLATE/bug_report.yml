@@ -13,7 +13,7 @@ body:
     attributes:
       label: Whisptastic version
       description: Content of the `VERSION` file.
-      placeholder: "1.9.1"
+      placeholder: "1.16.0"
     validations:
       required: true
   - type: input

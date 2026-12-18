@@ -1,0 +1,125 @@
+#!/usr/bin/python3 -EsB
+"""Adapter for Claude Code's documented chat:externalEditor file contract.
+
+Claude calls $VISUAL with its draft file on Ctrl+G. If the relay of claude-voice just finished a dictation
+(Ctrl+Alt+V) and pressed Ctrl+G itself, the text is appended to the draft. Otherwise this is the user's own
+Ctrl+G and the user's normal editor opens, so Claude's editor key keeps its meaning.
+"""
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+
+from backend import VoiceError, runtime_dir
+from bridge import fill_draft, give_back, take_pending, taken, user_editor
+from i18n import t
+
+PROMPT_NAME = re.compile(r'claude-prompt-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.md')
+
+
+def open_draft(value):
+    path = Path(value)
+    root = Path(draft_root_env())
+    if (root.parent != runtime_dir() or not root.name.startswith(ROOT_PREFIXES) or
+            path.parent != root / f'claude-{os.getuid()}' or not PROMPT_NAME.fullmatch(path.name)):
+        raise VoiceError('Not a private Claude prompt file.')
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    a = os.open(root, flags)
+    try:
+        b = os.open(path.parent.name, flags, dir_fd=a)
+        try:
+            for entry in (a, b):
+                info = os.fstat(entry)
+                if info.st_uid != os.getuid() or info.st_mode & 0o077:
+                    raise VoiceError('Unsafe permissions on the Claude draft.')
+            fd = os.open(path.name, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=b)
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+                os.close(fd)
+                raise VoiceError('Unsafe Claude prompt file.')
+            return os.fdopen(fd, 'r+b', buffering=0)
+        finally:
+            os.close(b)
+    finally:
+        os.close(a)
+
+
+PANE = re.compile(r'[A-Za-z0-9][A-Za-z0-9:_.-]{0,63}')
+# Claude sessions started with claude-voice before 1.7.0 keep the old folder names until they are restarted.
+ROOT_PREFIXES = ('whisptastic-claude.', 'herdr-voice-claude.')
+TMP_VARS = ('WHISPTASTIC_CLAUDE_TMP', 'HERDR_VOICE_CLAUDE_TMP')
+
+
+def draft_root_env():
+    """This Claude's private draft folder from the environment (new name first)."""
+    for name in TMP_VARS:
+        value = os.environ.get(name)
+        if value:
+            return value
+    raise KeyError(TMP_VARS[0])
+
+
+def herdr_binary():
+    """Same lookup as install.sh: herdr on PATH (cargo, package, ~/.local/bin), else ~/.local/bin/herdr."""
+    found = shutil.which('herdr')
+    # Only absolute hits: a relative PATH entry ('.', empty) would point elsewhere once run with cwd='/'.
+    return found if found and os.path.isabs(found) else str(Path.home() / '.local/bin/herdr')
+
+
+def forward_key():
+    """Herdr key binding written by Whisptastic before 1.10.0. The relay in claude-voice now handles
+    Ctrl+Alt+V in every terminal, so the binding only passes the key on to the pane unchanged."""
+    pane = os.environ.get('HERDR_ACTIVE_PANE_ID', '')
+    if not PANE.fullmatch(pane):
+        return 1
+    env = {k: os.environ[k] for k in ('HERDR_SOCKET_PATH', 'XDG_RUNTIME_DIR') if k in os.environ}
+    env.update(HOME=str(Path.home()), PATH='/usr/bin', LANG='C.UTF-8')
+    try:
+        subprocess.run([herdr_binary(), 'pane', 'send-keys', pane, 'ctrl+alt+v'], env=env, cwd='/',
+                       capture_output=True, timeout=5, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return 1
+    return 0
+
+
+def main():
+    if sys.argv[1:] == ['--overlay']:
+        return forward_key()
+    if len(sys.argv) != 2 or not PROMPT_NAME.fullmatch(Path(sys.argv[1]).name):
+        # Claude also uses $VISUAL for other documents: they open in the user's own editor.
+        return normal_editor(sys.argv[1:])
+    text = take_pending()
+    if text is None:
+        # Ctrl+G pressed by the user: Claude's external editor, as without Whisptastic.
+        return normal_editor(sys.argv[1:])
+    try:
+        with open_draft(sys.argv[1]) as draft:
+            written = fill_draft(draft, lambda _parent: text)
+    except (OSError, KeyError, ValueError, TypeError, AttributeError, VoiceError):
+        give_back(text)
+        print(t('editor.failed'), file=sys.stderr)
+        return 1
+    if not written:  # the agent ended meanwhile: the text stays for the next dictation key
+        give_back(text)
+        return 1
+    taken()
+    return 0
+
+
+def normal_editor(args):
+    if not os.isatty(0):
+        # A tool the agent runs (git commit without -m) inherits $VISUAL: fail fast instead of blocking.
+        print(t('editor.no_terminal'), file=sys.stderr)
+        return 1
+    try:
+        user_editor(args)
+    except OSError:
+        print(t('editor.no_fallback'), file=sys.stderr)
+    return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

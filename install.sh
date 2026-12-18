@@ -122,6 +122,7 @@ PROGRAM_FILES=(
   sounds/dialog-error-serious.oga sounds/dialog-error-serious.oga.license
   test_voice.py test_install.py tests/fixtures/herdr-voice-v1.6.2.tar.gz
   tests/fixtures/v1.4.0/whisptastic-pill-symbolic.svg tests/fixtures/v1.4.0/whisptastic-studio-symbolic.svg
+  tests/fixtures/v1.13.2/claude-editor
   LICENSE LICENSES/CC-BY-SA-4.0.txt THIRD_PARTY.md SECURITY.md
   install.sh models.json VERSION CHANGELOG.md
 )
@@ -327,11 +328,33 @@ is_known_extension() {
   esac
 }
 
+emit_editor_forwarder() {
+  cat <<EOF
+#!/bin/sh
+exec "$TARGET/agent-editor" "\$@"
+EOF
+}
+
+# $TARGET/claude-editor is Whisptastic's own only by its manifest entry, by the exact SHA-256 of one of the nine
+# versions 1.7.0..1.15.0 installed there byte for byte (git log -- claude-editor), or as the forwarder this
+# installer writes. A pattern match on its content would also replace a copy the user changed.
 is_known_old_claude_editor() {
-  local path=$1
+  local path=$1 sha
   [[ -f $path && ! -L $path ]] || return 1
   manifest_matches "$path" && return 0
-  grep -qE '(WHISPTASTIC_CLAUDE_TMP|HERDR_VOICE_CLAUDE_TMP|exec "'"$TARGET"'/(claude|agent)-editor")' "$path"
+  sha=$(file_sha256 "$path")
+  case $sha in
+    83291071191c9eb8b9a077673d378d36d60358374554be1636cfe3493a1f6313) return 0 ;;
+    3ba939c58bc395f2452ea16c5dfa5d7b599b0a67fd3101bc745732b1aad29dd0) return 0 ;;
+    e0da928c52d207a638369656141a3ab97d3b3a5f6a3f26a7e7601871f677d51b) return 0 ;;
+    bfb2ea6cb610d342b10bf964a270685e7115e3b97aec57c33b8eb897ac4a29cb) return 0 ;;
+    863eb0cd9f3081216285e38fc00e29ce423186e40cf33d516869e406d56f9012) return 0 ;;
+    2556b3d3202b1dac01ca723aab74e82ec603c46812a5cdad105b64e110b0b99e) return 0 ;;
+    7ce11757f6d383ed0762d96cea40cae800252c784111e4a48e475437673a5967) return 0 ;;
+    8c620c60821d50e885f23e32068b53c4bd37b41183a4b5fcc67407e34c49c162) return 0 ;;
+    0529113d7da8ef1110c82f071c0d78e046a507b1c4e281f758e19cbe40ba91be) return 0 ;;
+  esac
+  [[ $sha == "$(emit_editor_forwarder | sha256sum | cut -d' ' -f1)" ]]
 }
 
 # Genuine pre-manifest Whisptastic install in $TARGET (1.0.0..1.14.2 before .install-manifest.sha256 existed).
@@ -973,8 +996,8 @@ fi
 # Before the rename the Claude launcher was called claude-voice and its editor adapter claude-editor. Both names
 # contain Anthropic's product name and were replaced by whisptastic-agent claude and agent-editor. The old
 # launchers are removed only if proven Whisptastic's own (install manifest or known hash), so nothing stale stays on
-# PATH. A claude-editor in the program folder becomes a two-line forwarder: Claude sessions started before the
-# rename still call it as their $VISUAL until they are restarted.
+# PATH. A claude-editor in the program folder that is Whisptastic's own becomes a two-line forwarder: Claude
+# sessions started before the rename still call it as their $VISUAL until they are restarted. A changed one stays.
 for old in "$HOME/.local/bin/claude-voice" "$TARGET/bin/claude-voice"; do
   [[ -e $old || -L $old ]] || continue
   if [[ -f $old && ! -L $old ]] && { manifest_matches "$old" || is_known_launcher_hash claude-voice "$(file_sha256 "$old")"; }; then
@@ -984,11 +1007,12 @@ for old in "$HOME/.local/bin/claude-voice" "$TARGET/bin/claude-voice"; do
   fi
 done
 old="$TARGET/claude-editor"
-if [[ -f $old && ! -L $old && $HERE != "$TARGET" ]] && is_known_old_claude_editor "$old"; then
-  put old_ed 755 "$old" <<EOF
-#!/bin/sh
-exec "$TARGET/agent-editor" "\$@"
-EOF
+if [[ $HERE != "$TARGET" && ( -e $old || -L $old ) ]]; then
+  if is_known_old_claude_editor "$old"; then
+    put old_ed 755 "$old" < <(emit_editor_forwarder)
+  else
+    info "kept $old (not recognized as a Whisptastic editor; whisptastic-agent claude uses agent-editor)"
+  fi
 fi
 for old in "$HOME/.pi/agent/extensions/herdr-voice.ts" "$HOME/.omp/agent/extensions/herdr-voice.ts"; do
   [[ -e $old || -L $old ]] || continue
@@ -1022,10 +1046,7 @@ if [[ ! -L $HOME/.local && ! -L $HOME/.local/share && -d $OLD_TARGET && ! -L $OL
     # to the new one, so Ctrl+G in those sessions still opens an editor until they are restarted.
     old="$OLD_TARGET/claude-editor"
     if is_known_pre17_file claude-editor "$old"; then
-      put legacy_ed 755 "$old" <<EOF
-#!/bin/sh
-exec "$TARGET/agent-editor" "\$@"
-EOF
+      put legacy_ed 755 "$old" < <(emit_editor_forwarder)
     elif manifest_matches "$old"; then
       ok "$old (legacy editor forwarder)"
     elif [[ -e $old || -L $old ]]; then

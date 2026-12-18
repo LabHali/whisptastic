@@ -15,7 +15,9 @@ versions follow [Semantic Versioning](https://semver.org/): MAJOR.MINOR.PATCH.
   `agent-editor`.** The old names contained the product name of Anthropic. `install.sh` removes an old `claude-voice`
   from `~/.local/bin` and from the program folder when it is proven to be Whisptastic's own (install manifest or known
   checksum), keeps a changed file with a note, and turns an old `claude-editor` in the program folder into a forwarder
-  so running sessions keep their Ctrl+G until they are restarted.
+  so running sessions keep their Ctrl+G until they are restarted. The `claude-editor` is only replaced when the install
+  manifest, the exact checksum of a released version or the forwarder itself proves it is Whisptastic's own; one you
+  changed stays as it is, with a note.
 
 ## [1.15.0] - 2026-12-13
 

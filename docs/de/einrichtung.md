@@ -100,7 +100,9 @@ Speicherorten stehen in [Sicherheit](sicherheit.md).
 
 Der Starter hieß früher `claude-voice`. `install.sh` entfernt ein altes `claude-voice` aus `~/.local/bin`, wenn es
 Whisptastics eigene Datei ist (Install-Manifest oder bekannte Prüfsumme). Eine von dir geänderte Datei bleibt mit einem
-Hinweis liegen. Sitzungen, die noch mit `claude-voice` gestartet wurden, laufen bis zum Neustart weiter.
+Hinweis liegen. Sitzungen, die noch mit `claude-voice` gestartet wurden, laufen bis zum Neustart weiter: Ein altes
+`claude-editor` in `~/.local/share/whisptastic/` wird zur Weiterleitung auf `agent-editor`, wenn es Whisptastics eigenes
+ist. Ein von dir geändertes bleibt unverändert mit einem Hinweis liegen.
 
 Claude mit `whisptastic-agent claude` statt `claude` starten. Alle Argumente gehen durch (`whisptastic-agent claude --resume`). Dann im
 Eingabefeld das Standardkürzel **Strg+Alt+V** drücken (oder **Meta+Leertaste**, wo unterstützt; mit

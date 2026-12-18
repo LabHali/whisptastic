@@ -22,6 +22,7 @@ import backend
 
 REPO = Path(__file__).resolve().parent
 WHISPER_COMMIT = 'd1be6fde11ac6e0407606b4e42fe72d34add8037'
+OLD_CLAUDE_EDITOR = REPO / 'tests/fixtures/v1.13.2/claude-editor'
 
 # Exact historical SVG shipped in Whisptastic 1.0.0..1.10.0 (git show v1.0.0:whisptastic.svg).
 OLD_WHISPTASTIC_SVG = (
@@ -98,6 +99,7 @@ class InstallerSandbox:
             'tests/fixtures/herdr-voice-v1.6.2.tar.gz',
             'tests/fixtures/v1.4.0/whisptastic-pill-symbolic.svg',
             'tests/fixtures/v1.4.0/whisptastic-studio-symbolic.svg',
+            'tests/fixtures/v1.13.2/claude-editor',
             'bin/whisptastic', 'bin/whisptastic-agent', 'bin/codex-voice',
             'bin/agent-voice', 'bin/opencode-voice', 'bin/aider-voice',
             'bin/agy-voice', 'bin/pi-voice',
@@ -441,19 +443,20 @@ class InstallerLegacyDataSafetyTests(unittest.TestCase):
         for name in ('whisptastic-pill-symbolic.svg', 'whisptastic-studio-symbolic.svg'):
             self.assertFalse((old / name).exists())
 
-    def test_pre_17_fixture_is_available_to_installed_self_tests(self):
+    def test_fixtures_are_available_to_installed_self_tests(self):
         result = self.sb.run_install()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         installed = self.sb.home / '.local/share/whisptastic/tests/fixtures'
         for rel in ('herdr-voice-v1.6.2.tar.gz', 'v1.4.0/whisptastic-pill-symbolic.svg',
-                    'v1.4.0/whisptastic-studio-symbolic.svg'):
+                    'v1.4.0/whisptastic-studio-symbolic.svg', 'v1.13.2/claude-editor'):
             self.assertEqual((installed / rel).read_bytes(), (REPO / 'tests/fixtures' / rel).read_bytes())
         target = self.sb.home / '.local/share/whisptastic'
         shutil.copyfile(REPO / 'test_install.py', target / 'test_install.py')
         env = os.environ.copy()
         env.update(HOME=str(self.sb.home), XDG_RUNTIME_DIR=str(self.sb.runtime))
         nested = subprocess.run(['/usr/bin/python3', '-B', '-m', 'unittest',
-                                 'test_install.InstallerLegacyDataSafetyTests.test_pre_17_modified_editor_is_preserved'],
+                                 'test_install.InstallerLegacyDataSafetyTests.test_pre_17_modified_editor_is_preserved',
+                                 'test_install.InstallerClaudeVoiceRenameTests.test_changed_old_editor_is_kept_with_a_note'],
                                 cwd=target, env=env, capture_output=True, text=True, timeout=30)
         self.assertEqual(nested.returncode, 0, nested.stdout + nested.stderr)
 
@@ -973,7 +976,8 @@ class InstallerStatusAndUxTests(unittest.TestCase):
 
 
 class InstallerClaudeVoiceRenameTests(unittest.TestCase):
-    """claude-voice became whisptastic-agent: an own old launcher is replaced, a foreign one stays."""
+    """claude-voice became whisptastic-agent and claude-editor agent-editor: own old files are replaced,
+    foreign or changed ones stay."""
 
     def setUp(self):
         self.sb = InstallerSandbox()
@@ -999,6 +1003,53 @@ class InstallerClaudeVoiceRenameTests(unittest.TestCase):
         self.assertEqual(self.old.read_text(encoding='utf-8'), '#!/bin/sh\n# my own wrapper\n')
         self.assertIn('whisptastic-agent claude', res.stdout)
         self.assertTrue((self.sb.home / '.local/bin/whisptastic-agent').is_file())
+
+    def _old_editor(self, data):
+        editor = self.sb.home / '.local/share/whisptastic/claude-editor'
+        editor.parent.mkdir(parents=True, exist_ok=True)
+        editor.write_bytes(data)
+        editor.chmod(0o700)
+        return editor
+
+    def test_own_old_editor_becomes_a_forwarder(self):
+        """Rename: Claude sessions started before it keep Ctrl+G through a forwarder in the old editor's place."""
+        editor = self._old_editor(OLD_CLAUDE_EDITOR.read_bytes())
+        res = self.sb.run_install()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        forwarder = f'#!/bin/sh\nexec "{editor.parent}/agent-editor" "$@"\n'
+        self.assertEqual(editor.read_text(encoding='utf-8'), forwarder)
+        # A run stopped before it saved the manifest leaves the forwarder without its entry.
+        manifest = editor.parent / '.install-manifest.sha256'
+        lines = manifest.read_text(encoding='utf-8').splitlines(keepends=True)
+        rest = [line for line in lines if not line.endswith(f'  {editor}\n')]
+        self.assertEqual(len(rest), len(lines) - 1)
+        manifest.write_text(''.join(rest), encoding='utf-8')
+        again = self.sb.run_install()
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        self.assertEqual(editor.read_text(encoding='utf-8'), forwarder)
+        self.assertNotIn(f'kept {editor}', again.stdout)
+
+    def test_changed_old_editor_is_kept_with_a_note(self):
+        """Bug fix: a claude-editor the user changed is kept with a note, never overwritten."""
+        changed = OLD_CLAUDE_EDITOR.read_bytes() + b'\n# my own change\n'
+        editor = self._old_editor(changed)
+        res = self.sb.run_install()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(editor.read_bytes(), changed)
+        self.assertIn(f'kept {editor}', res.stdout)
+
+    def test_changed_forwarder_is_kept_with_a_note(self):
+        """Bug fix: a forwarder the user changed after the installer wrote it is kept with a note."""
+        editor = self._old_editor(OLD_CLAUDE_EDITOR.read_bytes())
+        first = self.sb.run_install()
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        changed = editor.read_bytes().replace(b'\nexec ', b'\nexport LANG=de_DE.UTF-8\nexec ')
+        self.assertNotEqual(changed, editor.read_bytes())
+        editor.write_bytes(changed)
+        res = self.sb.run_install()
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(editor.read_bytes(), changed)
+        self.assertIn(f'kept {editor}', res.stdout)
 
 
 if __name__ == '__main__':

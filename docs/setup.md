@@ -93,7 +93,9 @@ sandbox and storage details.
 
 The launcher was called `claude-voice` before. `install.sh` removes an old `claude-voice` from `~/.local/bin` when it
 is Whisptastic's own file (install manifest or known checksum) and keeps a file you changed, with a note. Sessions that
-were started with `claude-voice` keep working until you restart them.
+were started with `claude-voice` keep working until you restart them: an old `claude-editor` in
+`~/.local/share/whisptastic/` becomes a forwarder to `agent-editor` when it is Whisptastic's own; one you changed stays
+as it is, with a note.
 
 Start Claude with `whisptastic-agent claude` instead of `claude`. All arguments pass through (`whisptastic-agent claude --resume`).
 Then press the default shortcut **Ctrl+Alt+V** (or **Meta+Space** where supported; check with `whisptastic --key-test`,
